@@ -1,0 +1,13 @@
+[package]
+name = "physical-packing"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "Resumable exact-cover enumeration on Grant's physical 3^4 scaffold"
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

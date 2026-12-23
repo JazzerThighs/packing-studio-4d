@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101417" />
+    <title>Packing Studio 4D</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><img src="./icon.svg" width="36" height="36" alt="" />Packing Studio <b>4D</b></div>
+      <select id="mode" aria-label="Workspace"></select>
+      <div class="grow"></div>
+      <button id="files" class="plain" data-icon="folder" title="Save and load" aria-label="Save and load">
+        <span>File</span>
+      </button>
+      <button
+        id="help"
+        class="plain"
+        data-icon="help"
+        title="How to use Packing Studio"
+        aria-label="Help"
+      ></button>
+      <button id="settings" data-icon="settings" title="Settings" aria-label="Settings">
+        <span>Settings</span>
+      </button>
+      <button
+        id="graphics"
+        class="plain"
+        data-icon="reset"
+        title="Reset graphics without changing the puzzle"
+        aria-label="Reset graphics"
+      >
+        <span>Reset graphics</span>
+      </button>
+    </header>
+    <div id="warning" role="alert" hidden></div>
+    <main id="workspace">
+      <section class="work">
+        <div class="bar mainbar">
+          <div class="group">
+            <button id="prev" data-icon="left" aria-label="Previous packing" title="Previous packing"></button>
+            <button aria-label="Random packing" id="random" data-icon="random" class="primary">Random</button>
+            <button id="next" data-icon="right" aria-label="Next packing" title="Next packing"></button>
+          </div>
+          <button id="choose" data-icon="filter">Choose packing</button>
+          <span class="grow"></span>
+          <button id="history" class="plain" data-icon="clock" title="Recently generated packings">
+            <span id="name"></span>
+          </button>
+          <button id="pin" data-icon="pin" title="Pin the current packing" aria-label="Pin current packing">
+            Pin
+          </button>
+          <button id="swap" data-icon="swap" title="Swap with pin" aria-label="Swap with pin"></button>
+          <button id="pair" data-icon="random" hidden>New pair</button>
+        </div>
+        <div class="bar solution" id="solverBar" hidden>
+          <strong id="match"></strong>
+          <button id="solve" data-icon="play">Demonstrate</button>
+          <button id="scramble">Scramble A</button>
+          <div id="playback" hidden>
+            <button id="stepBack" data-icon="left" aria-label="Back one turn"></button>
+            <button id="stepNext" data-icon="right" aria-label="Next turn"></button>
+            <input type="range" min="0" id="seek" aria-label="Solution turn" />
+            <output id="progress"></output><span id="nextTurn" title="Next turn in the displayed frame"></span>
+            <button
+              id="pathSave"
+              data-icon="save"
+              title="Save verified path"
+              aria-label="Save verified path"
+            ></button>
+          </div>
+        </div>
+        <div id="stage">
+          <div class="viewBar">
+            <div id="labelControls">
+              <button id="cellLabels" data-icon="tag" aria-label="Cell labels" title="Toggle cell labels">
+                <span>Cell labels</span>
+              </button>
+              <button
+                id="targetLabels"
+                data-icon="tag"
+                aria-label="Target B cell labels"
+                title="Toggle Target B cell labels"
+                hidden
+              >
+                <span>B</span>
+              </button>
+            </div>
+            <div class="segments">
+              <button id="physical" data-icon="cube">Physical</button>
+              <button id="projection" data-icon="hyper">4D projection</button>
+              <button id="layers" data-icon="layers">Layers</button>
+            </div>
+            <button
+              id="expand"
+              class="plain"
+              data-icon="wide"
+              title="Toggle large view"
+              aria-label="Toggle large view"
+            ></button>
+          </div>
+          <div id="endpoints" class="segments" hidden>
+            <button id="aTab">Start A</button><button id="bTab">Target B</button>
+          </div>
+          <div id="boards"></div>
+          <div id="viewFoot">
+            <div class="segments" id="tools">
+              <button id="turn" data-icon="turn">Turn</button
+              ><button id="orbit" data-icon="orbit">Orbit</button>
+            </div>
+            <div id="morph">
+              <button id="foldPlay" class="plain" aria-label="Animate projection"></button
+              ><input
+                type="range"
+                id="blend"
+                min="0"
+                max="1000"
+                aria-label="Transition between physical and 4D projection"
+              /><output id="percent">0%</output>
+            </div>
+            <div class="segments" id="layerTools" hidden>
+              <button id="grid">4D layers</button><button id="fold">Physical layers</button
+              ><button id="gallery">Explode</button>
+            </div>
+            <div id="zoomTools" class="group">
+              <button id="minus" data-icon="minus" aria-label="Zoom out"></button>
+              <button id="home" data-icon="home" title="Reset view (Home)" aria-label="Reset view">
+                <span id="zoom">100%</span>
+              </button>
+              <button id="plus" data-icon="plus" aria-label="Zoom in"></button>
+            </div>
+          </div>
+          <p id="hint"></p>
+        </div>
+        <div class="bar foot">
+          <span class="status" id="connected"></span><span id="split"></span>
+          <div class="grow"></div>
+          <span id="moves"></span>
+          <div class="group">
+            <button id="undo" data-icon="undo" aria-label="Undo" title="Undo (Z)"></button
+            ><button id="redo" data-icon="redo" title="Redo (Y)" aria-label="Redo"></button>
+          </div>
+          <button
+            aria-label="Reset puzzle"
+            id="reset"
+            data-icon="reset"
+            title="Reset puzzle to the loaded position"
+          >
+            Reset
+          </button>
+        </div>
+      </section>
+      <aside id="dock">
+        <div class="tabs" id="tabs">
+          <button data-tab="pieces">Pieces</button><button data-tab="turns">Turns</button
+          ><button data-tab="view">View</button>
+        </div>
+        <section id="pieces" class="pane">
+          <div class="row">
+            <h2>Hypertetracubes</h2>
+            <button class="small" id="explode" data-icon="layers">Explode</button>
+          </div>
+          <div id="owners"></div>
+          <div id="appearanceShortcuts" class="row">
+            <button id="modelsButton" class="small">Models</button
+            ><button id="paletteButton" class="small">Palette</button
+            ><button id="outlinesButton" class="small">Outlines</button>
+          </div>
+          <div class="row">
+            <div class="pieceLabel">
+              <i id="swatch"></i>
+              <h2 id="selected"></h2>
+            </div>
+            <div class="group">
+              <button
+                id="piecePrev"
+                data-icon="left"
+                title="Previous piece"
+                aria-label="Previous piece"
+              ></button
+              ><button id="pieceNext" data-icon="right" title="Next piece" aria-label="Next piece"></button>
+            </div>
+          </div>
+          <div class="inset">
+            <canvas id="mini" aria-label="Selected piece reconstruction"></canvas>
+            <div>
+              <strong id="shape"></strong>
+              <p id="axes"></p>
+              <span id="integrity"></span>
+            </div>
+          </div>
+          <div class="segments stretch" id="focus">
+            <button data-focus="solid">Solid</button><button data-focus="ghost">X-ray</button
+            ><button data-focus="solo">Isolate</button>
+          </div>
+          <div id="locksRow" class="row">
+            <button
+              id="shapeLock"
+              class="small"
+              title="Preserve the selected shape when generating in this family"
+            >
+              Lock shape</button
+            ><button id="lock" class="small" title="Keep this set at its current coordinates during generation">
+              Lock position
+            </button>
+          </div>
+          <h3>Cubie composition</h3>
+          <div class="score" id="score"></div>
+          <details id="detail">
+            <summary>Coordinates and bonds</summary>
+            <div id="coords"></div>
+          </details>
+          <div class="note" id="regrip">
+            <p id="route"></p>
+            <button id="rejoin" class="stretch" data-icon="turn">Next regrip</button>
+          </div>
+          <div id="comparePin"></div>
+          <button id="openPair" class="stretch" data-icon="swap">Compare with pin in solver</button>
+        </section>
+        <section id="turns" class="pane" hidden>
+          <h2>Cell turns</h2>
+          <label class="row">Keyboard<select id="keyboardLayout"></select></label>
+          <details class="keys">
+            <summary>Keyboard guide · <span id="keyboardName"></span></summary>
+            <div id="keyboardGuide"></div>
+          </details>
+          <label class="row">Cell<select id="cell"></select></label>
+          <h3>Physical</h3>
+          <div id="physicalTurns" class="buttons"></div>
+          <h3>4D planes</h3>
+          <div id="projectedTurns" class="buttons"></div>
+          <div class="note">
+            Plane turns use the displayed frame. XY+ sends (X, Y) to (−Y, X). Hover to preview affected units.
+          </div>
+          <h3>Gyro</h3>
+          <div id="gyro" class="buttons"></div>
+          <h3>Roll and magnets</h3>
+          <div id="magnet" class="buttons two"></div>
+          <details>
+            <summary>Original frame turns</summary>
+            <select id="original" aria-label="Original frame turn"></select>
+            <div class="row"><button id="positive">+90°</button><button id="negative">−90°</button></div>
+          </details>
+          <p id="log"></p>
+        </section>
+        <section id="view" class="pane" hidden>
+          <h2>Physical layout</h2>
+          <p id="stats"></p>
+          <label class="row">Layout<select id="board"></select></label>
+          <label class="row">Frame<select id="rotation"></select></label>
+          <button class="stretch" id="best">Best physical fit</button>
+          <h2>Model and projection</h2>
+          <div id="quick"></div>
+          <p id="projectInfo"></p>
+          <button id="appearance" data-icon="settings">All appearance settings</button>
+        </section>
+      </aside>
+    </main>
+    <template id="keyGuide">
+      <p>Hold a cell key and tap a twist. Release to clear the preview. Solver keys turn Start&nbsp;A.</p>
+      <div class="keyGrid">
+        <span><kbd>W</kbd>Left</span><span><kbd>E</kbd>Up</span><span><kbd>R</kbd>Back</span>
+        <span><kbd>S</kbd>Front</span><span><kbd>D</kbd>Inner</span><span><kbd>F</kbd>Right</span> <span></span
+        ><span><kbd>C</kbd>Down</span><span><kbd>V</kbd>Outer</span>
+      </div>
+      <div class="keyGrid twistKeys">
+        <div><kbd>I</kbd> / <kbd>K</kbd><br />x / x′</div>
+        <div><kbd>J</kbd> / <kbd>L</kbd><br />y / y′</div>
+        <div><kbd>O</kbd> / <kbd>U</kbd><br />z / z′</div>
+      </div>
+      <p>
+        Try holding <kbd>F</kbd> and tapping <kbd>I</kbd>, then <kbd>K</kbd> to reverse. Hold a side cell and
+        press <kbd>Space</kbd> to bring it to Inner.
+      </p>
+      <h3>3to4++ · Physical</h3>
+      <p>
+        Left and Right allow all twists. Inner and Outer use I/K. Up and Down use J/L for half turns. Front and
+        Back use O/U for half turns. From behind, left/right and front/back swap, and x and z reverse.
+      </p>
+      <p>
+        Without a grip, I/K rolls the puzzle and Space transfers the outer slice. <kbd>M</kbd> and
+        <kbd>.</kbd> slide the fins. <kbd>,</kbd> flips them.
+      </p>
+      <h3>Hyperspeedcube · 4D</h3>
+      <p>
+        All twists work on all eight cells. Hold <kbd>Shift</kbd> for two layers, <kbd>Alt</kbd> or
+        <kbd>2</kbd> for the middle. Combine <kbd>1</kbd>, <kbd>2</kbd> and <kbd>3</kbd> counting from your
+        grip. Hold <kbd>X</kbd> as the grip for whole-puzzle x, y or z rotations.
+      </p>
+      <details>
+        <summary>Optional RKT layout</summary>
+        <p>
+          Single-key twists follow the Hyperspeedcube RKT preset. E/D turns Left, I/K Right, J/F Up, S/L Down,
+          H/G Front and O/W Back. Use Shift for wide turns. Hold Space with I/K, J/L or O/U for Inner.
+        </p>
+        <p>
+          Middle slices use R/V, U/M, Z and slash, or X and period. Rotate the puzzle with T or Y, B or N, A or
+          semicolon, and Q or P. Use Ctrl+Z and Ctrl+Y for history.
+        </p>
+      </details>
+    </template>
+    <template id="viewport">
+      <div class="viewport">
+        <button class="boardLabel plain"></button>
+        <canvas tabindex="0" class="scene"></canvas>
+        <div class="tray" hidden><span>+W</span><canvas aria-label="Outer cell"></canvas></div>
+        <div class="layers" hidden></div>
+      </div>
+    </template>
+    <dialog id="picker">
+      <header>
+        <h1>Choose packing</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <p>Each search uses a new random seed. Counts apply to all 20 sets in 4D.</p>
+        <div class="formGrid">
+          <label id="destinationLabel"
+            >Load into<select id="destination">
+              <option value="0">Start A</option>
+              <option value="1">Target B</option>
+              <option value="both">New pair in one family</option>
+            </select></label
+          >
+          <label
+            >Search space<select id="space">
+              <option value="physical">Physical fit</option>
+              <option value="4d">All 4D connections</option>
+            </select></label
+          >
+          <label
+            >Mirror symmetry<select id="symmetry">
+              <option value="any">All packings</option>
+              <option value="self">Self-symmetric</option>
+              <option value="distinct">Distinct mirror</option>
+            </select></label
+          >
+          <label>Preset<select id="preset"></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="family" /><span id="familyText"></span></label>
+        <p id="locks"></p>
+        <button id="clearLocks" class="small">Release all piece locks</button>
+        <div id="ranges"></div>
+        <p>
+          4C, 3C, 2C and 1C count the nonzero coordinates of a unit. A set is cellbound if all four units share
+          a signed cell. Set both limits to zero to exclude a category.
+        </p>
+      </div>
+      <footer>
+        <button id="clearFilters">Clear filters</button>
+        <div class="grow"></div>
+        <button id="apply">Apply</button
+        ><button id="generate" class="primary" data-icon="random">Generate</button>
+      </footer>
+    </dialog>
+    <dialog id="preferences">
+      <header>
+        <h1>Settings</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="prefsHead">
+        <select id="profile" aria-label="Profile"></select
+        ><input type="search" id="find" placeholder="Search settings or ID" aria-label="Search settings" />
+      </div>
+      <div id="appearanceTabs" class="segments" hidden></div>
+      <div class="scroll"><div id="controls"></div></div>
+      <footer>
+        <button id="resetSettings">Reset profile</button><button id="resetAll">Reset graphics</button>
+        <div class="grow"></div>
+        <button class="primary" data-close>Done</button>
+      </footer>
+    </dialog>
+    <dialog id="library">
+      <header>
+        <h1>Save and load</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <div class="row">
+          <h2>Workspace</h2>
+          <button class="small" id="fileHelp" data-icon="help">Help</button>
+        </div>
+        <p>
+          Each launch opens a fresh puzzle. Choose Previous session below to resume your last puzzle with its
+          undo history. This browser saves settings, filters and recent packings for both modes.
+        </p>
+        <div class="row wrap">
+          <button id="save" data-icon="save">Back up workspace</button
+          ><button id="open" data-icon="load">Open JSON</button>
+          <button id="export" data-icon="save">Save packing</button>
+        </div>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+        <p id="fileTip"></p>
+        <h2>Recent packings</h2>
+        <div id="recent"></div>
+      </div>
+    </dialog>
+    <dialog id="guide">
+      <header>
+        <h1>Packing Studio 4D</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <h2>Explore the 3 × 3 × 3 × 3 puzzle</h2>
+        <p>
+          Twenty pieces cover the 80 noncentral positions. A turn can split a piece. A physical split may
+          disappear after a regrip. A loose piece has lost its 4D connectivity and needs a turn.
+        </p>
+        <p>
+          Tap a unit to inspect its whole piece. Drag a piece in Turn mode to rotate a cell. Right-drag or drag
+          empty space to orbit. Use the Turns tab for exact operations. Scroll or pinch to zoom.
+        </p>
+        <p>
+          In Explorer or on either solver board, hover over a cell label to outline all 27 units in that cell.
+          Click or tap to pin the outline. Select the same label again or press Escape to clear it. Use the tag
+          button to show or hide the labels for that view.
+        </p>
+        <h2>Follow a piece into 4D</h2>
+        <p>
+          Press 4D projection or scrub the transition. Each unit has a sticker on every incident cell. Repeated
+          letters mark copies of the same unit. The default view shows 189 stickers and a separate +W cell of
+          27. The View tab controls projection geometry and physical regrips.
+        </p>
+        <h2>Customize the puzzle</h2>
+        <p>
+          Open Models, Palette or Outlines under Pieces. Explorer, Start A and Target B each save their own
+          appearance. Choose Angular (Tengen) for beveled shapes or Gameboy for raised patterns. Gameboy
+          alternates S and Z, J and L, and left and right screws in piece number order.
+        </p>
+        <p>
+          Select a swatch to edit its color. Keep color protects it when generating or copying a palette. Even
+          spacing makes a 20-hue wheel. Maximize contrast searches for a larger OKLab distance between the two
+          closest colors. Use Copy piece colors from to match a solver board to another profile.
+        </p>
+        <p>
+          Turn on whole or disconnected outlines to see their silhouettes. Merge within the same set to remove
+          internal borders, then merge across sets for a shared perimeter.
+        </p>
+        <h2>Find a packing</h2>
+        <p>
+          Choose packing sets the constraints for Random. Pin a result to search within its family. Explode
+          shows the twenty individual sets. In Pieces, lock a set’s shape to let it move or lock its position to
+          reuse its coordinates at search time. Locks use the current family. A search that reaches its budget
+          can be retried with another seed. Sampling is randomized and may repeat results.
+        </p>
+        <h2>Solve A to B</h2>
+        <p>
+          Use New pair for two compatible packings. Turn A to match B up to a proper whole rotation. Target B
+          can be inspected and orbited. Demonstrate computes and verifies a legal path. Pause, step or scrub it.
+          Paths can be long and are not guaranteed shortest. Only positions and group membership are tested.
+        </p>
+        <h2>Keys</h2>
+        <p>
+          Choose a keyboard layout in Turns or Settings → General. Follow view uses 3to4++ in Physical and
+          Hyperspeedcube in 4D.
+        </p>
+        <div id="keyboardHelp" class="keys"></div>
+        <p>
+          Ctrl+Z and Ctrl+Y undo and redo. Outside RKT, Z and Y also work, T toggles Turn and Orbit, and H folds
+          or unfolds. [ and ] select pieces. Home recenters. Left and right arrows slide the fins. Escape clears
+          a pinned cell outline first, then leaves the expanded view.
+        </p>
+        <p>
+          Physical transitions adapted from 3to4++ by Ray Chen.
+          <a href="./NOTICE.txt" target="_blank">Credits</a> ·
+          <a href="./LICENSE.txt" target="_blank">Apache 2.0</a>
+        </p>
+      </div>
+    </dialog>
+    <div id="busy" role="status" hidden>
+      <span id="searchStatus"></span><button id="cancelSearch">Cancel</button>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

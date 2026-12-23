@@ -1,0 +1,24 @@
+Physical 4D Tetris Cube packing search
+
+Contains source and adaptations from:
+  3to4++ — https://github.com/rayzchen/3to4pp
+  Copyright 2024 Ray Chen
+  Licensed under the Apache License, Version 2.0.
+  Pinned revision: 1c8d365f7a238fc21b20ffcba59027f3d9d3144c
+
+The upstream/ directory contains unmodified source files and the upstream
+license bundle for reproducibility. That bundle also describes dependencies
+of the original graphical application; those dependencies are not used by
+this standalone solver.
+
+src/geometry.rs adapts the settled scaffold coordinate formulas and geometry
+state transitions into Rust and adds lattice placements, symmetry maps and
+piece definitions. scripts/audit_reference.py extracts original renderer
+functions at runtime and compiles them with coordinate-collection stubs.
+These adaptations, the exact-cover solver, checkpoint implementation,
+verification/export tools and documentation are new work for the 4D Tetris
+Rubiks Cube project, distributed under Apache-2.0.
+
+Packing Studio uses the position maps generated from the above simulator
+by explorer/reference.cpp and explorer/reference.py. The interactive
+renderer and gesture controls are an independent implementation.

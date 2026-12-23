@@ -1,0 +1,9 @@
+physical-packing-spec-v1
+pieces=I,O,T,L,S,B,C1,C2
+inventory=any
+boards=unique
+config=any
+symmetry=rotations
+split=2
+shard=0/1
+count_only=false

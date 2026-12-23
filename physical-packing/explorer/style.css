@@ -1,0 +1,35 @@
+main{max-width:1410px}
+.layout{grid-template-columns:minmax(0,2.6fr) minmax(275px,1fr)}
+#stage{margin:12px 0}#stage[hidden],#board[hidden],#legend[hidden]{display:none}
+.viewport{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 60%,#23374a,#101a26 68%,#0b121b);border:1px solid #384654;border-radius:12px}
+canvas{display:block;width:100%;touch-action:none;cursor:grab;user-select:none}
+canvas:active{cursor:grabbing}
+#scene{height:clamp(340px,40vw,550px)}
+#tools,#caption{position:absolute;top:10px;left:10px;display:flex;gap:4px}
+#caption{top:auto;bottom:10px;pointer-events:none;color:#d5e3ed;background:#0a1422ce;font:12px monospace;border-radius:6px;padding:6px 9px}
+#tools button{background:#152230d9}
+#tools [aria-pressed=true]{background:#a5f1d8;color:#10232c}
+#guide,#log{padding:7px 0}
+.controls{margin:7px 0;gap:7px}
+.controls :is(button,select),#tools button{font-size:14px;padding:6px 10px}
+.controls input[type=checkbox]{width:auto;accent-color:#91e8cb}
+.controls label{font-size:13px;display:flex;align-items:center;gap:4px}
+.controls input[type=range]{width:87px;padding:0;accent-color:#91e8cb}
+.movegrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 0;border-block:1px solid #32414c}
+.movegrid b{display:block;font-size:13px;margin-bottom:6px}
+.movegrid .row{gap:4px}
+button:disabled{opacity:.36;cursor:default}
+.inspection{display:grid;grid-template-columns:36% 1fr;gap:12px;align-items:center;padding:10px;border-radius:10px;background:#101923;font-size:14px}
+#mini{height:170px}
+#detail{font-size:clamp(11px,1.7vw,14px)}
+#scores button{padding:5px 2px}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}.movegrid{grid-template-columns:1fr 1fr}}
+@media(max-width:570px){.movegrid{grid-template-columns:1fr}#scene{height:320px}.inspection{grid-template-columns:1fr}#mini{height:145px}.controls :is(button,select){padding:7px 8px}#stage{margin-inline:-5px}}
+.inspection.loose{grid-template-columns:1fr}.inspection.loose small{display:none}
+.blendbar #scrub{flex:1;min-width:64px}
+.blendbar [aria-pressed=true]{background:#97e1ce;color:#11212d}
+#morph{min-width:78px}
+#projectionReadout{font-variant-numeric:tabular-nums;width:39px}
+#outerPanel:not([hidden]){display:grid;grid-template-columns:minmax(135px,36%) 1fr;gap:12px;align-items:center;border:1px solid #405158;border-radius:9px;margin-top:8px;padding:6px}
+#outerView{height:170px}
+#projected{margin-block:5px}

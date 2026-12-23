@@ -1,0 +1,114 @@
+# Packing Studio 4D
+
+Explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. Twenty sets of four units cover all 80 noncentral positions. Each packing is generated locally. The site has no server-side puzzle service, catalog download, native host or smartcube dependency.
+
+## Run locally
+
+Open this folder as the project root in VS Code. Use Node.js 22 or newer and a current browser.
+
+```powershell
+npm ci --ignore-scripts
+npm start
+```
+
+Open [Packing Studio 4D](http://127.0.0.1:4174/). The server builds on startup. After editing source, run `npm run build` again and refresh. Set `$env:PORT` before starting if 4174 is already in use. Serve the site over HTTP or HTTPS so imports and the module worker share an origin.
+
+## Explore a packing
+
+- **Choose packing** sets physical fit or unrestricted 4D connectivity, mirror symmetry and minimum and maximum counts. **Apply** keeps the current puzzle. **Generate** searches immediately. **Random** uses the active filters. Each packing gets a new unsigned 32-bit seed from the browser's `crypto.getRandomValues()`, including the first packing on launch and each end of an A/B pair. A dot indicates extra constraints.
+- **Pin** stores the current position. **Stay in pinned family** requests another arrangement with the same piece inventories and center ownership up to proper rotation. The swap button exchanges the Explorer position with the pin. **Compare with pin in solver** sends the current position to A and the pin to B.
+- **Pieces** selects buried groups, shows their 4C / 3C / 2C / 1C inventory and reconstructs their shape. **Explode** displays all twenty sets independently. A crossed-out set is loose in 4D. Select a split piece for the shortest sequence of physical regrips to show it intact, if possible.
+- **Lock shape** retains that set's 4D form while allowing new positions. **Lock position** keeps its coordinates at the moment you request a packing. Either uses the current family in preference to the pin. These locks constrain new searches. Manual turns remain free. Clear locks separately in the picker.
+- **Previous**, **Next** and the clock revisit up to 50 local selections in each workspace. The number after # is the search seed. Random samples can repeat. Use **Save packing** to keep a particular result.
+
+### Controls and projection
+
+Tap a unit to select its piece. Drag a piece to turn a cell. Drag empty space or right-drag to orbit. Scroll or pinch to zoom. The **Turns** tab includes physical operations, gyro regrips, rolls, magnets and all 48 directed cell turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
+
+**Cell labels** shows or hides the floating signed axes in Explorer. In the solver, the **A** and **B** tag buttons control Start A and Target B independently. Narrow screens show the toggle for the visible board. Hover or use keyboard focus to outline all 27 units in a cell, even across different pieces. Click or tap to pin an outline. Choose the same label again or press Escape to clear it. A physical cell can occupy separate parts of the puzzle. In 4D the outline follows the visible stickers for that cell, including the +W tray. Each visibility preference is saved separately under **View → Floating cell labels** (Explorer 1023, Start A 2023, Target B 3023). Edit `cellLabels` in [startup-defaults.mjs](web/ui/startup-defaults.mjs) to change the initial setting.
+
+Switch between **Physical** and **4D projection**, play or scrub the transition, or inspect either set of layer maps. A, B, C and D follow the same four units. Each unit contributes one sticker per nonzero coordinate. At the default projection the seven visible cells contain 189 stickers, with 27 in the interactive +W tray. **View** changes the layout, frame, camera distance, cell separation, sticker size, XW / YW / ZW rotations and culling. The +W tray always refers to the original signed cell. Turning off culling reveals all cells when the viewing direction changes.
+
+### Desktop keyboard
+
+**Turns → Keyboard** and **Settings → General → Puzzle keyboard** (115) control the same preference. **Follow view** switches from 3to4++ to Hyperspeedcube at 50% of the transition. Alternatively, select either layout for both views, Hyperspeedcube RKT, or Studio shortcuts only. Open **Keyboard guide** under Turns for a reference.
+
+Hold a cell key to preview its outline, then tap a twist key. On a QWERTY keyboard, try holding **F** and pressing **I**, then **K** to reverse. The same keys work on Start A when you are inspecting Target B. Keyboard turns participate in undo and redo.
+
+| Hold | Cell | Tap | Local twist |
+| --- | --- | --- | --- |
+| W / E / R | Left / Up / Back | I / K | x / x′ |
+| S / D / F | Front / Inner / Right | J / L | y / y′ |
+| C / V | Down / Outer | O / U | z / z′ |
+
+Any grip can be combined with any twist in the 4D layout. Hold a side cell and tap **Space** to bring it to Inner.
+
+- [3to4++](https://github.com/rayzchen/3to4pp/blob/main/control.cpp) uses the physical constraints. Left and Right allow all twists. Inner and Outer take I/K. Up and Down take J/L for half turns. Front and Back take O/U for half turns. From behind, left/right and front/back swap and x and z reverse. With no grip, I/K roll and Space transfers the outer slice. M and period slide the fins, and comma flips them.
+- [Hyperspeedcube 1.0.12](https://github.com/HactarCE/Hyperspeedcube/blob/v1.0.12/src/preferences/default.yaml) supports all 48 directed turns. Hold Shift for two layers, Alt or 2 for the middle slice, or any combination of 1, 2 and 3 counting from the gripped cell. Hold X in place of a cell key to rotate the whole puzzle.
+- **Hyperspeedcube RKT** gives common turns dedicated keys. See the optional RKT section of the guide for the assignments. In this preset, T, H, Z and Y perform puzzle moves. Use Ctrl+Z and Ctrl+Y for history.
+
+### Studio shortcuts
+
+| Key | Action |
+| --- | --- |
+| T | Switch between Turn and Orbit |
+| H | Fold or unfold |
+| [ and ] | Previous or next set |
+| Z / Y or Ctrl+Z / Ctrl+Y | Undo or redo |
+| Home | Recenter the camera |
+| Left / Right | Slide the fins |
+| ? | Help |
+
+**Settings** includes General, Explorer, Start A and Target B. Search inside a profile by label, field or ID. Hover or tap **(?)** for IDs. Change the defaults in [startup-defaults.mjs](web/ui/startup-defaults.mjs). Saved values take precedence. **Reset graphics** preserves positions and filters.
+
+### Models, palettes and outlines
+
+Use the shortcuts under **Pieces** for the active board or select **Explorer**, **Start A** or **Target B** in **Settings**. Each profile saves its own appearance.
+
+To change the defaults for all three profiles, edit the fourth entry in each row of [startup-defaults.mjs](web/ui/startup-defaults.mjs). Look for `models` for the rendering style and `projection` for the 4D camera, cell spacing, sticker size, rotations and visibility. The `startView` row in `common` chooses whether new packings open in `physical` or `projection`. After rebuilding and reloading, **Reset profile** applies the new values to the selected profile and replaces its custom settings.
+
+- **Models** defaults to **Angular (Tengen)**. It joins touching units at zero physical gap and has controls for cubie size, bevel width, O rings and the opening. **Blocks** and **Gameboy** remain selectable. Gameboy puts raised patterns on individual cubies. Each family alternates in ascending piece number order, starting with S, J and left screw. Five S/Z pieces display S, Z, S, Z, S. The same motif follows all four units, repeated stickers, the inspector and Explode.
+- **Palette** lets you edit a numbered swatch with the picker or a hex value. **Studio** uses 20 OKLCH hues at 18° intervals, with lightness 74% and chroma 0.115. Adjust the sliders and select **Even spacing** for a different wheel. **Maximize contrast** searches for a large minimum distance between any pair of colors in OKLab. The closest pair and its distance update after each edit. **Keep color** protects a swatch during generation and copying. **Copy piece colors from** brings another profile's colors into this one. Use **Undo** while the editor is open to reverse a color change.
+- **Outlines** controls whole pieces and disconnected units independently. Adjust color, thickness, opacity and shading. Reduce the corresponding model opacity under **Models** to zero to show just the silhouettes. Merge whole pieces to remove their internal borders. **Merge within the same set** also handles disconnected units. It enables **Merge across sets** for a shared perimeter. **Merge across projected cell views** joins overlapping cells in a single projection.
+
+## Solve A to B
+
+Choose **A to B Solver** and **New pair**. Both generated positions must meet the filters and share a family. Choose an individual endpoint in the picker to replace just that position. To generate against the other endpoint, enable its family checkbox. Independent or imported positions can be compared even if they are incompatible.
+
+Turn A until it matches B up to a proper whole rotation. B is the reference. On narrow screens use the A and B tabs. **Demonstrate** constructs and verifies a path from the actual working position. Pause, step, scrub or save the path as JSON. Endpoints can be hundreds of turns apart along the constructed path. It does not guarantee an optimal solution. **Scramble A** starts from B and applies 20 random quarter-turns. **Reset** restores the loaded A checkpoint.
+
+**Match piece IDs** defaults to on. Turning it off permits whole sets of equivalent composition and center ownership to exchange identities. Colors may differ at an unlabeled solution. The model tracks positions and group membership. It omits sticker twists, hardware collisions and bandaging constraints. Intermediate turns may separate groups.
+
+## Save and restore
+
+A launch or reload starts the active mode with a new packing or a compatible A/B pair. **Previous** immediately restores the last session, including moves, undo and redo, locks, cameras and both solver boards. You can also use **File → Recent packings → Previous session**. Earlier positions stay in the normal history. Switching modes during a session keeps both puzzles in place.
+
+Startup tries the saved filters with piece locks released. If the search fails, the app opens a fresh physical packing or pair and keeps those filters for your next search. Cancel a startup search to stay on the saved puzzle.
+
+The browser keeps both workspaces, reset checkpoints, up to 1,024 undo entries per board, cameras, settings, filters and selections under `packing-studio-4d.v1`. Playback resumes manually from the last committed position. Use **File → Back up workspace** before changing browsers or origins. Open a workspace JSON to restore both modes. **Save packing** exports the selected board as a compatible `fold-1` record. **Open JSON** also accepts a single original Rust packing record or a 20 × 4 array. Extract one line first for a JSONL stream.
+
+## Test and deploy to GitHub Pages
+
+```powershell
+npm run check
+```
+
+This runs the same build, engine tests and headless browser checks used by the workflow. `npm test` builds and runs the engine and state checks. `npm run test:browser` runs Chrome or Edge against the finished build at a repository subpath. Set `BROWSER_PATH` if the executable is elsewhere. The browser tests use a disposable profile.
+
+This directory is the Git root. The [Pages workflow](.github/workflows/pages.yml) validates pull requests to `main`. A successful push or manual workflow run on `main` deploys only `dist/`. Paths are relative, so both a project subpath and a custom domain work. The workflow excludes the Rust search tools, examples, tests and original HTML from the uploaded artifact.
+
+1. Create an empty repository for this project on GitHub. Select **Settings → Pages → Build and deployment → GitHub Actions** as its publishing source. If the repository needs a first push before that setting appears, select it after pushing and rerun the workflow.
+2. In this folder, make the first commit and attach the repository URL. For example, for an empty repository named `packing-studio-4d` under JazzerThighs use the following commands. Replace the URL if you chose another location.
+
+```powershell
+git add .github .gitattributes .gitignore package.json package-lock.json README.md docs physical-packing tools tests web
+git commit -m "Build browser-based Packing Studio 4D explorer and solver"
+git remote add origin https://github.com/JazzerThighs/packing-studio-4d.git
+git push -u origin main
+```
+
+3. Open the address from the completed **deploy** job. Future pushes to `main` repeat validation and deployment.
+
+## Project guide
+
+See [Architecture and search](docs/ARCHITECTURE.md) for mode extension, settings, sampling and path construction. [physical-packing/](physical-packing/) contains the original simulator and independent exhaustive Rust tool. Its [geometry notes](physical-packing/README.md), [NOTICE](physical-packing/NOTICE) and [Apache 2.0 license](physical-packing/LICENSE) describe the underlying reference data and credits.

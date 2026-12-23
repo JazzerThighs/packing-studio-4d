@@ -1,0 +1,222 @@
+// Edit the fourth value in each row: [ID, key, label, default, choices or range].
+// Numeric ranges are [minimum, maximum, step, unit]. Keep IDs stable.
+// "common" applies to the app. The other sections initialize Explorer,
+// Start A and Target B separately. Saved preferences override these values.
+import { wheel, studioWheel } from './oklab.mjs';
+export const palettes = {
+  studio: wheel(),
+  bright: [
+    '#02e3bb',
+    '#ff487b',
+    '#6b89ff',
+    '#faca3f',
+    '#26bef2',
+    '#ff8a2c',
+    '#ac76f9',
+    '#52d26b',
+    '#e15bdd',
+    '#47eaf5',
+    '#ea5457',
+    '#8dadff',
+    '#ffd975',
+    '#00ce78',
+    '#ff74ce',
+    '#11abff',
+    '#c1fe38',
+    '#ff7548',
+    '#9862fe',
+    '#00c7c2',
+  ],
+  chalk: [
+    '#f7f5f0',
+    '#a7b4c8',
+    '#728899',
+    '#dae8e8',
+    '#999bb1',
+    '#cec9c7',
+    '#95b4be',
+    '#b9c0c4',
+    '#f6e3ed',
+    '#82929e',
+  ],
+};
+export const cellPalette = [
+  '#ff984b',
+  '#e94864',
+  '#94cd44',
+  '#3da9ff',
+  '#ffe058',
+  '#f2f3f4',
+  '#994edc',
+  '#ff72c0',
+];
+export const shapePalette = {
+  O: '#ffd35c',
+  T: '#bd8cff',
+  L: '#ffab5c',
+  S: '#62d9ad',
+  B: '#649aff',
+  D: '#ff718d',
+};
+export const names = { explorer: 'Explorer', start: 'Start A', target: 'Target B' };
+export const keyboardLayouts = {
+  auto: 'Follow view',
+  physical: '3to4++',
+  hyper: 'Hyperspeedcube',
+  rkt: 'Hyperspeedcube RKT',
+  off: 'Studio shortcuts only',
+};
+export const common = [
+  [101, 'theme', 'Theme', 'dark', { dark: 'Charcoal', black: 'Black', light: 'Paper' }],
+  [102, 'gesture', 'Left drag on a piece', 'turn', { turn: 'Turn a cell', orbit: 'Orbit camera' }],
+  [115, 'keyboard', 'Puzzle keyboard', 'auto', keyboardLayouts],
+  [103, 'sensitivity', 'Orbit sensitivity', 100, [20, 220, 5, '%']],
+  [104, 'animate', 'Animate turns and folding', true],
+  [105, 'turnMs', 'Turn duration', 280, [60, 800, 10, ' ms']],
+  [106, 'foldMs', 'Projection transition', 1500, [200, 5000, 100, ' ms']],
+  [107, 'playMs', 'Solver time per turn', 115, [10, 1000, 5, ' ms']],
+  [108, 'sync', 'Link solver cameras', true],
+  [109, 'labels', 'Match piece IDs in solver', true],
+  [110, 'quality', 'Canvas resolution limit', 2, [1, 3, 0.25, 'x']],
+  [111, 'dots', 'Dotted background', true],
+  [112, 'showHint', 'Show gesture hints', true],
+  [113, 'budget', 'Search node budget', 48000, [6000, 240000, 6000, '']],
+  [114, 'startView', 'New packing view', 'physical', { physical: 'Physical', projection: '4D projection' }],
+];
+export const appearance = [
+  [
+    1,
+    'palette',
+    'Piece palette',
+    'studio',
+    { studio: 'Studio', bright: 'Arcade', chalk: 'Silver', custom: 'Custom' },
+  ],
+  [2, 'colorBy', 'Color by', 'piece', { piece: 'Piece ID', shape: '4D shape', cell: 'Projected cell' }],
+  [3, 'focus', 'Selection', 'solid', { solid: 'Solid', ghost: 'X-ray', solo: 'Isolate' }],
+  [4, 'opacity', 'X-ray background', 14, [0, 100, 1, '%']],
+  [5, 'links', 'Hidden physical bonds', 'selected', { none: 'Off', selected: 'Selected', all: 'All pieces' }],
+  [6, 'markers', 'Mark units A-D', true],
+  [23, 'cellLabels', 'Floating cell labels', true],
+  [7, 'merge', 'Merge touching units at zero gap', true],
+  [8, 'gap', 'Physical gap', 0, [0, 120, 1, '']],
+  [9, 'outline', 'Block and selection edge width', 1.5, [0, 5, 0.25, ' px']],
+  [10, 'edge', 'Edge color', '#101b26', 'color'],
+  [11, 'intact', 'Whole piece opacity', 100, [0, 100, 1, '%']],
+  [12, 'loose', 'Loose piece opacity', 100, [0, 100, 1, '%']],
+  [
+    13,
+    'shader',
+    'Shading',
+    'studio',
+    { studio: 'Studio', flat: 'Flat', cel: 'Cel', glass: 'Glass', wire: 'Wireframe' },
+  ],
+  [14, 'light', 'Lighting strength', 90, [0, 160, 5, '%']],
+  [15, 'yaw', 'Starting yaw', 31, [-180, 180, 1, '°']],
+  [16, 'pitch', 'Starting pitch', 28, [-90, 90, 1, '°']],
+  [17, 'zoom', 'Starting zoom', 100, [40, 240, 5, '%']],
+];
+export const models = [
+  [
+    18,
+    'modelShape',
+    'Model shape',
+    'angular',
+    { blocks: 'Blocks', angular: 'Angular (Tengen)', gameboy: 'Gameboy' },
+  ],
+  [19, 'cubieScale', 'Cubie size', 100, [40, 100, 1, '%']],
+  [20, 'bevel', 'Bevel width', 15, [1, 41, 1, '']],
+  [21, 'oRing', 'O rings', true],
+  [22, 'opening', 'O opening', 4, [1, 48, 1, '']],
+];
+export const outlines = [
+  [40, 'outlineWhole', 'Whole pieces', false],
+  [41, 'outlineFragments', 'Disconnected cubies', false],
+  [42, 'outlineWidth', 'Outline thickness', 1, [0.25, 5, 0.25, ' px']],
+  [43, 'outlineColor', 'Outline color', '#171b20', 'color'],
+  [44, 'outlineOpacityWhole', 'Whole piece outline opacity', 85, [0, 100, 1, '%']],
+  [45, 'outlineOpacityFragments', 'Disconnected outline opacity', 85, [0, 100, 1, '%']],
+  [46, 'outlineFollowShader', 'Use model shading for outlines', false],
+];
+export const merging = [
+  [47, 'wireMergeWhole', 'Merge whole pieces', false],
+  [48, 'wireMergeSet', 'Merge within the same set', false],
+  [49, 'wireMergeAcross', 'Merge across sets', false],
+  [50, 'wireMergeLayers', 'Merge across projected cell views', false],
+];
+export const generator = [
+  [60, 'hue', 'Starting hue', studioWheel.hue, [0, 359, 1, '°']],
+  [61, 'lightness', 'Lightness', studioWheel.lightness, [38, 88, 1, '%']],
+  [62, 'chroma', 'Chroma', studioWheel.chroma, [30, 250, 1, '']],
+  [63, 'spreadL', 'Contrast lightness range', 24, [0, 36, 1, '%']],
+];
+// 4D view defaults for all three profiles. For the initial view itself,
+// set startView (114) above to 'physical' or 'projection'.
+export const projection = [
+  [30, 'distance', '4D camera distance', 10, [7, 24, 0.25, '']],
+  [31, 'spread', 'Cell separation', 4.2, [2.5, 6, 0.05, '']],
+  [32, 'size', 'Sticker size', 79, [30, 100, 1, '%']],
+  [33, 'tray', 'Show +W cell', true],
+  [34, 'xw', 'XW rotation', 0, [-180, 180, 1, '°']],
+  [35, 'yw', 'YW rotation', 0, [-180, 180, 1, '°']],
+  [36, 'zw', 'ZW rotation', 0, [-180, 180, 1, '°']],
+  [37, 'cull', 'Hide camera-facing cells', true],
+  [38, 'hyaw', 'Projected yaw', 40, [-180, 180, 1, '°']],
+  [39, 'hpitch', 'Projected pitch', 32, [-90, 90, 1, '°']],
+];
+export const offset = { explorer: 1000, start: 2000, target: 3000 };
+const values = (schema) => Object.fromEntries(schema.map(([, k, , v]) => [k, v]));
+export function defaults() {
+  const result = values(common);
+  for (const key in names)
+    result[key] = {
+      ...values(appearance),
+      ...values(models),
+      ...values(outlines),
+      ...values(merging),
+      ...values(generator),
+      keepColors: Array(20).fill(false),
+      ...values(projection),
+      colors: [...palettes.studio],
+      cells: [...cellPalette],
+    };
+  return result;
+}
+export function cleanSettings(data) {
+  const out = defaults();
+  function read(object, source, schema) {
+    for (const [, k, , v, limits] of schema) {
+      const x = source?.[k];
+      if (typeof v !== typeof x) continue;
+      if (
+        typeof v === 'boolean' ||
+        (typeof v === 'number' && Number.isFinite(x) && x >= limits[0] && x <= limits[1]) ||
+        (typeof v === 'string' && (limits === 'color' ? /^#[a-f\d]{6}$/i.test(x) : Object.hasOwn(limits, x)))
+      )
+        object[k] = x;
+    }
+  }
+  read(out, data, common);
+  for (const key in names) {
+    read(out[key], data?.[key], [
+      ...appearance,
+      ...projection,
+      ...models,
+      ...outlines,
+      ...merging,
+      ...generator,
+    ]);
+    if (!out[key].wireMergeSet) out[key].wireMergeAcross = false;
+    out[key].keepColors = out[key].keepColors.map((_, i) => data?.[key]?.keepColors?.[i] === true);
+    for (const k of ['colors', 'cells'])
+      out[key][k] = out[key][k].map((v, i) => {
+        const x = data?.[key]?.[k]?.[i];
+        return typeof x === 'string' && /^#[a-f\d]{6}$/i.test(x) ? x : v;
+      });
+  }
+  return out;
+}
+export function colorFor(style, owner, kind) {
+  if (style.colorBy === 'shape' && kind) return shapePalette[kind];
+  const colors = style.palette === 'custom' ? style.colors : palettes[style.palette];
+  return colors[owner % colors.length];
+}

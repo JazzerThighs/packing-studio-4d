@@ -1,0 +1,15 @@
+{
+  "name": "packing-studio-4d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser-based 3×3×3×3 packing explorer and A to B solver",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "start": "node tools/build.mjs && node tools/serve.mjs",
+    "test": "node tools/build.mjs && node physical-packing/explorer/test.js && node physical-packing/explorer/physical-test.js && node --test tests/core.test.mjs tests/appearance.test.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "check": "npm test && npm run test:browser"
+  }
+}

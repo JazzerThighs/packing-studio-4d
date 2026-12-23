@@ -1,0 +1,142 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Packing Studio 4D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101519;color:#edf2ee;font:15px/1.5 system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:clamp(12px,3vw,32px)}
+header,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:18px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-1px}h2{font-size:17px}small,.hint,summary{color:#afc0c7;font-size:13px}b,.mint{color:#91e8cb}
+button,select,input,.file{background:#263137;color:inherit;border:1px solid #405158;border-radius:7px;font:inherit;padding:8px 11px;cursor:pointer;max-width:100%}
+button:hover,.file:hover,select:hover{border-color:#91e8cb}button.primary{background:#9de8d1;color:#112522;font-weight:650}input{width:100px}
+section,aside{border:1px solid #303d43;background:#182025;border-radius:14px;padding:16px;margin-bottom:14px}
+.layout{display:grid;grid-template-columns:1.85fr 1fr;gap:14px}section,aside,.layout>div{min-width:0}
+#status{margin-top:10px;color:#9de8d1}#board{display:grid;gap:9px;margin:16px auto;max-width:525px}
+.plane{display:grid;gap:2px}.cell{border:0;border-radius:4px;aspect-ratio:1;background:var(--c);color:#0f171c;padding:0;font:bold clamp(11px,2vw,17px) monospace}
+.cell.sel{outline:2px solid white;outline-offset:-3px}.cell.dim{opacity:.4}.plane small{grid-column:1/-1;text-align:center;font:12px monospace}
+#scores button,.head{width:100%;display:grid;grid-template-columns:1.6fr repeat(4,1fr) 1.5fr;align-items:center;text-align:center;font:14px monospace;padding:7px 2px;border:1px solid transparent;background:transparent}
+#scores button:hover,#scores .active{background:#29383f;border-color:#56716e}.dot{background:var(--c);color:#111c23;padding:2px;border-radius:4px;font-weight:bold}
+.head{color:#b9c8cc;margin-top:10px}.bad{color:#ffc090}#detail{white-space:pre-wrap;font:13px/1.65 monospace;margin-top:10px}summary{cursor:pointer}
+@media(max-width:760px){.layout{display:block}section,aside{padding:10px}#board{gap:6px}.cell{font-size:12px}button,select,.file{font-size:14px;padding:7px}}
+/*STYLE*/
+</style>
+<main><header><h1><span class="mint">3⁴</span> &nbsp; Packing Studio 4D</h1><div class="row"><button id="demo">Load example pair</button><label class="file">Open JSON<input type="file" hidden id="open"></label><button id="save">Save JSON</button></div></header>
+<section><div class="row">
+<select id="mode" aria-label="Generation space"><option value="4d">All 4D connections</option><option value="physical" selected>Physical fit</option></select>
+<label>Seed <input type="number" id="seed" min="0" max="4294967295" value="2"></label>
+<button class="primary" id="new">Generate</button><button id="pin">Pin current</button><button id="family">Generate in pinned family</button>
+</div><div id="status" role="status"></div><div class="row"><label><input type="checkbox" id="labels" style="width:auto" checked> Match piece IDs</label><span id="compare"></span><button id="swap">Swap with pin</button></div>
+</section>
+<div class="layout"><div>
+<section><div class="row"><h2 id="name"></h2><select id="view" aria-label="View"><option value="model">Physical 3D</option><option value="hyper">3⁴ projection</option><option value="net">4D layers</option><option value="fold">Physical layers</option></select></div>
+<div id="summary"></div>/*STAGE*/<div id="board"></div><p class="hint" id="legend"></p>
+<div class="row" style="margin-top:12px"><select id="layout" aria-label="Scaffold"></select><select id="rot" aria-label="Rotation"></select><button id="best">Best fit</button></div>
+<div id="fit"></div><div id="detail"></div></section>
+<section><h2>Abstract 4D turns</h2><div class="row" style="margin:9px 0"><select id="move" aria-label="Turn"></select><button id="plus">+90°</button><button id="minus">−90°</button><button id="undo">Undo</button></div>
+<p class="hint">Turns use the original 4D axes. +X · YZ holds X = +1 and sends (Y, Z) to (−Z, Y). Groups may come apart as you turn.</p></section>
+</div>
+<aside><h2>Piece scores</h2><p class="hint">Select a piece to inspect its connections.</p>
+<div class="head"><span>ID</span><span>4C</span><span>3C</span><span>2C</span><span>1C</span><span>View</span></div><div id="scores"></div>
+<div class="head"><span>Σ</span><span>16</span><span>32</span><span>24</span><span>8</span></div>
+<p class="hint">Split means disconnected on the physical scaffold. Loose means disconnected in 4D.</p></aside></div>
+<section><details><summary>What makes two packings related?</summary>
+<p>Each group keeps its four sticker counts. A single proper 4D rotation must align the center assignments. With fixed IDs, the 4C permutation must admit even parity. 2C and 3C parities must agree. Equal-class cubies within a group can exchange roles. Uncheck Match piece IDs to allow whole groups to trade names too.</p>
+<p>Family generation preserves the pinned center assignments up to rotation and keeps the scores, allowing shapes to change. Physical generation screens up to 128 layouts and center frames before searching one candidate for a family match. Best fit tests 192 rotations × 16 layouts independently for each endpoint. Fits count views, including symmetry duplicates. Sampling is biased and bounded. Save a result to keep it.</p></details></section></main>
+<script>
+/*ENGINE*/
+const manifest=/*MANIFEST*/,e=engine(manifest);
+const $=id=>document.getElementById(id),options=(id,items)=>items.forEach((name,i)=>$(id).add(new Option(name,i)));
+options('layout',e.boards.map(b=>b.name));options('rot',e.rotations.map((_,i)=>'Rotation '+i));options('move',Object.keys(e.moves));
+let P,A,nameA,nameP,d,selected=0,historyP=[];
+const label=i=>String(i+1).padStart(2,'0'),color=i=>'hsl('+((i*137.51+166)%360)+' 69% '+(i%2?72:62)+'%)';
+/*PHYSICAL*/
+/*SCENE*/
+/*HYPER*/
+/*CONTROLLER*/
+function note(s){$('status').textContent=s}
+function match(){
+ const m=e.compare(A,P,$('labels').checked);
+ $('compare').textContent='Pin · '+nameA+'  /  '+(m.ok?'Same family · R'+m.rotation:'Different family · '+m.reason)
+}
+function best(){
+ const v=d.views[0];$('layout').value=v.board;$('rot').value=v.rotation;
+ selected=v.split[0]??0;render()
+}
+function set(p,name,reset=true){
+ P=p;nameP=name;if(reset)historyP=[];
+ d=e.display(P);best();match();redoStack=[];initial=state();updateStage()
+}
+function render(){
+ updateStage();
+ const b=e.boards[+$('layout').value],r=e.rotations[+$('rot').value],T=e.remap(P,r);
+ const fold=$('view').value==='fold',owner=[],split=[],loose=[];
+ T.forEach((g,i)=>{g.forEach(j=>owner[j]=i);if(!b.valid.has(e.key(g)))split.push(i);if(!e.connected(g,e.edges))loose.push(i)});
+ $('name').textContent=nameP;
+ $('summary').textContent=(loose.length?loose.length+' loose groups':'4D connected')+'  ·  '+d.fits+' / 3,072 intact views  ·  best '+d.best+' split';
+ $('fit').textContent='This view splits '+split.length+' of 20 pieces.';
+ $('scores').innerHTML=P.map((g,i)=>'<button data-i="'+i+'" class="'+(i===selected?'active':'')+'"><span class="dot" style="--c:'+color(i)+'">'+label(i)+'</span>'+e.score(g).map(v=>'<span>'+v+'</span>').join('')+'<span class="bad">'+(loose.includes(i)?'Loose':split.includes(i)?'Split':'')+'</span></button>').join('');
+ const box=$('board');box.innerHTML='';box.style.gridTemplateColumns='repeat('+(fold?2:3)+',1fr)';
+ const xyz=new Map(b.xyz.map((p,i)=>[String(p),i]));
+ for(let t=0;t<(fold?8:9);t++){
+   const plane=document.createElement('div'),n=fold?5:3;
+   plane.className='plane';plane.style.gridTemplateColumns='repeat('+n+',1fr)';
+   const z=t%3-1,w=1-Math.floor(t/3);
+   plane.innerHTML='<small>'+(fold?'x = '+t:'Z'+z+' W'+w)+'</small>';
+   for(let y=n>>1;y>=-(n>>1);y--)for(let x=-(n>>1);x<=n>>1;x++){
+     const j=fold?xyz.get(String([t,y,x])):e.id([x,y,z,w]);
+     if(j===undefined){plane.append(document.createElement('span'));continue}
+     const i=owner[j],cell=document.createElement('button');
+     cell.className='cell '+(i===selected?'sel':'dim');cell.dataset.i=i;cell.style.setProperty('--c',color(i));
+     cell.title='XYZW ('+e.pts[j]+') · '+e.count[j]+'C';cell.textContent=label(i);plane.append(cell)
+   }
+   box.append(plane)
+ }
+ $('legend').textContent=fold?'Physical x slices. Right is +z and up is +y. Corresponding positions in adjacent slices touch.':'Each square is an XY plane. Right is +X and up is +Y. Matching cells in neighboring planes touch along Z or W.';
+ let lines=['Piece '+label(selected)+' · rotated XYZW → physical xyz'];
+ const g=T[selected];
+ g.forEach((j,i)=>lines.push('ABCD'[i]+'  ('+e.pts[j]+') → ('+b.xyz[j]+')  '+e.count[j]+'C'));
+ let links=[],hidden=[];
+ g.forEach((j,i)=>g.forEach((k,l)=>{if(i<l&&e.edges[j].includes(k)){
+ const link='ABCD'[i]+'ABCD'[l];links.push(link);if(!b.edges[j].includes(k))hidden.push(link)
+ }}));
+ $('detail').textContent=lines.join('\n')+'\n4D links  '+(links.join(' ')||'none')+'\nHidden    '+(hidden.join(' ')||'none')
+}
+for(const id of ['board','scores'])$(id).onclick=ev=>{if(ev.target.closest('button')){selected=+ev.target.closest('button').dataset.i;render()}};
+for(const id of ['view','layout','rot'])$(id).onchange=render;
+$('labels').onchange=match;$('best').onclick=best;
+function demo(){
+ stopMorph();blend=goal=0;hyperCam=facing();$('view').value='model';$('labels').checked=true;
+ A=e.sample({mode:'physical',seed:1}).groups;nameA='Physical #1';
+ set(e.sample({base:A,seed:1}).groups,'Family #1');note('Example pair · Swap to inspect the intact physical packing.')
+}
+$('demo').onclick=demo;
+function generate(base){
+ const seed=+$('seed').value>>>0,mode=$('mode').value;
+ $('seed').value=(seed+1)>>>0;
+ const s=e.sample({mode,seed,base});
+ if(!s.groups)return note('No result in '+s.nodes+' nodes for this attempt. Try the next seed.');
+ set(s.groups,(base?'Family ':mode==='4d'?'4D ':'Physical ')+'#'+seed);
+ note('Seed '+seed+' · '+s.nodes+' search nodes'+(s.board>=0?' · '+e.boards[s.board].name:''))
+}
+$('new').onclick=()=>generate(null);$('family').onclick=()=>generate(A);
+$('pin').onclick=()=>{A=P;nameA=nameP;match();note('Pinned '+nameA)};
+$('swap').onclick=()=>{const p=A,n=nameA;A=P;nameA=nameP;set(p,n);note('Swapped current and pinned groups.')};
+function turn(inverse){
+ const m=Object.values(e.moves)[+$('move').value],r=inverse?m.map((_,i)=>m.indexOf(i)):m;
+ perform('4D '+$('move').selectedOptions[0].text,{...state(),groups:e.remap(P,r)});note($('move').selectedOptions[0].text+(inverse?' −90°':' +90°'))
+}
+$('plus').onclick=()=>turn(false);$('minus').onclick=()=>turn(true);$('undo').onclick=undoMove;
+$('save').onclick=()=>{
+ const a=document.createElement('a');a.download='packing-4d.json';
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'fold-1',projection:blend,board:state().board,rotation:state().rotation,selected,groups:P,pin:A,coordinates:e.pts,scores:P.map(e.score),minimumSplit:d.best},null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+};
+$('open').onchange=async ev=>{
+ try{const file=ev.target.files[0];if(!file)return;
+ const data=JSON.parse(await file.text()),p=e.read(data);
+ if(data.pin){A=e.validate(data.pin);nameA='Saved pin'}
+ stopMorph();blend=Number.isFinite(data.projection)?clamp01(data.projection):0;goal=1;$('view').value=blend>=.5?'hyper':'model';set(p,'Imported');
+ if(Number.isInteger(data.board)&&e.boards[data.board]&&Number.isInteger(data.rotation)&&e.rotations[data.rotation]){
+   restore({...state(),board:data.board,rotation:data.rotation,selected:Number.isInteger(data.selected)&&p[data.selected]?data.selected:0});initial=state()
+ }
+ note(file.name)
+ }catch(err){note(err.message)}finally{ev.target.value=''}
+};
+projectionControls();demo()
+</script></html>

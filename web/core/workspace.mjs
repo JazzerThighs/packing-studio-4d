@@ -1,0 +1,272 @@
+import { puzzle as e } from './geometry.mjs';
+import { cells, apply } from './moves.mjs';
+import { generate } from './generate.mjs';
+import { validateRanges, shapes } from './criteria.mjs';
+import { cameras } from '../view/geometry.mjs';
+import { defaults, cleanSettings } from '../ui/startup-defaults.mjs';
+
+// A mode owns its positions, navigation ledger, cameras, filters and history.
+// The shell activates only the boards registered for the visible mode.
+export const modes = {
+  explorer: {
+    title: 'Packing Explorer',
+    shortTitle: 'Explorer',
+    profiles: ['explorer'],
+    labels: ['Packing'],
+    paired: false,
+    initial: (a) => [a],
+    turn: apply,
+  },
+  solver: {
+    title: 'A to B Solver',
+    shortTitle: 'A to B',
+    initial: (a, b) => [a, b],
+    turn: apply,
+    profiles: ['start', 'target'],
+    labels: ['Start A', 'Target B'],
+    paired: true,
+  },
+};
+export const storageKey = 'packing-studio-4d.v1';
+export const format = 'packing-studio-4d/1';
+export const defaultCriteria = () => ({
+  mode: 'physical',
+  symmetry: 'any',
+  family: false,
+  ranges: {},
+});
+export function state(groups, name, board, rotation) {
+  e.validate(groups);
+  if (board === undefined || rotation === undefined) ({ board, rotation } = e.display(groups).views[0]);
+  if (!Number.isInteger(board) || !e.boards[board] || !Number.isInteger(rotation) || !e.rotations[rotation])
+    throw Error('Unknown board or rotation.');
+  return { groups, name: String(name || 'Imported').slice(0, 64), board, rotation };
+}
+export function board(s) {
+  return { current: s, initial: s, undo: [], redo: [], moves: 0, known: [] };
+}
+export function commit(b, next, action) {
+  b.undo.push({ s: b.current, action });
+  if (b.undo.length > 1024) b.undo.shift();
+  b.redo = [];
+  b.current = next;
+  b.moves++;
+}
+export function travel(b, back) {
+  const from = back ? b.undo : b.redo,
+    to = back ? b.redo : b.undo;
+  const entry = from.pop();
+  if (!entry) return;
+  to.push({ s: b.current, action: entry.action });
+  b.current = entry.s;
+  b.moves += back ? -1 : 1;
+}
+export function visit(w, positions) {
+  w.recent.splice(w.index + 1);
+  w.recent.push(positions);
+  if (w.recent.length > 50) w.recent.shift();
+  loadEntry(w, w.recent.length - 1);
+}
+// Replacing B must leave A's original reset position, undo stack and
+// known scramble intact. The navigation entry still records both positions.
+export function replaceEndpoint(w, index, position) {
+  const previous = w.boards;
+  visit(
+    w,
+    previous.map((b, i) => (i === index ? position : b.current)),
+  );
+  previous.forEach((b, i) => {
+    if (i !== index) w.boards[i] = b;
+  });
+}
+// A boot adds a history entry without discarding forward history. Keep the
+// previous board's full undo stacks and locks for this session, and its
+// positions in the normal saved history across subsequent sessions.
+const sessionCheckpoints = new WeakMap();
+export function startSession(w, positions) {
+  const previous = w.boards.map((b) => b.current);
+  if (JSON.stringify(w.recent.at(-1)) !== JSON.stringify(previous)) w.recent.push(previous);
+  const { boards, active, selected, cell, locked, shapeLocks, view, blend, cameras } = w;
+  sessionCheckpoints.set(
+    w.recent.at(-1),
+    structuredClone({
+      boards,
+      active,
+      selected,
+      cell,
+      locked,
+      shapeLocks,
+      view,
+      blend,
+      cameras,
+    }),
+  );
+  w.recent = w.recent.slice(-49);
+  w.index = w.recent.length - 1;
+  visit(w, positions);
+  w.active = 0;
+}
+export function previousSession(entry) {
+  return sessionCheckpoints.has(entry);
+}
+export function loadEntry(w, index) {
+  w.index = index;
+  const saved = sessionCheckpoints.get(w.recent[index]);
+  if (saved) {
+    Object.assign(w, structuredClone(saved));
+    return;
+  }
+  w.boards = w.recent[index].map(board);
+  w.locked = [];
+  w.shapeLocks = {};
+}
+export function generatedState(result, mode) {
+  return state(
+    result.groups,
+    (mode === 'physical' ? 'Physical' : '4D') + ' #' + result.seed,
+    result.board < 0 ? undefined : result.board,
+    result.rotation,
+  );
+}
+
+// Start with short searches for a fast first paint. A physical family can
+// be hard to repack, so retry with a new A and fresh seeds for both boards.
+export function initialPositions(paired) {
+  for (const budget of [6000, 6000, 12000, 24000, 48000]) {
+    const a = generate({ budget });
+    if (!a.groups) continue;
+    if (!paired) return [generatedState(a, 'physical')];
+    const b = generate({ base: a.groups, budget });
+    if (b.groups) return [generatedState(a, 'physical'), generatedState(b, 'physical')];
+  }
+  throw Error('Could not find a starting packing. Reload to try again.');
+}
+export function fresh() {
+  const settings = defaults();
+  const [a, b] = initialPositions(true);
+  const data = { format, settings, mode: 'explorer' };
+  for (const [id, m] of Object.entries(modes)) {
+    const w = (data[id] = {
+      view: 'model',
+      blend: Number(settings.startView === 'projection'),
+      selected: 1,
+      cell: 'Right',
+      pin: b,
+      filter: defaultCriteria(),
+      recent: [],
+      index: -1,
+      cameras: m.profiles.map((k) => cameras(settings[k])),
+      tab: 'pieces',
+      active: 0,
+    });
+    visit(w, m.initial(a, b));
+  }
+  return data;
+}
+
+function readState(s) {
+  return state(s.groups, s.name, s.board, s.rotation);
+}
+function readCamera(cam, style) {
+  const good = (m) =>
+    Array.isArray(m) &&
+    m.length === 3 &&
+    m.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length === 3 &&
+        row.every((n) => Number.isFinite(n) && Math.abs(n) <= 1.001) &&
+        Math.abs(Math.hypot(...row) - 1) < 0.001,
+    );
+  if (!good(cam?.physical) || !good(cam.hyper) || !Number.isFinite(cam.zoom) || cam.zoom < 30 || cam.zoom > 300)
+    return cameras(style);
+  return { physical: cam.physical, hyper: cam.hyper, zoom: cam.zoom };
+}
+export function restore(raw) {
+  if (raw.format !== format) throw Error('Unsupported workspace version.');
+  const data = {
+    format,
+    settings: cleanSettings(raw.settings),
+    mode: Object.hasOwn(modes, raw.mode) ? raw.mode : 'explorer',
+  };
+  for (const [id, m] of Object.entries(modes)) {
+    const w = raw[id],
+      f = w.filter;
+    const check = () => {
+      throw Error('Invalid ' + m.title + ' workspace.');
+    };
+    if (
+      !Array.isArray(w.boards) ||
+      w.boards.length !== m.profiles.length ||
+      !Number.isInteger(w.index) ||
+      !w.recent[w.index] ||
+      w.recent.length > 50
+    )
+      check();
+    validateRanges(f.ranges);
+    if (!['physical', '4d'].includes(f.mode) || !['any', 'self', 'distinct'].includes(f.symmetry)) check();
+    const filter = {
+      mode: f.mode,
+      symmetry: f.symmetry,
+      ranges: f.ranges,
+      family: !!f.family,
+    };
+    const boards = w.boards.map((b) => {
+      const readHistory = (arr) =>
+        arr.slice(-1024).map(({ s, action }) => ({ s: readState(s), action: String(action).slice(0, 60) }));
+      return {
+        current: readState(b.current),
+        initial: readState(b.initial),
+        undo: readHistory(b.undo),
+        redo: readHistory(b.redo),
+        moves: b.moves >>> 0,
+        known:
+          Array.isArray(b.known) && b.known.every((n) => Number.isInteger(n) && n >= 0 && n < 48)
+            ? b.known.slice(0, 1024)
+            : [],
+      };
+    });
+    const recent = w.recent.map((entry) => {
+      if (entry.length !== boards.length) check();
+      return entry.map(readState);
+    });
+    data[id] = {
+      boards,
+      filter,
+      recent,
+      index: w.index,
+      pin: readState(w.pin),
+      cameras: m.profiles.map((k, i) => readCamera(w.cameras[i], data.settings[k])),
+      tab: ['pieces', 'turns', 'view'].includes(w.tab) ? w.tab : 'pieces',
+      active: m.paired && w.active === 1 ? 1 : 0,
+      cell: cells.includes(w.cell) ? w.cell : 'Right',
+      locked: w.locked.filter((i) => Number.isInteger(i) && i >= 0 && i < 20),
+      shapeLocks: Object.fromEntries(
+        Object.entries(w.shapeLocks || {}).filter(
+          ([i, kind]) => /^([0-9]|1[0-9])$/.test(i) && Object.hasOwn(shapes, kind),
+        ),
+      ),
+      view: ['model', 'fold', 'grid', 'gallery'].includes(w.view) ? w.view : 'model',
+      selected: Number.isInteger(w.selected) && w.selected >= 0 && w.selected < 20 ? w.selected : 0,
+      blend: Number.isFinite(w.blend) ? Math.min(1, Math.max(0, w.blend)) : 0,
+    };
+  }
+  return data;
+}
+export function legacy(raw) {
+  const groups = e.read(raw);
+  const pos = raw.configuration
+    ? state(
+        groups,
+        'Imported',
+        e.boards.findIndex((b) => b.name === raw.configuration),
+        0,
+      )
+    : state(groups, 'Imported', raw.board, raw.rotation);
+  return {
+    pos,
+    pin: raw.pin ? state(e.validate(raw.pin), 'Saved pin') : null,
+    blend: Number.isFinite(raw.projection) ? Math.max(0, Math.min(1, raw.projection)) : 0,
+    selected: Number.isInteger(raw.selected) && groups[raw.selected] ? raw.selected : 0,
+  };
+}

@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Preserve the reference package byte-for-byte, including its supplied checksums.
+physical-packing/** -text

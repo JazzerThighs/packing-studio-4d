@@ -1,0 +1,280 @@
+import { $, optionList } from './icons.mjs';
+import { paletteEditor } from './palette-editor.mjs';
+import {
+  appearance,
+  models,
+  outlines,
+  merging,
+  generator,
+  projection,
+  common,
+  names,
+  offset,
+  defaults,
+} from './startup-defaults.mjs';
+import { signed } from '../core/moves.mjs';
+
+export function settingsUI({ get, change, resetCamera }) {
+  const profile = $('profile'),
+    find = $('find'),
+    controls = $('controls');
+  optionList(profile, { general: 'General', ...names });
+  function make(row, key, quick = false) {
+    const [id, k, label, , limits] = row;
+    const object = key === 'general' ? get() : get()[key],
+      value = object[k];
+    const wrapper = document.createElement('div');
+    wrapper.className = 'setting';
+    const sid = (offset[key] || 0) + id;
+    const description = 'ID ' + sid + ' · ' + key + '.' + k;
+    const name = document.createElement('label');
+    const input = document.createElement(
+      limits && typeof limits === 'object' && !Array.isArray(limits) ? 'select' : 'input',
+    );
+    input.id = (quick ? 'quick-' : 'setting-') + sid;
+    name.htmlFor = input.id;
+    name.textContent = label;
+    const help = document.createElement('button');
+    help.type = 'button';
+    help.textContent = '(?)';
+    help.title = description;
+    help.className = 'sid';
+    help.setAttribute('aria-label', description);
+    const info = document.createElement('small');
+    info.hidden = true;
+    info.textContent = description;
+    help.onclick = (ev) => {
+      ev.preventDefault();
+      info.hidden = !info.hidden;
+    };
+    name.append(help);
+    wrapper.append(name);
+    const format = (x) =>
+      k === 'chroma' ? (x / 1000).toFixed(3) : k === 'spreadL' ? '±' + x + '%' : x + limits[3];
+    let valueLabel;
+    if (Array.isArray(limits)) {
+      input.type = 'range';
+      [input.min, input.max, input.step] = limits;
+      valueLabel = document.createElement('output');
+      valueLabel.htmlFor = input.id;
+      valueLabel.textContent = format(value);
+      wrapper.append(valueLabel);
+    } else if (limits === 'color') input.type = 'color';
+    else if (limits) optionList(input, limits);
+    else input.type = 'checkbox';
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = value;
+    input.oninput = () => {
+      const v =
+        input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
+      if (k === 'wireMergeSet' && !v) object.wireMergeAcross = false;
+      object[k] = v;
+      if (valueLabel) valueLabel.textContent = format(v);
+      if (['yaw', 'pitch', 'hyaw', 'hpitch', 'zoom'].includes(k)) resetCamera(key);
+      change(quick);
+      if (k === 'palette') build();
+      dependencies();
+    };
+    wrapper.append(input, info);
+    return wrapper;
+  }
+
+  const navigation = $('appearanceTabs');
+  let page = 'Models';
+  const sections = [
+    ['Models', models],
+    [
+      'Appearance',
+      appearance.filter(([, k]) => !['palette', 'colorBy', 'edge', 'outline', 'merge', 'gap'].includes(k)),
+    ],
+    ['Palette', appearance.filter(([, k]) => ['palette', 'colorBy'].includes(k))],
+    ['Outlines', outlines],
+    ['Merging overlapping outlines', merging],
+    ['4D projection', projection],
+  ];
+  const tabs = {
+    Models: ['Models', 'Appearance'],
+    Palette: ['Palette'],
+    Outlines: ['Outlines', 'Merging overlapping outlines'],
+    '4D': ['4D projection'],
+  };
+  for (const title of Object.keys(tabs)) {
+    const b = document.createElement('button');
+    b.textContent = title;
+    b.onclick = () => {
+      page = title;
+      find.value = '';
+      build();
+      controls.parentElement.scrollTop = 0;
+    };
+    navigation.append(b);
+  }
+  function dependencies() {
+    const key = profile.value;
+    if (key === 'general') return;
+    const obj = get()[key];
+    function control(id) {
+      return $('setting-' + (offset[key] + id));
+    }
+    for (const id of [20, 21, 22]) {
+      const el = control(id);
+      if (el) el.closest('.setting').hidden = obj.modelShape !== 'angular' && !find.value;
+    }
+    if (control(21)) control(21).disabled = !obj.merge;
+    if (control(22)) control(22).disabled = !obj.merge || !obj.oRing;
+    if (control(7)) {
+      control(7).disabled = obj.modelShape === 'gameboy';
+      control(7).checked = obj.merge && !control(7).disabled;
+    }
+    if (control(49)) {
+      control(49).disabled = !obj.wireMergeSet;
+      control(49).checked = obj.wireMergeAcross;
+    }
+    if (control(10))
+      control(10).closest('.setting').hidden =
+        obj.modelShape !== 'blocks' && obj.shader !== 'wire' && !find.value;
+  }
+  function build() {
+    const key = profile.value,
+      term = find.value.trim().toLowerCase();
+    navigation.hidden = key === 'general';
+    for (const b of navigation.children)
+      b.setAttribute('aria-pressed', String(!term && b.textContent === page));
+    controls.replaceChildren();
+    const schema = key === 'general' ? [['General', common]] : sections;
+    for (const [heading, fields] of schema) {
+      if (key !== 'general' && !term && !tabs[page].includes(heading)) continue;
+      const group =
+        heading === 'Models'
+          ? [...fields, ...appearance.filter(([, k]) => ['edge', 'outline', 'merge', 'gap'].includes(k))]
+          : fields;
+      const matches = ([id, k, label, , choices]) =>
+        [
+          String(id + (offset[key] || 0)),
+          k,
+          label,
+          heading,
+          ...(typeof choices === 'object' && !Array.isArray(choices) ? Object.values(choices) : []),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term);
+      const rows = group.filter(matches);
+      const paletteHit =
+        heading === 'Palette' &&
+        (generator.some(matches) ||
+          'piece colors palette editor maximize contrast oklab oklch cell colors'.includes(term) ||
+          Array.from({ length: 20 }, (_, i) => [
+            offset[key] + 100 + i,
+            ...(i < 8 ? [offset[key] + 200 + i] : []),
+          ])
+            .flat()
+            .some((n) => String(n).includes(term)));
+      if (!rows.length && !paletteHit) continue;
+      const h = document.createElement('h2');
+      h.textContent = heading;
+      controls.append(h, ...(heading === 'Palette' ? fields : rows).map((r) => make(r, key)));
+      function note(text) {
+        const p = document.createElement('p');
+        p.className = 'settingNote';
+        p.textContent = text;
+        controls.append(p);
+      }
+      if (heading === 'Palette') {
+        const style = get()[key];
+        const sync = () => {
+          for (const row of fields) {
+            const input = $('setting-' + (offset[key] + row[0]));
+            if (input) input.value = style[row[1]];
+          }
+          change(false);
+        };
+        controls.append(
+          paletteEditor(
+            key,
+            get(),
+            generator.map((row) => make(row, key)),
+            sync,
+          ),
+        );
+        const label = document.createElement('h2');
+        label.textContent = 'Cell colors';
+        const box = document.createElement('div');
+        box.className = 'colors';
+        style.cells.forEach((v, i) => {
+          const field = document.createElement('label'),
+            item = document.createElement('input');
+          field.textContent = signed(i);
+          item.type = 'color';
+          item.value = v;
+          item.title = 'Cell ' + signed(i) + ' · ID ' + (offset[key] + 200 + i);
+          item.oninput = () => {
+            style.cells[i] = item.value;
+            change();
+          };
+          field.append(item);
+          box.append(field);
+        });
+        controls.append(label, box);
+      }
+      if (heading === 'Outlines')
+        note('Silhouettes are independent of block edges. Set model opacity to zero for outlines alone.');
+      if (heading === 'Merging overlapping outlines')
+        note(
+          'Merge within the same set also joins disconnected units. Turn it on to merge across sets. Merge across projected cell views joins overlapping signed cells on one projection.',
+        );
+    }
+    if (!controls.children.length) controls.textContent = 'No settings found in this profile.';
+    dependencies();
+  }
+  function open(key = 'general', section = 'Models') {
+    page = section;
+    profile.value = key;
+    find.value = '';
+    build();
+    $('preferences').showModal();
+    controls.parentElement.scrollTop = 0;
+  }
+  profile.onchange = () => {
+    find.value = '';
+    build();
+    controls.parentElement.scrollTop = 0;
+  };
+  find.oninput = build;
+  $('resetSettings').onclick = () => {
+    const key = profile.value,
+      settings = get();
+    if (key === 'general') for (const [, k] of common) settings[k] = defaults()[k];
+    else {
+      settings[key] = defaults()[key];
+      resetCamera(key);
+    }
+    build();
+    change();
+  };
+  return {
+    open,
+    quick(key) {
+      $('quick').replaceChildren(
+        ...[...models, ...appearance, ...projection]
+          .filter(([, k]) =>
+            [
+              'modelShape',
+              'colorBy',
+              'cellLabels',
+              'gap',
+              'distance',
+              'spread',
+              'size',
+              'tray',
+              'xw',
+              'yw',
+              'zw',
+              'cull',
+            ].includes(k),
+          )
+          .map((r) => make(r, key, true)),
+      );
+    },
+  };
+}

@@ -1,0 +1,44 @@
+<div id="stage">
+ <div class="row controls blendbar">
+  <button id="physical">Physical</button>
+  <input type="range" min="0" max="1000" value="0" id="scrub" aria-label="Transition between physical and projected geometry">
+  <button id="hyper">3⁴ projection</button>
+  <button id="morph">Unfold</button><small id="projectionReadout"></small>
+ </div>
+ <div class="viewport">
+  <canvas id="scene" aria-label="Interactive physical or projected puzzle. Drag to orbit, tap to select, or switch to Turn and swipe a cell."></canvas>
+  <span id="caption"></span>
+  <div id="tools"><button id="orbit" aria-pressed="true">Orbit</button><button id="twist" aria-pressed="false">Turn</button><button id="home" title="Reset camera">Recenter</button></div>
+ </div>
+ <div class="row controls"><label>Transition <input type="range" min=".6" max="6" step=".1" value="2.4" id="duration"><span id="seconds">2.4 s</span></label>
+ <select id="palette4" aria-label="Projection colors"><option value="pieces">Piece colors</option><option value="cells">Cell colors</option></select>
+ <label><input id="showOuter" type="checkbox"> Show +W</label></div>
+ <div id="projected"><p class="hint" id="info4"></p>
+ <div id="outerPanel"><canvas id="outerView" aria-label="Outer cell, positive W"></canvas><div><b>Outer cell · +W</b><p class="hint">Tap or swipe here as on the main model. A gyro brings this cell into the main projection.</p></div></div></div>
+ <div id="guide" class="hint"></div>
+ <div class="row controls">
+ <button id="prev" title="Previous piece">‹</button><strong id="current"></strong><button id="next" title="Next piece">›</button>
+ <select id="focus" aria-label="Highlight"><option value="solid">Solid</option><option value="ghost" selected>X-ray</option><option value="solo">Isolate</option></select>
+ <select id="links" aria-label="Boundary links"><option value="one">Piece links</option><option value="all">All links</option><option value="none">No links</option></select>
+ <label><input id="merge" type="checkbox" checked> Merge</label>
+ </div>
+ <div class="row controls"><button id="rejoin">Next regrip</button><small id="path"></small></div>
+ <div class="row controls">
+ <label>Spacing <input type="range" min="0" max="100" value="0" id="gap"></label>
+ <label>Zoom <input type="range" min="55" max="230" value="100" id="zoom"></label>
+ <label>Opacity <input type="range" min="0" max="100" value="40" id="opacity"></label>
+ </div>
+ <div id="cell4" class="controls" hidden><b>Projected cell turns</b><div class="row"><select id="axis4" aria-label="4D cell"></select><span id="planes4" class="row"></span></div></div>
+ <div class="controls movegrid">
+ <div><b>Physical cell turns</b><div class="row"><select id="cell" aria-label="Physical cell"></select><span class="row" id="turns"></span></div></div>
+ <div><b>Gyro</b><div class="row" id="gyros"></div></div>
+ <div><b>Magnetic slices</b><div class="row" id="slides"></div></div>
+ <div><b>Roll puzzle</b><div class="row" id="rolls"></div></div>
+ </div>
+ <div class="row controls"><button id="backstep">Undo</button><button id="redo">Redo</button><button id="restart">Reset puzzle</button><label><input id="animate" type="checkbox" checked> Animate</label></div>
+ <div id="log" class="hint" aria-live="polite"></div>
+ <div class="inspection">
+ <canvas id="mini" aria-label="Selected piece reconstructed from its 4D coordinates"></canvas>
+ <div><b id="shape"></b><p id="bondtext"></p><small>Dashed arcs connect adjacent 4D units separated by the physical layout. Drag the inset to orbit.</small></div>
+ </div>
+</div>

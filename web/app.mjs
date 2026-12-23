@@ -1,0 +1,779 @@
+import { physical } from './core/geometry.mjs';
+import { turns, cells, turnFromDisplay } from './core/moves.mjs';
+import {
+  modes,
+  fresh,
+  storageKey,
+  format,
+  restore,
+  legacy,
+  generatedState,
+  initialPositions,
+  startSession,
+  previousSession,
+  board,
+  visit,
+  loadEntry,
+  replaceEndpoint,
+  commit,
+  travel,
+} from './core/workspace.mjs';
+import { cameras, drag, smooth } from './view/geometry.mjs';
+import { Viewport } from './view/viewport.mjs';
+import { $, icon, optionList, download, mountIcons } from './ui/icons.mjs';
+import { defaults } from './ui/startup-defaults.mjs';
+import { settingsUI } from './ui/settings.mjs';
+import { inspector } from './ui/inspector.mjs';
+import { picker, searchWorker } from './ui/picker.mjs';
+import { solverUI } from './ui/solver.mjs';
+import { keyboard } from './ui/keyboard.mjs';
+
+mountIcons();
+let data,
+  reopening = false,
+  timer,
+  saveTimer,
+  protectedSave = false,
+  morph = 0,
+  goal = 1;
+function notify(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($('toast').hidden = true), 5500);
+}
+function warning(text) {
+  $('warning').hidden = !text;
+  $('warning').textContent = text;
+}
+try {
+  const raw = localStorage.getItem(storageKey);
+  if (raw) {
+    data = restore(JSON.parse(raw));
+    reopening = true;
+  }
+} catch {
+  protectedSave = true;
+  warning(
+    'Could not restore this workspace. The existing save is protected. Use File to back up your work or load a workspace.',
+  );
+}
+if (!data) {
+  try {
+    data = fresh();
+  } catch (error) {
+    warning(error.message);
+    throw error;
+  }
+}
+if (Object.hasOwn(modes, location.hash.slice(1))) data.mode = location.hash.slice(1);
+function save() {
+  if (protectedSave) return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(data));
+    warning('');
+  } catch {
+    warning('Browser save unavailable. Use File to back up the workspace.');
+  }
+}
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 140);
+}
+const work = () => data[data.mode],
+  mode = () => modes[data.mode];
+const paired = () => mode().paired;
+const animated = () => data.settings.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const views = [];
+function read() {
+  const w = work(),
+    i = w.active,
+    profile = mode().profiles[i];
+  return {
+    w,
+    s: w.boards[i].current,
+    style: data.settings[profile],
+    settings: data.settings,
+    profile,
+    pose: views[i]?.pose,
+    paired: paired(),
+  };
+}
+function resetCamera(key) {
+  for (const [id, m] of Object.entries(modes))
+    m.profiles.forEach((profile, i) => {
+      if (!key || profile === key) data[id].cameras[i] = cameras(data.settings[profile]);
+    });
+}
+const settings = settingsUI({
+  get: () => data.settings,
+  change: (skip) => {
+    solver.stop();
+    refresh(null, null, skip);
+  },
+  resetCamera,
+});
+const panel = inspector({
+  read,
+  change: () => refresh(),
+  select,
+  move,
+  preview(map) {
+    views[0].preview = map;
+    views[0].draw();
+  },
+  setFocus: (value) => {
+    read().style.focus = value;
+    refresh();
+  },
+  quick: settings.quick,
+  notify,
+  poseSet(board, rotation) {
+    stop();
+    const { w, s } = read();
+    w.boards[w.active].current = { ...s, board, rotation };
+    refresh();
+  },
+});
+const solver = solverUI({
+  read,
+  refresh,
+  notify,
+  playingFrame(old, id, duration) {
+    views[0].refresh(old, id, animated() && duration >= 60 ? duration * 0.8 : 0);
+    status();
+    scheduleSave();
+  },
+});
+const search = searchWorker();
+const choose = picker({
+  workspace: work,
+  paired,
+  apply(f, dest) {
+    work().filter = f;
+    work().active = dest === '1' ? 1 : 0;
+    refresh();
+  },
+  generate,
+});
+function stop() {
+  solver.stop();
+  cancelAnimationFrame(morph);
+  morph = 0;
+  for (const view of views) {
+    view.stop();
+    view.preview = null;
+  }
+}
+function pause() {
+  if (solver.playing()) {
+    solver.stop(false);
+    refresh();
+  }
+  if (morph) {
+    cancelAnimationFrame(morph);
+    morph = 0;
+    syncProjection();
+    save();
+  }
+}
+function draw() {
+  for (const v of views) if (!v.root.hidden) v.draw();
+}
+function zoom(factor, i = work().active) {
+  const w = work();
+  w.cameras.forEach((cam, j) => {
+    if (j === i || data.settings.sync) cam.zoom = Math.min(300, Math.max(30, cam.zoom * factor));
+  });
+  $('zoom').textContent = Math.round(w.cameras[w.active].zoom) + '%';
+  draw();
+  scheduleSave();
+}
+function orbit(i, x, y) {
+  const w = work(),
+    k = data.settings.sensitivity / 100;
+  w.cameras.forEach((cam, j) => {
+    if (j !== i && !data.settings.sync) return;
+    if (w.blend < 1) cam.physical = drag(cam.physical, x * k, y * k);
+    if (w.blend > 0) cam.hyper = drag(cam.hyper, x * k, y * k);
+  });
+  draw();
+  scheduleSave();
+}
+function select(i, cell, source = work().active) {
+  pause();
+  work().active = source;
+  work().selected = i;
+  if (cell) work().cell = cell;
+  refresh();
+}
+function activate(i) {
+  pause();
+  work().active = i;
+  refresh();
+}
+function mount(i) {
+  const root = $('viewport').content.firstElementChild.cloneNode(true);
+  $('boards').append(root);
+  root.querySelector('.boardLabel').onclick = () => activate(i);
+  return new Viewport(
+    root,
+    () => {
+      const w = work();
+      return {
+        state: w.boards[i]?.current,
+        cam: w.cameras[i],
+        blend: w.blend,
+        view: w.view,
+        selected: w.selected,
+        cell: w.cell,
+        quality: data.settings.quality,
+        style: data.settings[mode().profiles[i]],
+        canTurn: i === 0 && data.settings.gesture === 'turn' && !solver.playing() && !morph,
+      };
+    },
+    {
+      select: (owner, cell) => select(owner, cell, i),
+      drag: (x, y) => orbit(i, x, y),
+      zoom: (factor) => zoom(factor, i),
+      turn: move,
+    },
+  );
+}
+views.push(mount(0), mount(1));
+let gripHint = '';
+const keys = keyboard({
+  read,
+  notify,
+  execute({ next, name, action, cell }) {
+    stop();
+    const w = work(),
+      b = w.boards[0],
+      old = b.current;
+    w.active = 0;
+    if (cell) w.cell = cell;
+    commit(b, next, name);
+    refresh(old, action);
+  },
+  preview(cell, title) {
+    gripHint = title;
+    views[0].grip = cell;
+    if (!views[0].animation) views[0].draw();
+    syncProjection();
+  },
+  changeLayout(layout) {
+    data.settings.keyboard = layout;
+    refresh();
+  },
+});
+const compact = matchMedia('(max-width: 480px)');
+function modeNames() {
+  optionList(
+    $('mode'),
+    Object.fromEntries(Object.entries(modes).map(([i, m]) => [i, compact.matches ? m.shortTitle : m.title])),
+  );
+  $('mode').value = data.mode;
+}
+compact.addEventListener('change', modeNames);
+modeNames();
+$('fileHelp').onclick = () => {
+  $('library').close();
+  $('help').click();
+};
+$('openPair').onclick = () => {
+  const w = work();
+  stop();
+  visit(data.solver, [w.boards[0].current, w.pin]);
+  data.solver.active = 0;
+  data.solver.selected = w.selected;
+  data.solver.blend = w.blend;
+  data.solver.view = w.view;
+  go('solver');
+};
+function pressed(id, value) {
+  $(id).setAttribute('aria-pressed', String(value));
+}
+function syncProjection() {
+  const w = work(),
+    layers = w.view !== 'model';
+  $('labelControls').hidden = layers;
+  pressed('cellLabels', data.settings[mode().profiles[0]].cellLabels);
+  pressed('targetLabels', data.settings.target.cellLabels);
+  pressed('physical', !layers && w.blend === 0);
+  pressed('projection', !layers && w.blend === 1);
+  pressed('layers', layers);
+  pressed('gallery', w.view === 'gallery');
+  pressed('grid', w.view === 'grid');
+  pressed('fold', w.view === 'fold');
+  $('morph').hidden = $('tools').hidden = $('zoomTools').hidden = layers;
+  $('layerTools').hidden = !layers;
+  $('blend').value = Math.round(1000 * w.blend);
+  $('percent').textContent = Math.round(100 * w.blend) + '%';
+  $('foldPlay').innerHTML = icon(morph ? 'pause' : 'play');
+  $('foldPlay').title = morph ? 'Pause' : w.blend === 1 ? 'Fold back' : 'Unfold';
+  $('hint').hidden = !data.settings.showHint;
+  keys.sync();
+  $('hint').classList.toggle('grip', !!gripHint);
+  $('hint').textContent =
+    gripHint ||
+    (layers
+      ? w.view === 'gallery'
+        ? 'All 20 sets · Select a reconstruction to inspect or lock its shape'
+        : w.view === 'grid'
+          ? 'XY planes by Z and W · Select any unit to inspect its set'
+          : 'Physical X slices · +Y up and +Z right'
+      : (data.settings.gesture === 'turn'
+          ? 'Drag a piece to turn · Right-drag to orbit'
+          : 'Drag to orbit · Scroll or pinch to zoom') + ' · Tap to inspect');
+}
+function status() {
+  const w = work(),
+    pose = views[w.active].pose,
+    b = w.boards[0];
+  const connected = pose.kinds.filter(Boolean).length;
+  $('connected').textContent = connected + '/20 connected';
+  $('connected').classList.toggle('warn', connected !== 20);
+  $('split').textContent = pose.split.length ? pose.split.length + ' physical splits' : 'Physical fit';
+  $('moves').textContent = b.moves + ' move' + (b.moves === 1 ? '' : 's');
+  $('undo').disabled = !b.undo.length;
+  $('redo').disabled = !b.redo.length;
+}
+function refresh(old = null, action = null, skipQuick = false) {
+  const w = work(),
+    m = mode(),
+    prefs = data.settings;
+  document.documentElement.dataset.theme = prefs.theme;
+  document.body.classList.toggle('noDots', !prefs.dots);
+  $('mode').value = data.mode;
+  $('pair').hidden = $('solverBar').hidden = $('endpoints').hidden = !m.paired;
+  $('targetLabels').hidden = !m.paired;
+  $('labelControls').classList.toggle('paired', m.paired);
+  $('cellLabels').title = m.paired ? 'Toggle Start A cell labels' : 'Toggle cell labels';
+  $('cellLabels').setAttribute('aria-label', m.paired ? 'Start A cell labels' : 'Cell labels');
+  $('cellLabels').querySelector('span').textContent = m.paired ? 'A' : 'Cell labels';
+  $('pin').hidden = m.paired;
+  $('swap').title = m.paired ? 'Swap A and B' : 'Swap with ' + w.pin.name;
+  $('swap').setAttribute('aria-label', $('swap').title);
+  $('prev').disabled = w.index <= 0;
+  $('next').disabled = w.index >= w.recent.length - 1;
+  $('name').textContent = w.boards[w.active].current.name;
+  $('choose').classList.toggle(
+    'filtered',
+    !!(
+      w.filter.family ||
+      w.filter.symmetry !== 'any' ||
+      Object.keys(w.filter.ranges).length ||
+      w.locked.length ||
+      Object.keys(w.shapeLocks).length
+    ),
+  );
+  $('random').title = 'Generate ' + (m.paired ? m.labels[w.active] : 'a packing') + ' with a new random seed';
+  $('prev').title = previousSession(w.recent[w.index - 1]) ? 'Resume previous session' : 'Previous packing';
+  $('prev').setAttribute('aria-label', $('prev').title);
+  pressed('turn', prefs.gesture === 'turn');
+  pressed('orbit', prefs.gesture === 'orbit');
+  pressed('aTab', !w.active);
+  pressed('bTab', !!w.active);
+  syncProjection();
+  $('zoom').textContent = Math.round(w.cameras[w.active].zoom) + '%';
+  for (const [i, v] of views.entries()) {
+    v.root.hidden = !w.boards[i];
+    if (v.root.hidden) {
+      v.stop();
+      v.removeLabels();
+      continue;
+    }
+    const button = v.root.querySelector('.boardLabel');
+    button.hidden = !paired();
+    button.textContent = m.labels[i] + ' · ' + w.boards[i].current.name;
+    button.setAttribute('aria-pressed', String(i === w.active));
+    v.root.querySelector('.scene').setAttribute('aria-label', m.labels[i] + ' puzzle');
+    v.root.classList.toggle('inactive', i !== w.active);
+    v.refresh(i === 0 ? old : null, action, animated() ? prefs.turnMs : 0);
+  }
+  status();
+  panel.render(skipQuick);
+  if (paired()) solver.show();
+  scheduleSave();
+}
+function move(action, original = false) {
+  if (action === undefined) {
+    notify('Try an off-axis unit or use the Turns tab.');
+    return;
+  }
+  stop();
+  const w = work(),
+    b = w.boards[0],
+    old = b.current;
+  w.active = 0;
+  if (typeof action === 'number' && !original) {
+    w.cell = cells[turns[action].cell];
+    action = turnFromDisplay(old, action);
+  }
+  const text = typeof action === 'string' ? action : turns[action].name;
+  commit(b, mode().turn(old, action), text);
+  refresh(old, action);
+}
+function go(id, route = true) {
+  if (!Object.hasOwn(modes, id)) return;
+  stop();
+  search.cancel();
+  keys.clear();
+  for (const v of views) v.removeLabels();
+  data.mode = id;
+  if (route) history.replaceState(null, '', '#' + id);
+  refresh();
+}
+$('mode').onchange = (ev) => {
+  go(ev.target.value);
+  ev.target.blur();
+};
+window.addEventListener('hashchange', () => go(location.hash.slice(1), false));
+$('aTab').onclick = () => activate(0);
+$('bTab').onclick = () => activate(1);
+$('prev').onclick = () => {
+  stop();
+  loadEntry(work(), work().index - 1);
+  refresh();
+};
+$('next').onclick = () => {
+  stop();
+  loadEntry(work(), work().index + 1);
+  refresh();
+};
+$('pin').onclick = () => {
+  work().pin = work().boards[0].current;
+  refresh();
+  notify('Pinned ' + work().pin.name);
+};
+$('swap').onclick = () => {
+  stop();
+  const w = work();
+  if (paired()) {
+    w.boards.reverse();
+    w.active = 0;
+  } else {
+    const pin = w.pin;
+    w.pin = w.boards[0].current;
+    visit(w, [pin]);
+  }
+  refresh();
+};
+$('choose').onclick = () => {
+  pause();
+  choose();
+};
+$('random').onclick = () => generate(String(work().active));
+$('pair').onclick = () => generate('both');
+function generate(dest, boot = false) {
+  stop();
+  const w = work(),
+    criteria = w.filter,
+    both = dest === 'both',
+    i = dest === '1' ? 1 : 0,
+    other = w.boards[1 - i];
+  const locked = boot ? [] : w.locked,
+    shapeLocks = boot ? {} : w.shapeLocks;
+  const request = { ...criteria, budget: data.settings.budget };
+  const base =
+    locked.length || Object.keys(shapeLocks).length
+      ? w.boards[0].current.groups
+      : criteria.family && !both
+        ? paired()
+          ? other.current.groups
+          : w.pin.groups
+        : null;
+  const jobs = [() => ({ ...request, base, locked, shapeLocks })];
+  if (both) jobs.push(([a]) => ({ ...request, base: a.groups }));
+  function openPositions(positions) {
+    if (boot) startSession(w, positions);
+    else if (both) visit(w, positions);
+    else replaceEndpoint(w, i, positions[0]);
+    w.locked = locked;
+    w.shapeLocks = shapeLocks;
+    w.active = i;
+    w.blend = Number(data.settings.startView === 'projection');
+    w.view = 'model';
+    refresh();
+  }
+  refresh();
+  search.start(
+    jobs,
+    (results) => {
+      openPositions(results.map((r) => generatedState(r, request.mode)));
+      if (!boot)
+        notify(
+          (both ? 'Compatible pair' : 'Packing') +
+            ' generated · ' +
+            results.reduce((s, r) => s + r.nodes, 0).toLocaleString() +
+            ' nodes',
+        );
+    },
+    (message) => {
+      if (!boot) return notify(message);
+      // Keep the criteria for the next explicit search, even if the saved
+      // filters couldn't produce a new puzzle at launch.
+      let positions;
+      try {
+        positions = initialPositions(both);
+      } catch {
+        return notify(message);
+      }
+      openPositions(positions);
+      notify(
+        'Startup search failed. Opened a fresh physical ' +
+          (both ? 'pair' : 'packing') +
+          ' and kept your filters for the next search.',
+      );
+    },
+  );
+}
+function foldTo(dest) {
+  pause();
+  const w = work(),
+    from = w.blend;
+  goal = dest;
+  w.view = 'model';
+  if (!animated() || from === dest) {
+    w.blend = dest;
+    refresh();
+    return;
+  }
+  refresh();
+  const start = performance.now(),
+    duration = Math.max(120, Math.abs(dest - from) * data.settings.foldMs);
+  function step(now) {
+    const t = (now - start) / duration;
+    w.blend = from + (dest - from) * smooth(t);
+    if (t >= 1) {
+      w.blend = dest;
+      morph = 0;
+      refresh();
+      return;
+    }
+    syncProjection();
+    draw();
+    morph = requestAnimationFrame(step);
+  }
+  morph = requestAnimationFrame(step);
+}
+$('physical').onclick = () => foldTo(0);
+function toggleLabels(i) {
+  const style = data.settings[mode().profiles[i]];
+  style.cellLabels = !style.cellLabels;
+  syncProjection();
+  if (!views[i].animation) views[i].draw();
+  if (work().active === i && !$('view').hidden) settings.quick(mode().profiles[i]);
+  scheduleSave();
+}
+$('cellLabels').onclick = () => toggleLabels(0);
+$('targetLabels').onclick = () => toggleLabels(1);
+$('projection').onclick = () => foldTo(1);
+$('foldPlay').onclick = () =>
+  morph ? pause() : foldTo(work().blend === 1 ? 0 : work().blend === 0 ? 1 : goal);
+$('blend').oninput = () => {
+  pause();
+  work().blend = +$('blend').value / 1000;
+  goal = work().blend === 1 ? 0 : 1;
+  syncProjection();
+  draw();
+  scheduleSave();
+};
+$('explode').onclick = () => {
+  pause();
+  work().view = work().view === 'gallery' ? 'model' : 'gallery';
+  refresh();
+};
+for (const id of ['layers', 'grid', 'fold', 'gallery'])
+  $(id).onclick = () => {
+    pause();
+    work().view = id === 'layers' ? (work().blend > 0.5 ? 'grid' : 'fold') : id;
+    refresh();
+  };
+for (const id of ['turn', 'orbit'])
+  $(id).onclick = () => {
+    data.settings.gesture = id;
+    refresh();
+  };
+$('home').onclick = () => {
+  const w = work();
+  w.cameras = w.cameras.map((cam, i) =>
+    i === w.active || data.settings.sync ? cameras(data.settings[mode().profiles[i]]) : cam,
+  );
+  panel.reset();
+  refresh();
+};
+$('minus').onclick = () => zoom(1 / 1.12);
+$('plus').onclick = () => zoom(1.12);
+$('expand').onclick = () => {
+  $('workspace').classList.toggle('large');
+  $('expand').title = $('workspace').classList.contains('large') ? 'Exit large view' : 'Large view';
+};
+$('resetAll').onclick = () => {
+  $('preferences').close();
+  $('graphics').click();
+};
+$('graphics').onclick = () => {
+  stop();
+  const next = defaults();
+  for (const k of ['explorer', 'start', 'target', 'quality', 'theme', 'dots']) data.settings[k] = next[k];
+  resetCamera();
+  panel.reset();
+  refresh();
+  notify('Graphics reset · positions preserved');
+};
+for (const id of ['undo', 'redo'])
+  $(id).onclick = () => {
+    stop();
+    travel(work().boards[0], id === 'undo');
+    work().active = 0;
+    refresh();
+  };
+$('reset').onclick = () => {
+  stop();
+  const w = work(),
+    b = w.boards[0];
+  w.boards[0] = { ...board(b.initial), known: b.known };
+  w.active = 0;
+  refresh();
+};
+$('help').onclick = () => {
+  pause();
+  $('guide').showModal();
+};
+$('settings').onclick = () => {
+  pause();
+  settings.open();
+};
+for (const id of ['Models', 'Palette', 'Outlines']) {
+  $(id.toLowerCase() + 'Button').onclick = () => {
+    pause();
+    settings.open(read().profile, id);
+  };
+}
+$('appearance').onclick = () => {
+  pause();
+  settings.open(read().profile);
+};
+document.querySelectorAll('[data-close]').forEach((el) => (el.onclick = () => el.closest('dialog').close()));
+function files() {
+  pause();
+  const w = work(),
+    list = $('recent');
+  list.replaceChildren();
+  $('fileTip').textContent =
+    'Open a workspace to restore both modes, or a simulator or Rust packing to replace ' +
+    mode().labels[w.active] +
+    '.';
+  for (let i = w.recent.length - 1; i >= 0; i--) {
+    const el = document.createElement('button');
+    el.textContent =
+      (previousSession(w.recent[i]) ? 'Previous session · ' : '') + w.recent[i].map((s) => s.name).join(' → ');
+    el.setAttribute('aria-pressed', String(i === w.index));
+    el.onclick = () => {
+      stop();
+      loadEntry(w, i);
+      $('library').close();
+      refresh();
+    };
+    list.append(el);
+  }
+  $('library').showModal();
+}
+$('files').onclick = $('history').onclick = files;
+$('save').onclick = () => download('packing-studio-4d.json', data);
+$('export').onclick = () => {
+  const { w, s } = read();
+  download('packing-4d.json', {
+    format: 'fold-1',
+    ...s,
+    selected: w.selected,
+    projection: w.blend,
+    pin: paired() ? w.boards[1 - w.active].current.groups : w.pin.groups,
+  });
+};
+$('open').onclick = () => $('file').click();
+$('file').onchange = async (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  try {
+    const raw = JSON.parse(await file.text());
+    if (raw.format === format) {
+      const next = restore(raw);
+      if (!confirm('Replace both workspaces and settings with this backup?')) return;
+      stop();
+      protectedSave = false;
+      data = next;
+      go(next.mode);
+    } else {
+      const { pos, pin, selected, blend } = legacy(raw);
+      stop();
+      const w = work();
+      replaceEndpoint(w, w.active, pos);
+      w.blend = blend;
+      w.selected = selected;
+      if (pin) w.pin = pin;
+      refresh();
+    }
+    $('library').close();
+    notify('Opened ' + file.name);
+  } catch (err) {
+    $('fileTip').textContent = 'Could not open this file. ' + err.message;
+  } finally {
+    ev.target.value = '';
+  }
+};
+window.addEventListener('keydown', (ev) => {
+  if (
+    document.querySelector('dialog[open]') ||
+    !$('busy').hidden ||
+    ev.defaultPrevented ||
+    ev.isComposing ||
+    ev.target.isContentEditable ||
+    /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName)
+  )
+    return;
+  if (keys.handle(ev)) {
+    ev.preventDefault();
+    return;
+  }
+  const k = ev.key.toLowerCase();
+  if (ev.altKey || ((ev.metaKey || ev.ctrlKey) && !['z', 'y'].includes(k))) return;
+  if (ev.repeat && !k.startsWith('arrow') && !ev.ctrlKey && !ev.metaKey) return;
+  if (k === 'escape') {
+    const active = views[work().active];
+    if (!active.labels?.clear() && !views.some((v) => v.labels?.clear()))
+      $('workspace').classList.remove('large');
+  }
+  const key = {
+    t: data.settings.gesture === 'turn' ? 'orbit' : 'turn',
+    h: work().blend > 0.5 ? 'physical' : 'projection',
+    '[': 'piecePrev',
+    ']': 'pieceNext',
+    home: 'home',
+    z: ev.shiftKey ? 'redo' : 'undo',
+    y: 'redo',
+    '?': 'help',
+  }[k];
+  if (key) {
+    ev.preventDefault();
+    $(key).click();
+  }
+  if (k === 'arrowleft' || k === 'arrowright') {
+    ev.preventDefault();
+    const action = k === 'arrowleft' ? 'SlideLeft' : 'SlideRight';
+    if (action in physical.states[work().boards[0].current.board]) move(action);
+  }
+});
+window.addEventListener('pagehide', () => {
+  pause();
+  save();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    pause();
+    save();
+  }
+});
+if (reopening) generate(paired() ? 'both' : '0', true);
+else refresh();
