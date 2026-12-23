@@ -1696,6 +1696,8 @@ dialog footer {
     display: flex;
   }
   .paletteEditor .actions button {
+    flex-basis: auto;
+    white-space: normal;
     font-size: 12px;
     padding: 6px;
   }
