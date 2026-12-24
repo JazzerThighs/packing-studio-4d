@@ -1,7 +1,7 @@
 import { $, download, icon } from './icons.mjs';
 import { puzzle as e } from '../core/geometry.mjs';
 import { solve } from '../core/solve.mjs';
-import { alignedFrame, turns, matchRotation, inverse, scramble, apply, inFrame } from '../core/moves.mjs';
+import { alignedFrame, turns, matchRotation, inverse, scramble, words, apply, inFrame } from '../core/moves.mjs';
 import { board, commit } from '../core/workspace.mjs';
 
 export function solverUI({ read, refresh, notify, playingFrame }) {
