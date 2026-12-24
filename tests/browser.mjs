@@ -410,11 +410,55 @@ try {
   );
   await delay(200);
   await screenshot('home');
+  await evaluate(`(()=>{
+    document.getElementById('demo').click();
+    document.getElementById('demoPause').click();
+  })()`);
+  await check(
+    "document.getElementById('demoPause').textContent==='Resume'&&!document.getElementById('demoBar').hidden",
+    'Pause Demo during generation',
+  );
+  await evaluate(`(()=>{
+    document.getElementById('demoPause').click();
+    document.getElementById('demoStop').click();
+  })()`);
+  await delay(200);
+  await check(
+    "document.getElementById('demoBar').hidden && document.getElementById('undo').disabled",
+    'Cancelled Demo cannot start a late turn',
+  );
   const startup = await evaluate("import('./ui/startup-defaults.mjs').then(m => m.defaults())");
   assert.equal(
     await evaluate("document.querySelector('#projection').ariaPressed==='true'"),
     startup.startView === 'projection',
   );
+  // Pause synchronously so these checks do not depend on the random search succeeding.
+  for (const space of ['4d', 'physical']) {
+    await click('choose');
+    await set('space', space, 'change');
+    await click('apply');
+    for (const [blend, expected] of [
+      [0, 'Physical moves'],
+      [1000, '4D moves'],
+    ]) {
+      await set('blend', blend);
+      const action = await evaluate(`(()=>{
+        document.getElementById('demo').click();
+        document.getElementById('demoPause').click();
+        const text=document.getElementById('demoAction').textContent;
+        document.getElementById('demoStop').click();
+        return text;
+      })()`);
+      assert.equal(action, expected, 'Demo playback for ' + space + ' search at ' + blend);
+    }
+    await click('choose');
+    assert.equal(
+      await evaluate("document.getElementById('space').value"),
+      space,
+      'Demo preserved search space',
+    );
+    await close('picker');
+  }
   await set('blend', 0);
   await referenceProjection();
   if (!startup.explorer.cellLabels) await click('cellLabels');
@@ -538,6 +582,18 @@ try {
   await click('pin');
   await click('choose');
   await set('space', '4d');
+  for (const [min, blocked] of [
+    [20, true],
+    [16, false],
+  ]) {
+    await evaluate(
+      `{const input=document.querySelector('input[data-key=O][data-bound=minimum]');input.value=${min};input.dispatchEvent(new Event('input'));}`,
+    );
+    await check(
+      `document.getElementById('generate').disabled===${blocked} && document.getElementById('busy').hidden && document.getElementById('bagStatus').dataset.status==='${blocked ? 'provably_impossible' : 'not_proven_impossible'}'`,
+      'Shape range preflight at ' + min + ' O',
+    );
+  }
   await set('preset', 'planar', 'change');
   await screenshot('picker');
   await click('generate');
@@ -692,6 +748,8 @@ try {
   await set('setting-1018', 'angular');
   await check(noOverflow, 'Models horizontal scroll at 320');
   await screenshot('models320');
+  await set('setting-1018', 'solids');
+  await check(noOverflow, 'Balls & Solids horizontal scroll at 320');
   await set('setting-1018', 'blocks');
   await tap('#appearanceTabs button:nth-child(2)');
   await resize(1440, 900);
@@ -716,6 +774,17 @@ try {
   await click('contrastPalette');
   await close('preferences');
   await click('modelsButton');
+  await set('setting-1018', 'solids');
+  await check(
+    "document.querySelectorAll('.solidGrid button').length===20 && document.querySelectorAll('#solidChoice option').length===32",
+    'All solid choices',
+  );
+  await set('solidChoice', 'sphere', 'change');
+  await click('solidAll');
+  await click('setting-1089');
+  await check("document.getElementById('solidChoice').value==='sphere'", 'Repeated model assignment');
+  await click('solidReset');
+  await check("document.getElementById('solidChoice').value==='rhombic-triacontahedron'", 'Solid defaults');
   await set('setting-1018', 'angular');
   await click('setting-1021');
   await check("document.querySelector('#setting-1022').disabled", 'ring opening dependency');
@@ -750,6 +819,25 @@ try {
   assert(coverage.ring.covered && coverage.ring.center === 0, 'Tengen ring must be solid around its opening');
   assert(coverage.split.covered, 'Tengen cubie at the far end of a split piece must be visible and selectable');
   console.log('PASS: Tengen surface coverage and picking on split and intact pieces');
+  await check(
+    `(async()=>{
+    const {paint,hitAt}=await import('./view/paint.mjs');
+    const {camera}=await import('./view/geometry.mjs');
+    const {defaults}=await import('./ui/startup-defaults.mjs');
+    const canvas=document.createElement('canvas');
+    canvas.getBoundingClientRect=()=>({width:500,height:300});
+    for(const modelShape of ['angular','blocks'])for(const shader of ['flat','glass']){
+      const style={...defaults().explorer, modelShape,shader,intact:50,markers:false,outline:0};
+      const items=[-.5,.5].map((x,j)=>({owner:0,kind:'L',j,pos:[x,0,0]}));
+      const hits=paint(canvas,camera(0,0),items,[],{style,selected:-1,tray:true,quality:1});
+      const alpha=x=>canvas.getContext('2d').getImageData(x,150,1,1).data[3];
+      if(alpha(240)<95||alpha(240)>130||!items.every(t=>hitAt(hits,...t.screen)?.t===t))return false;
+      for(let x=247;x<=253;x++)if(Math.abs(alpha(x)-alpha(240))>2)return false;
+    }
+    return true;
+  })()`,
+    'Each transparent join has one alpha layer and two pickable units',
+  );
   await dragPiece('.viewport:first-child .scene', 'Tengen physical drag');
   await click('projection');
   await screenshot('angular4');

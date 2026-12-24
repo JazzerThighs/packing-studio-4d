@@ -1,7 +1,7 @@
 import { $, download, icon } from './icons.mjs';
 import { puzzle as e } from '../core/geometry.mjs';
 import { solve } from '../core/solve.mjs';
-import { invert, words, turns, matchRotation, inverse, scramble, apply, inFrame } from '../core/moves.mjs';
+import { alignedFrame, turns, matchRotation, inverse, scramble, apply, inFrame } from '../core/moves.mjs';
 import { board, commit } from '../core/workspace.mjs';
 
 export function solverUI({ read, refresh, notify, playingFrame }) {
@@ -47,8 +47,7 @@ export function solverUI({ read, refresh, notify, playingFrame }) {
     const { w, settings } = read(),
       b = w.boards[0],
       { rotation, target } = program;
-    const transform = invert(e.rotations[rotation]).map((i) => e.rotations[target.rotation][i]);
-    const frame = e.rotations.findIndex((r) => r.every((v, i) => v === transform[i]));
+    const frame = alignedFrame(rotation, target.rotation);
     b.current = { ...b.current, board: target.board, rotation: frame };
     if (settings.sync) w.cameras[0] = structuredClone(w.cameras[1]);
   }

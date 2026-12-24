@@ -73,6 +73,18 @@
             ></button>
           </div>
         </div>
+        <div class="bar" id="demoBar" hidden>
+          <div class="demoReadout">
+            <div class="demoFocus">
+              <strong id="demoPiece" role="status"></strong>
+              <span id="demoAction"></span>
+            </div>
+            <span id="demoProgress"></span>
+            <progress id="demoMeter" max="20" value="0" aria-label="Pieces placed"></progress>
+          </div>
+          <button type="button" id="demoPause" class="small">Pause</button>
+          <button type="button" id="demoStop" class="small">Stop</button>
+        </div>
         <div id="stage">
           <div class="viewBar">
             <div id="labelControls">
@@ -138,6 +150,7 @@
         <div class="bar foot">
           <span class="status" id="connected"></span><span id="split"></span>
           <div class="grow"></div>
+          <button id="demo" data-icon="play" title="Build another packing in this family">Demo</button>
           <span id="moves"></span>
           <div class="group">
             <button id="undo" data-icon="undo" aria-label="Undo" title="Undo (Z)"></button
@@ -343,6 +356,7 @@
         <label class="check"><input type="checkbox" id="family" /><span id="familyText"></span></label>
         <p id="locks"></p>
         <button id="clearLocks" class="small">Release all piece locks</button>
+        <p id="bagStatus" role="status"></p>
         <div id="ranges"></div>
         <p>
           4C, 3C, 2C and 1C count the nonzero coordinates of a unit. A set is cellbound if all four units share
@@ -429,6 +443,7 @@
           Open Models, Palette or Outlines under Pieces. Explorer, Start A and Target B each save their own
           appearance. Choose Angular (Tengen) for beveled shapes or Gameboy for raised patterns. Gameboy
           alternates S and Z, J and L, and left and right screws in piece number order.
+          Balls &amp; Solids lets you assign a sphere or solid to each piece number. Choose any model as often as you like.
         </p>
         <p>
           Select a swatch to edit its color. Keep color protects it when generating or copying a palette. Even
@@ -445,6 +460,22 @@
           shows the twenty individual sets. In Pieces, lock a set’s shape to let it move or lock its position to
           reuse its coordinates at search time. Locks use the current family. A search that reaches its budget
           can be retried with another seed. Sampling is randomized and may repeat results.
+        </p>
+        <p>
+          An impossible bag violates a counting rule. Passing these checks still requires a search.
+          The Now column describes the current board. Only Min and Max constrain the next packing.
+        </p>
+        <h2>Watch a packing take shape</h2>
+        <p>
+          Demo finds another packing in the current family using your filters. It temporarily ignores locks
+          and the pin. Both search spaces work in either view.
+        </p>
+        <p>
+          In Physical, follow each move beside the piece name, including fin adjustments and gyros.
+          A 4D packing may still have split pieces. In 4D projection, Demo turns cells directly.
+          Each checkpoint confirms every placed piece.
+          Pause to inspect, or Stop to keep the current position. Find Demo start in the clock menu.
+          General settings control Demo speed and camera spin.
         </p>
         <h2>Solve A to B</h2>
         <p>

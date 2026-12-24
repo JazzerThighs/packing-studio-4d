@@ -11,6 +11,7 @@ import {
   initialPositions,
   startSession,
   previousSession,
+  demoStart,
   board,
   visit,
   loadEntry,
@@ -25,11 +26,13 @@ import { defaults } from './ui/startup-defaults.mjs';
 import { settingsUI } from './ui/settings.mjs';
 import { inspector } from './ui/inspector.mjs';
 import { picker, searchWorker } from './ui/picker.mjs';
+import { explorerDemo } from './ui/demo.mjs';
 import { solverUI } from './ui/solver.mjs';
 import { keyboard } from './ui/keyboard.mjs';
 
 mountIcons();
 let data,
+  demo,
   reopening = false,
   timer,
   saveTimer,
@@ -96,6 +99,7 @@ function read() {
     settings: data.settings,
     profile,
     pose: views[i]?.pose,
+    tour: demo?.presentation(),
     paired: paired(),
   };
 }
@@ -108,6 +112,7 @@ function resetCamera(key) {
 const settings = settingsUI({
   get: () => data.settings,
   change: (skip) => {
+    demo?.stop(false);
     solver.stop();
     refresh(null, null, skip);
   },
@@ -123,6 +128,7 @@ const panel = inspector({
     views[0].draw();
   },
   setFocus: (value) => {
+    demo.stop(false);
     read().style.focus = value;
     refresh();
   },
@@ -135,14 +141,24 @@ const panel = inspector({
     refresh();
   },
 });
-const solver = solverUI({
+function playingFrame(old, id, duration) {
+  views[0].refresh(old, id, animated() && duration >= 60 ? duration * 0.8 : 0);
+  status();
+  scheduleSave();
+}
+const solver = solverUI({ read, refresh, notify, playingFrame });
+demo = explorerDemo({
   read,
   refresh,
   notify,
-  playingFrame(old, id, duration) {
-    views[0].refresh(old, id, animated() && duration >= 60 ? duration * 0.8 : 0);
-    status();
-    scheduleSave();
+  playingFrame,
+  prepare: stop,
+  animated,
+  draw() {
+    if (!views[0].animation) views[0].draw();
+  },
+  interrupt() {
+    views[0].stop();
   },
 });
 const search = searchWorker();
@@ -157,6 +173,7 @@ const choose = picker({
   generate,
 });
 function stop() {
+  demo.stop(false);
   solver.stop();
   cancelAnimationFrame(morph);
   morph = 0;
@@ -166,6 +183,7 @@ function stop() {
   }
 }
 function pause() {
+  demo.stop();
   if (solver.playing()) {
     solver.stop(false);
     refresh();
@@ -180,19 +198,22 @@ function pause() {
 function draw() {
   for (const v of views) if (!v.root.hidden) v.draw();
 }
+function visibleCameras() {
+  return demo.active() ? [demo.camera()] : work().cameras;
+}
 function zoom(factor, i = work().active) {
   const w = work();
-  w.cameras.forEach((cam, j) => {
+  visibleCameras().forEach((cam, j) => {
     if (j === i || data.settings.sync) cam.zoom = Math.min(300, Math.max(30, cam.zoom * factor));
   });
-  $('zoom').textContent = Math.round(w.cameras[w.active].zoom) + '%';
+  $('zoom').textContent = Math.round(visibleCameras()[w.active].zoom) + '%';
   draw();
   scheduleSave();
 }
 function orbit(i, x, y) {
   const w = work(),
     k = data.settings.sensitivity / 100;
-  w.cameras.forEach((cam, j) => {
+  visibleCameras().forEach((cam, j) => {
     if (j !== i && !data.settings.sync) return;
     if (w.blend < 1) cam.physical = drag(cam.physical, x * k, y * k);
     if (w.blend > 0) cam.hyper = drag(cam.hyper, x * k, y * k);
@@ -219,13 +240,15 @@ function mount(i) {
   return new Viewport(
     root,
     () => {
-      const w = work();
+      const w = work(),
+        tour = demo.presentation();
       return {
         state: w.boards[i]?.current,
-        cam: w.cameras[i],
+        cam: visibleCameras()[i],
         blend: w.blend,
-        view: w.view,
-        selected: w.selected,
+        view: tour ? 'model' : w.view,
+        selected: tour ? tour.owner : w.selected,
+        tour,
         cell: w.cell,
         quality: data.settings.quality,
         style: data.settings[mode().profiles[i]],
@@ -243,7 +266,11 @@ function mount(i) {
 views.push(mount(0), mount(1));
 let gripHint = '';
 const keys = keyboard({
-  read,
+  read() {
+    const state = read();
+    if (demo.active()) state.w = { ...state.w, cameras: visibleCameras() };
+    return state;
+  },
   notify,
   execute({ next, name, action, cell }) {
     stop();
@@ -295,7 +322,7 @@ function pressed(id, value) {
 }
 function syncProjection() {
   const w = work(),
-    layers = w.view !== 'model';
+    layers = !demo.active() && w.view !== 'model';
   $('labelControls').hidden = layers;
   pressed('cellLabels', data.settings[mode().profiles[0]].cellLabels);
   pressed('targetLabels', data.settings.target.cellLabels);
@@ -351,6 +378,7 @@ function refresh(old = null, action = null, skipQuick = false) {
   $('cellLabels').title = m.paired ? 'Toggle Start A cell labels' : 'Toggle cell labels';
   $('cellLabels').setAttribute('aria-label', m.paired ? 'Start A cell labels' : 'Cell labels');
   $('cellLabels').querySelector('span').textContent = m.paired ? 'A' : 'Cell labels';
+  demo.controls();
   $('pin').hidden = m.paired;
   $('swap').title = m.paired ? 'Swap A and B' : 'Swap with ' + w.pin.name;
   $('swap').setAttribute('aria-label', $('swap').title);
@@ -368,14 +396,18 @@ function refresh(old = null, action = null, skipQuick = false) {
     ),
   );
   $('random').title = 'Generate ' + (m.paired ? m.labels[w.active] : 'a packing') + ' with a new random seed';
-  $('prev').title = previousSession(w.recent[w.index - 1]) ? 'Resume previous session' : 'Previous packing';
+  $('prev').title = previousSession(w.recent[w.index - 1])
+    ? 'Resume previous session'
+    : demoStart(w.recent[w.index - 1])
+      ? 'Return to Demo start'
+      : 'Previous packing';
   $('prev').setAttribute('aria-label', $('prev').title);
   pressed('turn', prefs.gesture === 'turn');
   pressed('orbit', prefs.gesture === 'orbit');
   pressed('aTab', !w.active);
   pressed('bTab', !!w.active);
   syncProjection();
-  $('zoom').textContent = Math.round(w.cameras[w.active].zoom) + '%';
+  $('zoom').textContent = Math.round(visibleCameras()[w.active].zoom) + '%';
   for (const [i, v] of views.entries()) {
     v.root.hidden = !w.boards[i];
     if (v.root.hidden) {
@@ -442,6 +474,7 @@ $('next').onclick = () => {
   refresh();
 };
 $('pin').onclick = () => {
+  demo.stop(false);
   work().pin = work().boards[0].current;
   refresh();
   notify('Pinned ' + work().pin.name);
@@ -509,8 +542,9 @@ function generate(dest, boot = false) {
             ' nodes',
         );
     },
-    (message) => {
-      if (!boot) return notify(message);
+    ({ status, reason }) => {
+      const message = (status === 'provably_impossible' ? 'Impossible bag · ' : '') + reason;
+      if (!boot || status === 'cancelled') return notify(message);
       // Keep the criteria for the next explicit search, even if the saved
       // filters couldn't produce a new puzzle at launch.
       let positions;
@@ -521,7 +555,8 @@ function generate(dest, boot = false) {
       }
       openPositions(positions);
       notify(
-        'Startup search failed. Opened a fresh physical ' +
+        message +
+          ' Opened a fresh physical ' +
           (both ? 'pair' : 'packing') +
           ' and kept your filters for the next search.',
       );
@@ -596,6 +631,11 @@ for (const id of ['turn', 'orbit'])
     refresh();
   };
 $('home').onclick = () => {
+  if (demo.active()) {
+    Object.assign(demo.camera(), cameras(data.settings.explorer));
+    refresh();
+    return;
+  }
   const w = work();
   w.cameras = w.cameras.map((cam, i) =>
     i === w.active || data.settings.sync ? cameras(data.settings[mode().profiles[i]]) : cam,
@@ -668,7 +708,8 @@ function files() {
   for (let i = w.recent.length - 1; i >= 0; i--) {
     const el = document.createElement('button');
     el.textContent =
-      (previousSession(w.recent[i]) ? 'Previous session · ' : '') + w.recent[i].map((s) => s.name).join(' → ');
+      (previousSession(w.recent[i]) ? 'Previous session · ' : demoStart(w.recent[i]) ? 'Demo start · ' : '') +
+      w.recent[i].map((s) => s.name).join(' → ');
     el.setAttribute('aria-pressed', String(i === w.index));
     el.onclick = () => {
       stop();
@@ -741,6 +782,7 @@ window.addEventListener('keydown', (ev) => {
   if (ev.altKey || ((ev.metaKey || ev.ctrlKey) && !['z', 'y'].includes(k))) return;
   if (ev.repeat && !k.startsWith('arrow') && !ev.ctrlKey && !ev.metaKey) return;
   if (k === 'escape') {
+    if (demo.active()) return demo.stop();
     const active = views[work().active];
     if (!active.labels?.clear() && !views.some((v) => v.labels?.clear()))
       $('workspace').classList.remove('large');
@@ -771,7 +813,8 @@ window.addEventListener('pagehide', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    pause();
+    if (demo.active()) demo.pause();
+    else pause();
     save();
   }
 });

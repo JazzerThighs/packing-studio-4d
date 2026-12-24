@@ -14,9 +14,73 @@ import { puzzle } from '../dist/core/geometry.mjs';
 import { cells } from '../dist/core/moves.mjs';
 import { cellGroups, model, cameras, reconstruction, stickerScene } from '../dist/view/geometry.mjs';
 import { motifs, relief, motifNames } from '../dist/view/gameboy.mjs';
+import { solidDefaults, solidMesh, solids } from '../dist/view/solids.mjs';
+import { blockSurfaces } from '../dist/view/surfaces.mjs';
 import { tengenMeshes } from '../dist/view/angular.mjs';
 import { enabled, merges } from '../dist/view/outlines.mjs';
 import { hitAt } from '../dist/view/paint.mjs';
+
+test('all 32 identity models are closed, outward and normalized, with polar duals', () => {
+  const expected = {
+    tetrahedron: 4,
+    cube: 6,
+    octahedron: 8,
+    dodecahedron: 12,
+    icosahedron: 20,
+    sphere: 80,
+    'truncated-tetrahedron': 8,
+    cuboctahedron: 14,
+    'truncated-cube': 14,
+    'truncated-octahedron': 14,
+    rhombicuboctahedron: 26,
+    'snub-cube': 38,
+    icosidodecahedron: 32,
+    'truncated-cuboctahedron': 26,
+    'truncated-dodecahedron': 32,
+    'truncated-icosahedron': 32,
+    rhombicosidodecahedron: 62,
+    'truncated-icosidodecahedron': 62,
+    'snub-dodecahedron': 92,
+  };
+  assert.equal(Object.keys(solids).length, 32);
+  assert.equal(new Set(solidDefaults).size, 20);
+  for (const { id, dualOf } of Object.values(solids)) {
+    const mesh = solidMesh(id);
+    const { vertices, faces, normals } = mesh;
+    assert.equal(mesh, solidMesh(id));
+    assert.equal(faces.length, dualOf ? solidMesh(dualOf).vertices.length : expected[id], id);
+    if (dualOf) assert.equal(vertices.length, solidMesh(dualOf).faces.length);
+    assert(Math.max(...vertices.flat().map(Math.abs)) <= 0.455001);
+    const edges = new Set();
+    faces.forEach((f, i) => {
+      const a = vertices[f[0]],
+        u = vertices[f[1]].map((v, k) => v - a[k]),
+        v = vertices[f[2]].map((v, k) => v - a[k]);
+      const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      for (const p of [a, normals[i]]) assert(cross.reduce((s, x, j) => s + x * p[j], 0) > 0, id);
+      f.forEach((x, k) => {
+        const key = [x, f[(k + 1) % f.length]].join('/');
+        assert(!edges.has(key), id);
+        edges.add(key);
+      });
+    });
+    for (const edge of edges) assert(edges.has(edge.split('/').reverse().join('/')), id);
+    assert.equal(vertices.length - edges.size / 2 + faces.length, 2, id);
+  }
+});
+
+test('solid assignments support repeats, independent profiles and slot repair', () => {
+  const settings = defaults();
+  settings.explorer.solids.fill('sphere');
+  settings.start.solids[3] = 'snub-dodecahedron';
+  settings.start.solids[5] = 'invalid';
+  delete settings.target.solids;
+  const clean = cleanSettings(settings);
+  assert(clean.explorer.solids.every((x) => x === 'sphere'));
+  assert.equal(clean.start.solids[3], 'snub-dodecahedron');
+  assert.equal(clean.start.solids[5], solidDefaults[5]);
+  assert.deepEqual(clean.target.solids, solidDefaults);
+});
 
 test('Studio is a constant-chroma, 18-degree OKLab wheel after sRGB quantization', () => {
   const red = lab('#ff0000');
@@ -89,6 +153,35 @@ test('physical units, repeated 4D stickers, the +W tray and reconstructions shar
     assert(item.pattern);
     assert.equal(item.pattern, pose.patterns[item.owner]);
   }
+});
+
+test('block surfaces remove only the covered area and separate motion, owner and cell', () => {
+  const items = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [1, 1, 0],
+    [4, 0, 0],
+  ].map((pos) => ({ pos, owner: 1 }));
+  const [left, right, up, far] = items;
+  blockSurfaces(items, 0.4, true);
+  assert.equal(left.surface, up.surface);
+  assert.notEqual(left.surface, far.surface);
+  assert.equal(far.faces.length, 6);
+  assert(!left.faces.some((f) => f.a === 0 && f.sign === 1));
+  const strip = right.faces.find((f) => f.a === 0 && f.sign === -1);
+  assert.deepEqual(
+    strip.corners.map((p) => p[1]),
+    [0.4, 0.5, 0.5, 0.4],
+  );
+  blockSurfaces(items, 0.5, true);
+  assert.equal(right.faces.length, 4);
+  for (const key of ['owner', 'motionPart', 'cell']) {
+    const pair = [left, right].map((item, i) => ({ ...item, [key]: i }));
+    blockSurfaces(pair, 0.5, true);
+    assert(pair.every((t) => t.faces.length === 6));
+  }
+  blockSurfaces(items, 0.4, false);
+  assert(items.every((t) => t.faces.length === 6));
 });
 
 test('Tengen bevels, size, ring openings and separate controls for projected cells', () => {

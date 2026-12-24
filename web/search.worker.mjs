@@ -4,6 +4,6 @@ self.onmessage = ({ data }) => {
     const result = generate(data, (progress) => self.postMessage({ progress }));
     self.postMessage({ result });
   } catch (error) {
-    self.postMessage({ error: error.message });
+    self.postMessage({ result: { status: 'error', reason: error.message } });
   }
 };

@@ -1,7 +1,10 @@
 // Depth-sorted Canvas renderer adapted from physical-packing/explorer/scene.js.
-import { basis, add3, sub3, mul3, project, mix, smooth } from './geometry.mjs';
+import { basis, sub3, mul3, project, mix, smooth } from './geometry.mjs';
 import { cells } from '../core/moves.mjs';
 import { tengenMeshes } from './angular.mjs';
+import { solidMesh, sphereRim } from './solids.mjs';
+import { blockSurfaces } from './surfaces.mjs';
+import { composite } from './composite.mjs';
 import { relief } from './gameboy.mjs';
 import { cellOutline, outlinePass, enabled } from './outlines.mjs';
 import { colorFor } from '../ui/startup-defaults.mjs';
@@ -31,6 +34,7 @@ export function paint(
     preview = null,
     anchor = null,
     highlight = null,
+    tour = null,
   },
 ) {
   const rect = canvas.getBoundingClientRect(),
@@ -42,7 +46,7 @@ export function paint(
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(h * ratio);
   }
-  const c = canvas.getContext('2d');
+  let c = canvas.getContext('2d');
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   c.clearRect(0, 0, w, h);
   const spacing = mini || tray ? 1 : 1 + style.gap / 150;
@@ -66,27 +70,30 @@ export function paint(
   const points = new Map(),
     copies = new Map(),
     hits = [];
-  const focus = mini ? 'solid' : style.focus,
+  const focus = mini || tour ? 'solid' : style.focus,
     angular = style.modelShape === 'angular',
     gameboy = style.modelShape === 'gameboy',
-    merge = style.merge && !gameboy && spacing === 1 && !moving;
-  if (angular) tengenMeshes(items, style, style.merge && (fraction === 1 || (!fraction && spacing === 1)));
-  const grid = new Map(items.map((t) => [String(t.pos), t]));
+    solid = style.modelShape === 'solids',
+    mesh = angular || solid,
+    settled = fraction === 1 || items[0]?.settled,
+    merge = style.merge && (settled || (!fraction && spacing === 1));
+  const radius =
+    (style.cubieScale / 100) *
+    (gameboy ? 0.455 * (items[0]?.radius ? 2 * items[0].radius : 1) : (items[0]?.radius ?? 0.473));
+  if (solid)
+    for (const t of items) {
+      t.surface = {};
+      const id = style.solids[t.owner];
+      t.mesh = solidMesh(id);
+      t.meshScale = (style.cubieScale / 100) * (t.radius !== undefined ? t.radius * 2 : 1);
+    }
+  else if (angular) tengenMeshes(items, style, merge);
+  else blockSurfaces(items, radius, !gameboy && (settled ? radius === 0.5 : merge));
   for (const t of items) {
     t.center = t.vertex ? t.pos : mul3(t.pos, spacing);
     t.screen = coords(t.center);
     if (!points.has(t.j)) points.set(t.j, t);
     if (t.cell) copies.set(t.j + '|' + t.cell, t);
-    t.adj =
-      t.vertex && !gameboy
-        ? t.joins || [
-            [false, false],
-            [false, false],
-            [false, false],
-          ]
-        : basis.map((v) =>
-            [-1, 1].map((s) => merge && grid.get(String(add3(t.pos, mul3(v, s))))?.owner === t.owner),
-          );
   }
   const sorted = items.slice().sort((a, b) => a.screen[2] - b.screen[2]);
   if (!mini && !tray && !fraction) {
@@ -114,6 +121,7 @@ export function paint(
     const light = ((normal[1] * 0.68 - normal[0] * 0.41 + normal[2] * 0.22) * style.light) / 100;
     return style.shader === 'flat' ? 0 : style.shader === 'cel' ? Math.round(light * 3) / 3 : light;
   }
+  let glassAxis;
   function fillFace(poly, base, light, wire = false) {
     path(poly);
     const ink = shade(base, light);
@@ -127,15 +135,15 @@ export function paint(
     }
     c.fillStyle = ink;
     if (style.shader === 'glass') {
-      const grad = c.createLinearGradient(poly[0][0], poly[0][1], poly[2][0], poly[2][1]);
+      const grad = c.createLinearGradient(...glassAxis);
       grad.addColorStop(0, shade(base, 0.95));
-      grad.addColorStop(0.45, ink + 'ad');
-      grad.addColorStop(1, shade(base, -0.35) + 'd0');
+      grad.addColorStop(0.45, ink);
+      grad.addColorStop(1, shade(base, -0.35));
       c.fillStyle = grad;
     }
     c.fill();
     c.strokeStyle = c.fillStyle;
-    c.lineWidth = (wire ? 1.18 : 1) / ratio;
+    c.lineWidth = (c !== main ? 2.1 : wire ? 1.18 : 1) / ratio;
     c.stroke();
     return ink;
   }
@@ -156,7 +164,11 @@ export function paint(
       f = orientation / Math.hypot(nx, ny, nz);
     return [nx * f, ny * f, nz * f];
   }
-  function angularPiece(t, point, base) {
+  function meshFaces(t, point) {
+    if (solid && style.solids[t.owner] === 'sphere' && style.shader !== 'wire') {
+      const poly = sphereRim(t.screen, point, 0.455 * t.meshScale, t.perspectiveAxis);
+      return poly.length ? [{ poly, t, light: 0, sphere: true }] : [];
+    }
     let orientation = 1;
     if (t.vertex) {
       const [x, y, z] = basis.map((v) => sub3(t.vertex(v), t.pos));
@@ -176,10 +188,7 @@ export function paint(
       faces.push({ poly, t, depth, light: lighting(normal) });
     }
     faces.sort((a, b) => a.depth - b.depth);
-    for (const face of faces) {
-      if (c.globalAlpha) fillFace(face.poly, base, face.light, true);
-      hits.push(face);
-    }
+    return faces;
   }
   function pixelFace(t, point, poly, a, u, v, sign, radius, base, light) {
     const { verts, faces } = relief(t.pattern);
@@ -251,6 +260,7 @@ export function paint(
     }
   }
   function vectorsFor(t) {
+    if (solid && style.solidFixed) return cam;
     return t.basis ? t.basis.map((v) => project(v, cam)) : cam;
   }
   function pointFor(t, vectors) {
@@ -262,7 +272,31 @@ export function paint(
           t.screen[2] + x * vectors[0][2] + y * vectors[1][2] + z * vectors[2][2],
         ];
   }
-  function cube(t) {
+  function blockFaces(t, point, vectors) {
+    const faces = [];
+    for (const { a, sign, u, v, corners, edges } of t.faces) {
+      let normal = mul3(vectors[a], sign);
+      if (!t.vertex && normal[2] < 0.00001) continue;
+      const poly = corners.map(point);
+      if (t.vertex) {
+        normal = normalOf(poly, 1) || normalOf(poly, -1);
+        if (!normal) continue;
+        const center = t.screen;
+        const dot =
+          (poly[0][0] - center[0]) * normal[0] +
+          (center[1] - poly[0][1]) * normal[1] +
+          (poly[0][2] - center[2]) * scale * normal[2];
+        if (dot <= 1e-7) continue;
+      }
+      faces.push({ poly, t, axis: a, sign, u, v, edges, light: lighting(normal) });
+    }
+    return faces;
+  }
+  const queue = [],
+    surfaces = new Map();
+  const emphasis = (owner) =>
+    tour?.phase === 'playing' && owner !== selected && !tour.completed.has(owner) ? 0.18 : 1;
+  function prepare(t) {
     const active = t.owner === selected,
       highlighted = preview && preview[t.j] !== t.j;
     if (!active && focus === 'solo') return;
@@ -271,80 +305,104 @@ export function paint(
         ? style.opacity / 100
         : mini
           ? 1
-          : (t.kind ? style.intact : style.loose) / 100) * (t.alpha ?? 1);
+          : (t.kind ? style.intact : style.loose) / 100) *
+      (t.alpha ?? 1) *
+      emphasis(t.owner);
     const outline = enabled(t, style);
     if (!opacity && !outline) return;
-    c.globalAlpha = opacity;
     const piece = colorFor(style, t.owner, t.kind);
-    const base = t.cell && style.colorBy === 'cell' && !active ? style.cells[cells.indexOf(t.cell)] : piece;
+    const base =
+      t.cell && style.colorBy === 'cell' && !active && (!solid || style.solidMode === 'piece')
+        ? style.cells[cells.indexOf(t.cell)]
+        : piece;
     const vectors = vectorsFor(t);
     const point = pointFor(t, vectors);
-    if (angular) {
-      angularPiece(t, point, base);
-      c.globalAlpha = 1;
-      return;
-    }
-    const radius =
-      (style.cubieScale / 100) *
-      (gameboy ? 0.455 * (t.radius ? 2 * t.radius : 1) : (t.radius ?? (moving ? 0.428 : 0.473)));
-    const half = (k, s) => s * (t.adj[k][+(s > 0)] ? 0.5 : radius);
-    const vertices = Array.from({ length: 8 }, (_, mask) =>
-      point([0, 1, 2].map((k) => half(k, mask & (1 << k) ? 1 : -1))),
-    );
-    for (let a = 0; a < 3; a++)
-      for (const side of t.vertex ? [-1, 1] : [0]) {
-        const sign = side || (vectors[a][2] > 0 ? 1 : -1);
-        let normal = mul3(vectors[a], sign);
-        if ((!t.vertex && normal[2] < 0.00001) || t.adj[a][+(sign > 0)]) continue;
-        const u = (a + 1) % 3,
-          v = (a + 2) % 3,
-          corners = [
-            [-1, -1],
-            [1, -1],
-            [1, 1],
-            [-1, 1],
-          ];
-        const poly = corners.map(([i, j]) => vertices[((sign > 0) << a) | ((i > 0) << u) | ((j > 0) << v)]);
-        if (t.vertex) {
-          normal = normalOf(poly, 1) || normalOf(poly, -1);
-          if (!normal) continue;
-          const center = t.screen;
-          const dot =
-            (poly[0][0] - center[0]) * normal[0] +
-            (center[1] - poly[0][1]) * normal[1] +
-            (poly[0][2] - center[2]) * scale * normal[2];
-          if (dot <= 1e-7) continue;
-        }
-        const light = lighting(normal);
-        hits.push({ poly, t, axis: a, sign, light });
-        if (!opacity) continue;
-        if (gameboy) pixelFace(t, point, poly, a, u, v, sign, radius, base, light);
-        else fillFace(poly, base, light);
-        const thickness = mini ? Math.min(style.outline, 1.3) : style.outline;
-        if (
-          (!outline && thickness && (!gameboy || (active && !mini))) ||
-          highlighted ||
-          style.shader === 'wire'
-        )
-          for (let k = 0; k < 4; k++) {
-            const axis = k % 2 ? u : v,
-              sgn = corners[k][k % 2 ? 0 : 1];
-            if (t.adj[axis][+(sgn > 0)]) continue;
-            const from = poly[k],
-              to = poly[(k + 1) % 4];
-            c.beginPath();
-            c.moveTo(from[0], from[1]);
-            c.lineTo(to[0], to[1]);
-            c.strokeStyle = highlighted ? '#ffea8b' : active && !mini ? '#f4fffd' : style.edge;
-            c.lineWidth = highlighted ? 2.6 : active && !mini ? thickness + 1 : thickness || 1;
-            c.stroke();
-          }
-      }
-    c.globalAlpha = 1;
+    const faces = mesh ? meshFaces(t, point) : blockFaces(t, point, vectors);
+    hits.push(...faces);
+    if (!opacity || !faces.length) return;
+    if (!surfaces.has(t.surface)) surfaces.set(t.surface, []);
+    const surface = surfaces.get(t.surface);
+    const unit = {
+      faces,
+      active,
+      highlighted,
+      outline,
+      base,
+      point,
+      surface,
+      opacity: opacity * (style.shader === 'glass' && !gameboy ? 0.8 : 1),
+    };
+    surface.push(unit);
+    queue.push(unit);
   }
-  for (const t of sorted) if (focus !== 'ghost' || t.owner !== selected) cube(t);
-  if (focus === 'ghost') for (const t of sorted) if (t.owner === selected) cube(t);
-  outlinePass(c, hits, style, w, h, { mini, selected, preview, shade });
+  function drawUnit({ faces, active, highlighted, outline, base, point, surface }) {
+    if (style.shader === 'glass' && !gameboy) {
+      if (!surface.gradient) {
+        const pts = surface.flatMap((unit) => unit.faces.flatMap((face) => face.poly));
+        const xs = pts.map((p) => p[0]),
+          ys = pts.map((p) => p[1]);
+        surface.gradient = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+      }
+      glassAxis = surface.gradient;
+    }
+    for (const { t, poly, light, axis: a, sign, u, v, edges, sphere } of faces) {
+      if (mesh) {
+        if (sphere && style.shader === 'studio') {
+          const xs = poly.map((p) => p[0]),
+            ys = poly.map((p) => p[1]);
+          const w = Math.max(...xs) - Math.min(...xs),
+            h = Math.max(...ys) - Math.min(...ys);
+          const x = (Math.max(...xs) + Math.min(...xs)) / 2 - w * 0.17;
+          const y = (Math.max(...ys) + Math.min(...ys)) / 2 - h * 0.2;
+          const grad = c.createRadialGradient(x, y, 0, x, y, Math.max(w, h) * 0.82);
+          for (const [stop, light] of [
+            [0, 1.35],
+            [0.35, 0.27],
+            [0.85, -0.65],
+            [1, -0.3],
+          ])
+            grad.addColorStop(stop, shade(base, (light * style.light) / 100));
+          path(poly);
+          c.fillStyle = grad;
+          c.fill();
+        } else fillFace(poly, base, light, true);
+        continue;
+      }
+      if (gameboy) pixelFace(t, point, poly, a, u, v, sign, radius, base, light);
+      else fillFace(poly, base, light);
+      const thickness = mini ? Math.min(style.outline, 1.3) : style.outline;
+      if ((!outline && thickness && (!gameboy || (active && !mini))) || highlighted || style.shader === 'wire')
+        for (let k = 0; k < 4; k++) {
+          if (!edges[k]) continue;
+          const from = poly[k],
+            to = poly[(k + 1) % 4];
+          c.beginPath();
+          c.moveTo(from[0], from[1]);
+          c.lineTo(to[0], to[1]);
+          c.strokeStyle = highlighted ? '#ffea8b' : active && !mini ? '#f4fffd' : style.edge;
+          c.lineWidth = highlighted ? 2.6 : active && !mini ? thickness + 1 : thickness || 1;
+          c.stroke();
+        }
+    }
+  }
+  const foreground = focus === 'ghost' || tour?.phase === 'playing';
+  for (const t of sorted) if (!foreground || t.owner !== selected) prepare(t);
+  if (foreground) for (const t of sorted) if (t.owner === selected) prepare(t);
+  const main = c;
+  for (const unit of queue) {
+    if (unit.opacity < 1 && style.shader !== 'wire') {
+      composite(main, ratio, unit, (layer) => {
+        c = layer;
+        drawUnit(unit);
+      });
+      c = main;
+    } else {
+      c.globalAlpha = unit.opacity;
+      drawUnit(unit);
+      c.globalAlpha = 1;
+    }
+  }
+  outlinePass(c, hits, style, w, h, { mini, selected, preview, shade, emphasis });
   if (!moving)
     for (const [a, b, owner] of links) {
       if (style.links === 'none' || (owner !== selected && (style.links !== 'all' || focus === 'solo')))
@@ -365,6 +423,7 @@ export function paint(
         }
         if (front === -Infinity && fraction === 1) continue;
       }
+      c.globalAlpha = emphasis(owner);
       const vertical = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]);
       const cross = vertical ? 0 : 1;
       const mid = (p[cross] + q[cross]) / 2;
@@ -384,6 +443,7 @@ export function paint(
       c.lineWidth = 2.6;
       c.stroke();
       c.setLineDash([]);
+      c.globalAlpha = 1;
     }
   if (!moving && style.markers && !mini)
     for (const t of sorted)
@@ -410,7 +470,9 @@ export function paint(
     // Use the full lattice step, independent of bevels, sticker shrink,
     // isolation and opacity. The shared faces then meet exactly.
     const boxes = highlight.items.map((t) => {
-      const point = pointFor(t, vectorsFor(t));
+      const point = t.cellVertex
+        ? (delta) => screen(t.cellVertex(delta))
+        : pointFor(t, t.basis ? t.basis.map((v) => project(v, cam)) : cam);
       const half = t.vertex ? 0.5 : spacing / 2;
       return Array.from({ length: 8 }, (_, i) =>
         point([i & 1 ? half : -half, i & 2 ? half : -half, i & 4 ? half : -half]),

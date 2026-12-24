@@ -16,10 +16,26 @@ Open [Packing Studio 4D](http://127.0.0.1:4174/). The server builds on startup. 
 ## Explore a packing
 
 - **Choose packing** sets physical fit or unrestricted 4D connectivity, mirror symmetry and minimum and maximum counts. **Apply** keeps the current puzzle. **Generate** searches immediately. **Random** uses the active filters. Each packing gets a new unsigned 32-bit seed from the browser's `crypto.getRandomValues()`, including the first packing on launch and each end of an A/B pair. A dot indicates extra constraints.
+- The shape counts are checked as you edit. **Impossible bag** explains a violated rule and disables Generate. For example, 20 squares cover only 20 of the 24 corners and cell centers. Passing the check leaves open the question of whether the pieces actually fit. An unsuccessful search at the node limit is inconclusive.
 - **Pin** stores the current position. **Stay in pinned family** requests another arrangement with the same piece inventories and center ownership up to proper rotation. The swap button exchanges the Explorer position with the pin. **Compare with pin in solver** sends the current position to A and the pin to B.
 - **Pieces** selects buried groups, shows their 4C / 3C / 2C / 1C inventory and reconstructs their shape. **Explode** displays all twenty sets independently. A crossed-out set is loose in 4D. Select a split piece for the shortest sequence of physical regrips to show it intact, if possible.
 - **Lock shape** retains that set's 4D form while allowing new positions. **Lock position** keeps its coordinates at the moment you request a packing. Either uses the current family in preference to the pin. These locks constrain new searches. Manual turns remain free. Clear locks separately in the picker.
 - **Previous**, **Next** and the clock revisit up to 50 local selections in each workspace. The number after # is the search seed. Random samples can repeat. Use **Save packing** to keep a particular result.
+
+### Demo
+
+Choose **Demo** in Explorer to build another packing from the current board, even if some pieces are loose. Demo uses the current physical or 4D filters, ignores the pin and suspends the locks for its searches. It tries to retain an intact piece in place, then to keep its shape, before relaxing that preference. It stops with a message if the search budget runs out.
+
+**Choose packing → Search space** selects the targets. **Physical fit** and **All 4D connections** work in either view. The view at the start of Demo selects the moves, independently of the keyboard layout.
+
+- **Physical** shows each 3to4++ action in order. Follow the move beside the piece name, including any fin flips, slides, outer-slice transfers, rolls and gyros. Each action takes one Demo interval and gets its own undo entry. A 4D target can finish with split pieces on the physical puzzle.
+- **4D projection** uses the full set of 48 directed cell turns. If you stop partway through unfolding, Demo uses physical moves below 50% and 4D moves from 50% onward.
+
+The highlighted piece moves to the target through legal turns. Other pieces may move along the way. At each checkpoint every piece counted as placed is on its target footprint. Once all 20 are placed, Demo takes a short break and searches again.
+
+- Use **Pause** to inspect a stage. Orbit and zoom use a temporary camera. Hiding the tab pauses the tour.
+- **Stop**, Escape or taking a manual turn leaves the puzzle at the last committed state. The camera, selection and locks are yours again. The clock menu’s **Demo start** entry recovers the original board and undo history during the session. **Reset** returns to the last completed target once there is one.
+- **Settings → General** controls time per turn (116, 100–2,000 ms) and camera spin (117, 0–360°/s). Zero stops the spin. Reduced motion disables spin and turn interpolation.
 
 ### Controls and projection
 
@@ -68,6 +84,8 @@ Use the shortcuts under **Pieces** for the active board or select **Explorer**, 
 To change the defaults for all three profiles, edit the fourth entry in each row of [startup-defaults.mjs](web/ui/startup-defaults.mjs). Look for `models` for the rendering style and `projection` for the 4D camera, cell spacing, sticker size, rotations and visibility. The `startView` row in `common` chooses whether new packings open in `physical` or `projection`. After rebuilding and reloading, **Reset profile** applies the new values to the selected profile and replaces its custom settings.
 
 - **Models** defaults to **Angular (Tengen)**. It joins touching units at zero physical gap and has controls for cubie size, bevel width, O rings and the opening. **Blocks** and **Gameboy** remain selectable. Gameboy puts raised patterns on individual cubies. Each family alternates in ascending piece number order, starting with S, J and left screw. Five S/Z pieces display S, Z, S, Z, S. The same motif follows all four units, repeated stickers, the inspector and Explode.
+- **Balls & Solids** in **Models** gives each piece a visual identity across splits, turns and projected copies. Choose a numbered preview, then select a sphere or one of the 31 Platonic, Archimedean and Catalan solids. Repeat any model, use one for all 20, reset the assignments or copy another profile’s assignments. Choose piece colors, grayscale or a uniform color and optionally keep orientation fixed during turns.
+- **Transparency** applies to the joined surface of a piece. Physical gaps and disconnected ends stay visible. If individual borders are still visible, check the independent outline and wireframe settings.
 - **Palette** lets you edit a numbered swatch with the picker or a hex value. **Studio** uses 20 OKLCH hues at 18° intervals, with lightness 74% and chroma 0.115. Adjust the sliders and select **Even spacing** for a different wheel. **Maximize contrast** searches for a large minimum distance between any pair of colors in OKLab. The closest pair and its distance update after each edit. **Keep color** protects a swatch during generation and copying. **Copy piece colors from** brings another profile's colors into this one. Use **Undo** while the editor is open to reverse a color change.
 - **Outlines** controls whole pieces and disconnected units independently. Adjust color, thickness, opacity and shading. Reduce the corresponding model opacity under **Models** to zero to show just the silhouettes. Merge whole pieces to remove their internal borders. **Merge within the same set** also handles disconnected units. It enables **Merge across sets** for a shared perimeter. **Merge across projected cell views** joins overlapping cells in a single projection.
 
@@ -110,5 +128,7 @@ git push -u origin main
 3. Open the address from the completed **deploy** job. Future pushes to `main` repeat validation and deployment.
 
 ## Project guide
+
+The [implementation plan](docs/IMPLEMENTATION_PLAN.md) covers the bag prover, transparent pieces, Balls & Solids and the same-family Explorer Demo.
 
 See [Architecture and search](docs/ARCHITECTURE.md) for mode extension, settings, sampling and path construction. [physical-packing/](physical-packing/) contains the original simulator and independent exhaustive Rust tool. Its [geometry notes](physical-packing/README.md), [NOTICE](physical-packing/NOTICE) and [Apache 2.0 license](physical-packing/LICENSE) describe the underlying reference data and credits.

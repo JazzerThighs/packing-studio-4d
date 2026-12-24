@@ -1,12 +1,18 @@
 import { puzzle as e } from './geometry.mjs';
-import { categories, shapes, shape, scoreKey, validateRanges, symmetric, counts, scores } from './criteria.mjs';
+import { categories, shapes, shape, scoreKey, checkCriteria, symmetric, counts, scores } from './criteria.mjs';
 import { matchRotation } from './moves.mjs';
 
 const tag = (g) => scoreKey(g) + '/' + e.key(g.filter((i) => e.count[i] === 1));
-const rows = e.all.map((g) => ({ g, key: e.key(g), tag: tag(g), cats: categories(g) }));
-const byKey = new Map(rows.map((row) => [row.key, row]));
-const candidates = e.boards.map((b) => b.rows.map((g) => byKey.get(e.key(g))));
-const centers = candidates.map((list) => new Set(list.map((row) => row.tag)));
+let catalog;
+function placements() {
+  if (catalog) return catalog;
+  const rows = e.all.map((g) => ({ g, key: e.key(g), tag: tag(g), cats: categories(g) }));
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const candidates = e.boards.map((b) => b.rows.map((g) => byKey.get(e.key(g))));
+  const centers = candidates.map((list) => new Set(list.map((row) => row.tag)));
+  catalog = { rows, candidates, centers };
+  return catalog;
+}
 const mirrors = [0, 1, 2, 3].map((k) => e.pts.map((p) => e.id(p.map((v, i) => (i === k ? -v : v)))));
 function random(seed) {
   let x = seed >>> 0;
@@ -20,6 +26,7 @@ function random(seed) {
 
 // Each attempt covers a single frame. Only single-piece placements are cached.
 function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap) {
+  const { rows, candidates, centers } = placements();
   const board = mode === 'physical' ? rnd(16) : -1;
   let rotation = 0;
   if (base && board >= 0) {
@@ -228,7 +235,8 @@ export function generate(input = {}, progress = () => {}) {
     seed: input.seed ?? randomSeed(),
   };
   const { base, locked, shapeLocks, ranges, seed, budget } = options;
-  validateRanges(ranges);
+  const check = checkCriteria(ranges);
+  if (check.status !== 'not_proven_impossible') return { ...check, groups: null, nodes: 0, attempts: 0, seed };
   if (base) {
     e.validate(base);
     const totals = counts(base);
@@ -253,8 +261,20 @@ export function generate(input = {}, progress = () => {}) {
     const result = attempt(options, rnd, Math.min(budget - nodes, base ? 4500 : 2500));
     nodes += result.nodes;
     attempts++;
-    if (result.groups) return { ...result, nodes, attempts, seed };
+    if (result.groups) return { status: 'found', ...result, nodes, attempts, seed };
     progress({ nodes, attempts });
   }
-  return { groups: null, nodes, attempts, seed };
+  return {
+    status: 'exhausted',
+    groups: null,
+    nodes,
+    attempts,
+    seed,
+    reason:
+      'No match in ' +
+      nodes.toLocaleString() +
+      ' nodes (' +
+      attempts +
+      ' attempts). Inconclusive. Try another seed or widen the ranges.',
+  };
 }

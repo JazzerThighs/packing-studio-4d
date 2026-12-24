@@ -1,3 +1,4 @@
+import { components } from './surfaces.mjs';
 // Port of Stack It Up's angular-mesh.js. Exact planar CSG of beveled runs.
 // Lattice points can span the physical scaffold or one signed 4D cell.
 // Preserve per-unit ownership by clipping exterior faces at cell boundaries.
@@ -241,45 +242,16 @@ function lookup(points, scale, style) {
   cache.set(key, value);
   return value;
 }
-// A physical split can put a set's units seven columns apart. Build and
-// cache each face-connected component in its own local lattice. A distant
-// cubie must not introduce cuts into another component's bevels.
-function takeComponent(pending) {
-  const component = [pending.pop()];
-  for (const { xyz } of component) {
-    for (let i = pending.length - 1; i >= 0; i--) {
-      const p = pending[i].xyz;
-      if (Math.abs(xyz[0] - p[0]) + Math.abs(xyz[1] - p[1]) + Math.abs(xyz[2] - p[2]) === 1) {
-        component.push(pending.splice(i, 1)[0]);
-      }
-    }
-  }
-  return component;
-}
 export function tengenMeshes(items, style, join) {
-  const groups = new Map();
-  for (const item of items) {
-    // During a turn only units that share a rigid transform can stay joined.
-    const key = join ? [item.owner, item.cell, item.motionPart].join('/') : item;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  }
-  for (const group of groups.values()) {
-    const point = (t) => t.lattice || t.pos;
-    const origin = point(group[0]);
-    const scale = (style.cubieScale / 100) * (group[0].radius !== undefined ? group[0].radius * 2 : 1);
-    const pending = group.map((item) => ({ item, xyz: point(item).map((v, i) => Math.round(v - origin[i])) }));
-    while (pending.length) {
-      const sorted = takeComponent(pending).sort(
-        (a, b) => a.xyz[0] - b.xyz[0] || a.xyz[1] - b.xyz[1] || a.xyz[2] - b.xyz[2],
-      );
-      const points = sorted.map((a) => a.xyz.map((v, i) => v - sorted[0].xyz[i]));
-      const single = points.length === 1;
-      const meshes = lookup(points, single ? 1 : scale, style);
-      sorted.forEach(({ item }, i) => {
-        item.mesh = meshes[i];
-        item.meshScale = single ? scale : 1;
-      });
-    }
+  for (const { units, points } of components(items, join)) {
+    const scale = (style.cubieScale / 100) * (units[0].radius !== undefined ? units[0].radius * 2 : 1);
+    const single = points.length === 1;
+    const meshes = lookup(points, single ? 1 : scale, style);
+    const surface = {};
+    units.forEach((item, i) => {
+      item.surface = surface;
+      item.mesh = meshes[i];
+      item.meshScale = single ? scale : 1;
+    });
   }
 }

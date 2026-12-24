@@ -1,5 +1,5 @@
 import { $, optionList } from './icons.mjs';
-import { shapes, classes, filters, scores, presets, counts, validateRanges } from '../core/criteria.mjs';
+import { shapes, classes, filters, scores, presets, counts, checkCriteria } from '../core/criteria.mjs';
 import { defaultCriteria } from '../core/workspace.mjs';
 
 export function picker({ workspace, paired, apply, generate }) {
@@ -63,7 +63,34 @@ export function picker({ workspace, paired, apply, generate }) {
     }
     $('ranges').append(details);
   }
+  function readRanges() {
+    const ranges = {};
+    for (const [k, { limits }] of inputs) {
+      if (limits.some((input) => !input.checkValidity())) throw Error('Counts must be integers from 0 to 20.');
+      const [lo, hi] = limits.map((input) => +input.value);
+      if (lo || hi !== 20) ranges[k] = [lo, hi];
+    }
+    return ranges;
+  }
+  function bagStatus() {
+    let check;
+    try {
+      check = checkCriteria(readRanges());
+    } catch (error) {
+      check = { status: 'invalid_bag', reason: error.message };
+    }
+    const note = $('bagStatus');
+    note.dataset.status = check.status;
+    const blocked = check.status !== 'not_proven_impossible';
+    note.classList.toggle('warn', blocked);
+    note.textContent = (check.status === 'provably_impossible' ? 'Impossible bag · ' : '') + check.reason;
+    $('generate').disabled = blocked;
+    $('apply').disabled = check.status === 'invalid_bag';
+    error.textContent = '';
+    return check;
+  }
   function highlight() {
+    bagStatus();
     for (const { row, limits } of inputs.values())
       row.classList.toggle('active', +limits[0].value > 0 || +limits[1].value < 20);
     for (const el of $('ranges').children) {
@@ -125,14 +152,9 @@ export function picker({ workspace, paired, apply, generate }) {
   $('clearFilters').onclick = () => fill(defaultCriteria());
   function finish(run) {
     try {
-      const ranges = {};
-      for (const [k, { limits }] of inputs) {
-        if (limits.some((input) => !input.checkValidity()))
-          throw Error('Counts must be integers from 0 to 20.');
-        const [lo, hi] = limits.map((input) => +input.value);
-        if (lo || hi !== 20) ranges[k] = [lo, hi];
-      }
-      validateRanges(ranges);
+      const check = bagStatus();
+      if (check.status === 'invalid_bag' || (run && check.status === 'provably_impossible')) return;
+      const ranges = readRanges();
       const f = {
         mode: $('space').value,
         symmetry: $('symmetry').value,
@@ -158,54 +180,59 @@ export function picker({ workspace, paired, apply, generate }) {
 
 // A new Worker per request makes cancellation immediate, even during recursion.
 export function searchWorker() {
-  let worker;
+  let worker, onCancel;
   function cancel() {
     worker?.terminate();
-    worker = null;
+    worker = onCancel = null;
     $('busy').hidden = true;
     $('workspace').inert = false;
     document.querySelector('.top').inert = false;
   }
-  $('cancelSearch').onclick = cancel;
+  $('cancelSearch').onclick = () => onCancel?.({ status: 'cancelled', reason: 'Search cancelled.' });
   function start(jobs, done, fail) {
     cancel();
-    worker = new Worker(new URL('../search.worker.mjs', import.meta.url), { type: 'module' });
-    $('busy').hidden = false;
-    $('workspace').inert = true;
-    document.querySelector('.top').inert = true;
-    let index = 0;
     const results = [];
-    function submit() {
-      $('searchStatus').textContent =
-        jobs.length > 1 ? 'Generating ' + (index ? 'B' : 'A') + '…' : 'Generating packing…';
-      worker.postMessage(jobs[index](results));
-    }
-    worker.onerror = (ev) => {
+    let active = null;
+    function finish(result) {
+      if (worker !== active) return;
       cancel();
-      fail(ev.message || 'Could not start the search worker.');
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.progress) {
-        $('searchStatus').textContent = 'Searching · ' + data.progress.nodes.toLocaleString() + ' nodes';
-        return;
+      fail(result);
+    }
+    function submit() {
+      const job = jobs[results.length](results);
+      const check = checkCriteria(job.ranges);
+      if (check.status !== 'not_proven_impossible') return finish({ ...check, nodes: 0, attempts: 0 });
+      if (!active) {
+        try {
+          active = worker = new Worker(new URL('../search.worker.mjs', import.meta.url), { type: 'module' });
+        } catch (err) {
+          return fail({ status: 'error', reason: err.message });
+        }
+        onCancel = finish;
+        $('busy').hidden = false;
+        $('workspace').inert = true;
+        document.querySelector('.top').inert = true;
+        worker.onerror = (ev) =>
+          finish({ status: 'error', reason: ev.message || 'Could not start the search worker.' });
+        worker.onmessage = ({ data }) => {
+          if (worker !== active) return;
+          if (data.progress) {
+            $('searchStatus').textContent = 'Searching · ' + data.progress.nodes.toLocaleString() + ' nodes';
+            return;
+          }
+          if (!data.result.groups) return finish(data.result);
+          results.push(data.result);
+          if (results.length < jobs.length) submit();
+          else {
+            cancel();
+            done(results);
+          }
+        };
       }
-      if (!data.result?.groups) {
-        cancel();
-        fail(
-          data.error ||
-            'No match in ' +
-              data.result.nodes.toLocaleString() +
-              ' nodes. Try again with a fresh seed or widen the ranges.',
-        );
-        return;
-      }
-      results.push(data.result);
-      if (++index < jobs.length) submit();
-      else {
-        cancel();
-        done(results);
-      }
-    };
+      $('searchStatus').textContent =
+        jobs.length > 1 ? 'Generating ' + (results.length ? 'B' : 'A') + '…' : 'Generating packing…';
+      active.postMessage(job);
+    }
     submit();
   }
   return { start, cancel };

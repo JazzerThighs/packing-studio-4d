@@ -13,7 +13,7 @@ export const enabled = (item, style) => (item.kind ? style.outlineWhole : style.
 
 // Rasterize each convex surface using pixel-center coverage. A face split into
 // several coplanar polygons has no gaps or false edges along its cuts.
-function fill(mask, w, h, scale, poly, id) {
+export function fillMask(mask, w, h, scale, poly, id) {
   let min = h,
     max = 0;
   for (const p of poly) {
@@ -117,7 +117,7 @@ export function cellOutline(ctx, boxes, color, width, height) {
       y1 = Math.max(y1, y * scale);
     }
     for (const face of boxFaces)
-      fill(
+      fillMask(
         mask,
         w,
         h,
@@ -143,9 +143,17 @@ export function cellOutline(ctx, boxes, color, width, height) {
   ctx.restore();
 }
 
-export function outlinePass(ctx, hits, style, width, height, { mini, selected, preview, shade }) {
+export function outlinePass(
+  ctx,
+  hits,
+  style,
+  width,
+  height,
+  { mini, selected, preview, shade, emphasis: ownerOpacity = () => 1 },
+) {
   const user = style.outlineWhole || style.outlineFragments;
-  if (!hits.length || (!user && (style.modelShape !== 'angular' || mini))) return;
+  const mesh = style.modelShape === 'angular' || style.modelShape === 'solids';
+  if (!hits.length || (!user && (!mesh || mini))) return;
   const raster = prepareMask(ctx, width, height);
   const { mask, w, h, scale } = raster;
   const items = [null],
@@ -164,12 +172,12 @@ export function outlinePass(ctx, hits, style, width, height, { mini, selected, p
       index = items.push(t) - 1;
       const on = enabled(t, style),
         hover = preview && preview[t.j] !== t.j;
-      const emphasis =
-        style.modelShape === 'angular' && !mini && (hover || (style.outline > 0 && t.owner === selected));
+      const emphasis = mesh && !mini && (hover || (style.outline > 0 && t.owner === selected));
       let pen = null;
       if (on || emphasis) {
         const opacity =
           (t.alpha ?? 1) *
+          ownerOpacity(t.owner) *
           (on ? (t.kind ? style.outlineOpacityWhole : style.outlineOpacityFragments) / 100 : 1);
         const width = emphasis && hover ? 2.6 : on ? style.outlineWidth : style.outline + 0.3;
         let color = on ? style.outlineColor : hover ? '#ffea8b' : '#f4fffd';
@@ -188,7 +196,7 @@ export function outlinePass(ctx, hits, style, width, height, { mini, selected, p
         y0 = Math.min(y0, p[1] * scale);
         y1 = Math.max(y1, p[1] * scale);
       }
-    fill(mask, w, h, scale, hit.poly, index);
+    fillMask(mask, w, h, scale, hit.poly, index);
   }
   if (!paths.size) return;
   // The nearer shape owns each boundary. In particular a hidden rear set

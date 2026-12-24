@@ -66,3 +66,10 @@ export function scramble(length = 20, random = Math.random) {
   }
   return path;
 }
+
+export function alignedFrame(rotation, targetRotation) {
+  const transform = invert(e.rotations[rotation]).map((i) => e.rotations[targetRotation][i]);
+  const frame = e.rotations.findIndex((r) => r.every((v, i) => v === transform[i]));
+  if (frame < 0) throw Error('Invalid target frame.');
+  return frame;
+}

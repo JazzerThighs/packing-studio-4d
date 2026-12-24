@@ -2,6 +2,7 @@
 // Numeric ranges are [minimum, maximum, step, unit]. Keep IDs stable.
 // "common" applies to the app. The other sections initialize Explorer,
 // Start A and Target B separately. Saved preferences override these values.
+import { solids, solidDefaults } from '../view/solids.mjs';
 import { wheel, studioWheel } from './oklab.mjs';
 export const palettes = {
   studio: wheel(),
@@ -75,6 +76,8 @@ export const common = [
   [105, 'turnMs', 'Turn duration', 280, [60, 800, 10, ' ms']],
   [106, 'foldMs', 'Projection transition', 1500, [200, 5000, 100, ' ms']],
   [107, 'playMs', 'Solver time per turn', 115, [10, 1000, 5, ' ms']],
+  [116, 'demoMs', 'Demo time per turn', 100, [100, 2000, 10, ' ms']],
+  [117, 'demoSpin', 'Demo camera spin', 6, [0, 360, 1, '°/s']],
   [108, 'sync', 'Link solver cameras', true],
   [109, 'labels', 'Match piece IDs in solver', true],
   [110, 'quality', 'Canvas resolution limit', 2, [1, 3, 0.25, 'x']],
@@ -121,12 +124,15 @@ export const models = [
     'modelShape',
     'Model shape',
     'angular',
-    { blocks: 'Blocks', angular: 'Angular (Tengen)', gameboy: 'Gameboy' },
+    { blocks: 'Blocks', angular: 'Angular (Tengen)', gameboy: 'Gameboy', solids: 'Balls & Solids' },
   ],
   [19, 'cubieScale', 'Cubie size', 100, [40, 100, 1, '%']],
   [20, 'bevel', 'Bevel width', 15, [1, 41, 1, '']],
   [21, 'oRing', 'O rings', true],
   [22, 'opening', 'O opening', 4, [1, 48, 1, '']],
+  [24, 'solidMode', 'Solid colors', 'piece', { piece: 'Piece colors', gray: 'Grayscale', uniform: 'Uniform' }],
+  [25, 'solidColor', 'Uniform color', '#80ccdc', 'color'],
+  [26, 'solidFixed', 'Keep orientation fixed during turns', false],
 ];
 export const outlines = [
   [40, 'outlineWhole', 'Whole pieces', false],
@@ -174,6 +180,7 @@ export function defaults() {
       ...values(outlines),
       ...values(merging),
       ...values(generator),
+      solids: [...solidDefaults],
       keepColors: Array(20).fill(false),
       ...values(projection),
       colors: [...palettes.studio],
@@ -206,6 +213,11 @@ export function cleanSettings(data) {
       ...generator,
     ]);
     if (!out[key].wireMergeSet) out[key].wireMergeAcross = false;
+    const ids = data?.[key]?.solids;
+    if (Array.isArray(ids))
+      out[key].solids = out[key].solids.map((id, i) =>
+        typeof ids[i] === 'string' && Object.hasOwn(solids, ids[i]) ? ids[i] : id,
+      );
     out[key].keepColors = out[key].keepColors.map((_, i) => data?.[key]?.keepColors?.[i] === true);
     for (const k of ['colors', 'cells'])
       out[key][k] = out[key][k].map((v, i) => {
@@ -216,6 +228,17 @@ export function cleanSettings(data) {
   return out;
 }
 export function colorFor(style, owner, kind) {
+  if (style.modelShape === 'solids') {
+    if (style.solidMode === 'uniform') return style.solidColor;
+    if (style.solidMode === 'gray')
+      return (
+        '#' +
+        Math.round(70 + owner * 9)
+          .toString(16)
+          .padStart(2, '0')
+          .repeat(3)
+      );
+  }
   if (style.colorBy === 'shape' && kind) return shapePalette[kind];
   const colors = style.palette === 'custom' ? style.colors : palettes[style.palette];
   return colors[owner % colors.length];

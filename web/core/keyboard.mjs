@@ -1,4 +1,5 @@
-import { puzzle, physical, manifest } from './geometry.mjs';
+import { puzzle } from './geometry.mjs';
+import { finSetup, physicalStep } from './physical-controls.mjs';
 import { cells, turns, turnFromDisplay, apply } from './moves.mjs';
 
 // The two simulators share these physical QWERTY positions. A pair names
@@ -145,23 +146,16 @@ function physicalTurn(state, cell, code, flipped) {
     action = (cell ?? 'Roll') + '-' + (half ? '180' : dir);
   }
   if (!action) return;
-  let { board } = state;
-  if (!(action in physical.states[board]))
+  const setup = finSetup(state.board, action);
+  if (!setup)
     return {
       error:
         cell && dir
           ? 'That turn is unavailable on the physical puzzle. Switch to 4D projection for all six directions.'
           : 'This move is unavailable in the current layout.',
     };
-  if ((dir || code === 'Space') && ['Up', 'Down', 'Front', 'Back'].includes(cell)) {
-    const { outer, middle, direction } = manifest.raw_configurations[board];
-    if ((direction === 'UP') !== (cell === 'Up' || cell === 'Down')) board = physical.states[board].Flip;
-    if (code === 'Space') {
-      if (middle === -outer) board = physical.states[board].Transfer;
-      else if (middle !== outer) board = physical.states[board][middle < outer ? 'SlideRight' : 'SlideLeft'];
-    }
-  }
-  return { next: apply({ ...state, board }, action), name: action, action, cell };
+  const ready = setup.reduce(physicalStep, state);
+  return { next: physicalStep(ready, action), name: action, action, cell };
 }
 
 export function keyboardMove(state, layout, grip, code, flipped = false) {

@@ -1,4 +1,14 @@
 import { puzzle as e } from './geometry.mjs';
+import { evaluateShapeRanges, invalidBag } from './bag-feasibility.mjs';
+
+export function checkCriteria(ranges = {}) {
+  try {
+    validateRanges(ranges);
+    return evaluateShapeRanges(ranges);
+  } catch (err) {
+    return invalidBag(err.message);
+  }
+}
 
 export const shapes = { O: 'O · Square', T: 'T · Tee', L: 'J / L', S: 'S / Z', B: 'Branch', D: 'Screw' };
 export const classes = {

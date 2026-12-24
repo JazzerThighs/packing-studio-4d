@@ -1705,3 +1705,127 @@ dialog footer {
     gap: 4px;
   }
 }
+
+#bagStatus.warn {
+  color: var(--warn);
+}
+.solidEditor {
+  min-width: 0;
+  margin: 14px 0;
+}
+.solidEditor h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.solidEditor label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.solidGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  margin: 10px 0 14px;
+}
+.solidGrid button {
+  flex-direction: column;
+  gap: 0;
+  padding: 0 0 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.solidGrid canvas {
+  width: 100%;
+  height: clamp(42px, 13vw, 64px);
+}
+.solidActions {
+  margin-top: 8px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.solidActions > * {
+  flex: 1 1 120px;
+  font-size: 13px;
+  padding: 6px 4px;
+  white-space: normal;
+}
+.solidEditor select {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+#demoBar {
+  min-height: 0;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: nowrap;
+}
+.demoReadout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 10px;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.demoFocus {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  min-width: 0;
+}
+#demoAction {
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 800px) {
+  .demoFocus {
+    display: grid;
+  }
+  #demoAction {
+    line-height: 1.35;
+    min-height: 1.35em;
+  }
+}
+#demoPiece {
+  color: var(--mint);
+  overflow-wrap: anywhere;
+}
+#demoProgress {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+#demoMeter {
+  grid-column: 1/-1;
+  accent-color: var(--mint);
+  width: 100%;
+  height: 5px;
+}
+@media (max-width: 560px) {
+  .demoReadout {
+    grid-template-columns: 1fr;
+    font-size: 12px;
+    gap: 2px;
+  }
+  .foot:has(#demo:not([hidden])) #moves {
+    display: none;
+  }
+  #demoBar button,
+  #demo {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  #demo svg {
+    display: none;
+  }
+}

@@ -184,10 +184,11 @@ export class Viewport {
       this.removeLabels();
       return;
     }
-    const { cam, style, blend, selected, quality } = this.read();
+    const { cam, style, blend, selected, quality, tour } = this.read();
     const options = {
       style,
       selected,
+      tour,
       quality,
       zoom: cam.zoom,
       preview: this.preview,

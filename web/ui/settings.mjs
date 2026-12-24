@@ -1,4 +1,6 @@
 import { $, optionList } from './icons.mjs';
+import { solidEditor } from './solid-editor.mjs';
+import { solids } from '../view/solids.mjs';
 import { paletteEditor } from './palette-editor.mjs';
 import {
   appearance,
@@ -80,7 +82,8 @@ export function settingsUI({ get, change, resetCamera }) {
   }
 
   const navigation = $('appearanceTabs');
-  let page = 'Models';
+  let page = 'Models',
+    editor;
   const sections = [
     ['Models', models],
     [
@@ -120,10 +123,20 @@ export function settingsUI({ get, change, resetCamera }) {
       const el = control(id);
       if (el) el.closest('.setting').hidden = obj.modelShape !== 'angular' && !find.value;
     }
+    const showSolids = obj.modelShape === 'solids' || !!find.value;
+    for (const id of [24, 25, 26]) {
+      const el = control(id);
+      if (el) el.closest('.setting').hidden = !showSolids;
+    }
+    if (control(25)) control(25).disabled = obj.solidMode !== 'uniform';
+    if (editor) {
+      editor.root.hidden = !showSolids;
+      if (showSolids) editor.draw();
+    }
     if (control(21)) control(21).disabled = !obj.merge;
     if (control(22)) control(22).disabled = !obj.merge || !obj.oRing;
     if (control(7)) {
-      control(7).disabled = obj.modelShape === 'gameboy';
+      control(7).disabled = ['gameboy', 'solids'].includes(obj.modelShape);
       control(7).checked = obj.merge && !control(7).disabled;
     }
     if (control(49)) {
@@ -140,6 +153,7 @@ export function settingsUI({ get, change, resetCamera }) {
     navigation.hidden = key === 'general';
     for (const b of navigation.children)
       b.setAttribute('aria-pressed', String(!term && b.textContent === page));
+    editor = null;
     controls.replaceChildren();
     const schema = key === 'general' ? [['General', common]] : sections;
     for (const [heading, fields] of schema) {
@@ -170,7 +184,13 @@ export function settingsUI({ get, change, resetCamera }) {
           ])
             .flat()
             .some((n) => String(n).includes(term)));
-      if (!rows.length && !paletteHit) continue;
+      const solidHit =
+        heading === 'Models' &&
+        (!term ||
+          'balls & solids piece models'.includes(term) ||
+          Object.values(solids).some(({ name, group }) => (name + ' ' + group).toLowerCase().includes(term)) ||
+          Array.from({ length: 20 }, (_, i) => String(offset[key] + 70 + i)).some((id) => id.includes(term)));
+      if (!rows.length && !paletteHit && !solidHit) continue;
       const h = document.createElement('h2');
       h.textContent = heading;
       controls.append(h, ...(heading === 'Palette' ? fields : rows).map((r) => make(r, key)));
@@ -179,6 +199,10 @@ export function settingsUI({ get, change, resetCamera }) {
         p.className = 'settingNote';
         p.textContent = text;
         controls.append(p);
+      }
+      if (solidHit) {
+        editor = solidEditor(key, get(), change);
+        controls.append(editor.root);
       }
       if (heading === 'Palette') {
         const style = get()[key];

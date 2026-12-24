@@ -15,7 +15,8 @@ const tag = (g) => e.score(g).join('') + '/' + e.key(classOf(g, 1));
 // Construct the assignment witnessed by the engine's score/center/parity test.
 // Units within a piece and class are interchangeable. In unlabeled mode,
 // equivalent entire pieces are interchangeable too.
-function assignment(a, b, labels) {
+function assignment(a, b, labels, staged = false) {
+  const exchanges = [];
   const p = [],
     options = new Map([[0, []]]);
   function allow(mask, pairs) {
@@ -31,7 +32,15 @@ function assignment(a, b, labels) {
         dst = classOf(h, k);
       const free = dst.filter((j) => !src.includes(j));
       for (const j of src) p[j] = dst.includes(j) ? j : free.pop();
-      if (k !== 1 && src.length > 1) allow(k === 4 ? 2 : 1, [[src[0], src[1]]]);
+      if (k !== 1 && src.length > 1) {
+        const mask = k === 4 ? 2 : 1;
+        if (staged) {
+          // Prefer parity corrections on units that have to move anyway.
+          const fixed = (j) => Number(p[j] === j);
+          const pair = src.sort((a, b) => fixed(a) - fixed(b)).slice(0, 2);
+          exchanges.push({ mask, pair, k, cost: pair.map(fixed).reduce((n, x) => n + x, 0) });
+        } else allow(mask, [[src[0], src[1]]]);
+      }
       if (similar >= 0 && similar < i) src.forEach((v, j) => exchange.push([v, classOf(a[similar], k)[j]]));
     }
     if (exchange.length) {
@@ -39,8 +48,11 @@ function assignment(a, b, labels) {
       allow(2 * (x & 1) + ((y + z) & 1), exchange);
     }
   }
-  const [x, y, z] = signs(p),
-    fix = options.get(2 * x + (y ^ z));
+  const [x, y, z] = signs(p);
+  const odd = (k) => (k === 3 ? y : k === 2 ? z : x);
+  exchanges.sort((a, b) => a.cost - b.cost || odd(b.k) - odd(a.k));
+  for (const { mask, pair } of exchanges) allow(mask, [pair]);
+  const fix = options.get(2 * x + (y ^ z));
   if (!fix) throw Error('No legal parity assignment.');
   for (const pair of fix) swap(p, ...pair);
   return p;
@@ -96,27 +108,40 @@ function triples(k) {
   return table;
 }
 
-function construct(p) {
-  const path = [];
+function balance(p, path, id = 0) {
   if (signs(p)[1]) {
-    path.push(0);
+    path.push(id);
     const old = p.slice();
-    old.forEach((v, i) => (p[turns[0].map[i]] = v));
+    old.forEach((v, i) => (p[turns[id].map[i]] = v));
   }
   if (signs(p).some(Boolean)) throw Error('Unbalanced unit class parity');
+}
+
+// p maps each occupied position to the destination of its current unit.
+// Moving a -> b -> c -> a settles b without displacing any settled unit.
+function settle(p, a, path) {
+  const b = p[a],
+    k = e.count[a];
+  // Pair a two-cycle with another nontrivial cycle in the same class.
+  const c = p[b] === a ? p.findIndex((j, i) => i !== a && i !== b && i !== j && e.count[i] === k) : p[b];
+  const seq = c < 0 ? null : triples(k)?.get(tripleKey(a, b, c));
+  if (!seq) throw Error('Cannot resolve a remaining cycle.');
+  path.push(...seq);
+  [p[a], p[b], p[c]] = [p[c], p[a], p[b]];
+}
+function construct(p) {
+  const path = [];
+  balance(p, path);
   for (const k of [2, 3, 4]) {
     for (;;) {
       const a = p.findIndex((j, i) => i !== j && e.count[i] === k);
       if (a < 0) break;
-      const b = p[a];
-      // A two-cycle must borrow a point from another nontrivial cycle.
-      const c = p[b] === a ? p.findIndex((j, i) => i !== a && i !== b && i !== j && e.count[i] === k) : p[b];
-      const seq = triples(k).get(tripleKey(a, b, c));
-      if (!seq) throw Error('Cannot resolve a remaining cycle.');
-      path.push(...seq);
-      [p[a], p[b], p[c]] = [p[c], p[a], p[b]];
+      settle(p, a, path);
     }
   }
+  return reduceTurns(path);
+}
+function reduceTurns(path) {
   const reduced = [];
   for (const id of path) {
     if (reduced.at(-1) === (id ^ 1)) reduced.pop();
@@ -152,4 +177,54 @@ export function solve(a, b, { labels = true, known = [] } = {}) {
   }
   if (known.length && matchRotation(words(a, known), b, labels) >= 0) return verify(known);
   return verify(construct(assignment(a, target, labels)));
+}
+
+// Keep one legal labeled assignment for the whole tour. A checkpoint is
+// verified against actual turns, independently of the working permutation.
+export function planStages(source, destination, anchor = null) {
+  e.validate(source);
+  e.validate(destination);
+  const match = e.compare(source, destination, true);
+  if (!match.ok) throw Error('No labeled route (' + match.reason + ').');
+  const already = matchRotation(source, destination, true);
+  const rotation = already >= 0 ? already : match.rotation;
+  const target = e.remap(destination, e.rotations[rotation]);
+  const p = assignment(source, target, true, true);
+  const pending = target.map((_, i) => i),
+    stages = [];
+  let replay = source;
+  const prefix = [];
+  if (signs(p)[1]) {
+    // Prefer a parity turn away from the anchor and already matched units.
+    const cost = ({ map }) =>
+      p.reduce(
+        (s, j, i) =>
+          s +
+          (map[i] === i ? 0 : (target[anchor]?.includes(i) ? 100 : 0) + (i === j ? 1 : map[i] === j ? -1 : 0)),
+        0,
+      );
+    balance(p, prefix, turns.slice().sort((a, b) => cost(a) - cost(b))[0].id);
+  }
+  const distance = (i) => target[i].filter((j) => p[j] !== j).length;
+  while (pending.length) {
+    pending.sort((i, j) => distance(i) - distance(j) || i - j);
+    const owner = pending.splice(
+      !stages.length && pending.includes(anchor) ? pending.indexOf(anchor) : 0,
+      1,
+    )[0];
+    const path = stages.length ? [] : prefix;
+    for (const b of target[owner]) {
+      if (p[b] === b) continue;
+      if (e.count[b] === 1) throw Error('Unaligned center in demo.');
+      settle(p, p.indexOf(b), path);
+    }
+    const reduced = reduceTurns(path);
+    stages.push({ owner, path: reduced });
+    replay = words(replay, reduced);
+    for (const { owner: i } of stages)
+      if (e.key(replay[i]) !== e.key(target[i]))
+        throw Error('Demo checkpoint failed for piece ' + (i + 1) + '.');
+  }
+  if (signature(replay) !== signature(target)) throw Error('Demo missed its labeled target.');
+  return { rotation, stages };
 }

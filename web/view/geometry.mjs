@@ -1,4 +1,5 @@
-import { puzzle as e } from '../core/geometry.mjs';
+import { puzzle as e, manifest } from '../core/geometry.mjs';
+import { finSetup } from '../core/physical-controls.mjs';
 import { cellName, cells, turns } from '../core/moves.mjs';
 import { motifs } from './gameboy.mjs';
 import { shape } from '../core/criteria.mjs';
@@ -130,8 +131,7 @@ export function inferMotion(before, after) {
 // interpolating all eight vertices from the folded representation.
 export function stickerScene(source, t, cam, style, motion = null, progress = 0) {
   const items = [],
-    tray = [],
-    mapped = new Map();
+    tray = [];
   const spacing = 1 + style.gap / 150,
     spread = smooth((t - 0.08) / 0.85),
     peel = smooth(t / 0.29);
@@ -153,7 +153,8 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
         const normal = orient(rotate(dims.map((k) => +(k === a) * p[a])), style);
         const local = [0, 1, 2].map((k) => (k === a ? 3 : k));
         const visible = style.cull ? 1 - smooth((normal[3] - 0.36) / 0.14) : 1;
-        if (a === 3 && p[a] > 0) tray.push({ ...item, facet: a, cell, pos: p.slice(0, 3) });
+        if (a === 3 && p[a] > 0)
+          tray.push({ ...item, facet: a, cell, motionPart: active ? 'turn' : '', pos: p.slice(0, 3) });
         const first = rank++ === 0;
         const alpha = (first ? 1 : smooth(t / 0.24)) * (1 - (1 - visible) * smooth((t - 0.18) / 0.42));
         if (alpha < 0.001) continue;
@@ -164,15 +165,22 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
         // Compute them once per sticker, including its local basis. In particular,
         // a relief vertex never needs a new 4D rotation or trigonometry.
         const lattice = local.map((axis, k) => p[axis] * (k === a ? p[a] : 1));
-        function transform(v) {
-          const q = orient(rotate(v), style);
+        function transform(v, lock = false) {
+          const q = orient(lock ? v : rotate(v), style);
           return [...project(q.slice(0, 3), cam.hyper), q[3]];
         }
         const origin = transform(center);
-        const [x, y, z] = local.map((axis, k) =>
-          transform(dims.map((i) => (i === axis ? (k === a ? p[a] : 1) : 0))),
-        );
-        function vertex([u, v, w]) {
+        const frame = (fixed) =>
+          local.map((axis, k) =>
+            transform(
+              dims.map((i) => (i === axis ? (k === a ? p[a] : 1) : 0)),
+              fixed,
+            ),
+          );
+        const fixed = active && style.modelShape === 'solids' && style.solidFixed;
+        const axes = frame(fixed);
+        const movingAxes = fixed ? frame(false) : axes;
+        function vertex([u, v, w], [x, y, z] = axes) {
           const denom = origin[3] + u * x[3] + v * y[3] + w * z[3];
           const factor = style.distance / Math.max(0.1, style.distance - denom);
           const out = [];
@@ -191,30 +199,111 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
           motionPart: active ? 'turn' : '',
           pos: vertex([0, 0, 0]),
           vertex,
+          cellVertex: fixed ? (delta) => vertex(delta, movingAxes) : vertex,
+          settled: spread === 1,
+          // Perspective denominator relative to the sticker center.
+          perspectiveAxis:
+            style.modelShape === 'solids'
+              ? axes.map((row) => (row[3] * spread) / (style.distance - origin[3]))
+              : undefined,
           alpha,
           radius,
           first,
-          local,
         };
         items.push(tile);
-        mapped.set(item.j + '|' + cell, tile);
       }
-  }
-  if (!motion && t === 1 && style.merge && style.size === 100) {
-    for (const item of items)
-      item.joins = item.local.map((axis, k) =>
-        [-1, 1].map((s) => {
-          const p = e.pts[item.j].slice();
-          p[axis] += s * (k === item.facet ? p[item.facet] : 1);
-          return mapped.get(e.id(p) + '|' + item.cell)?.owner === item.owner;
-        }),
-      );
   }
   return { items, tray };
 }
 
+// Keep rigid parts together during regrips. The move table supplies the
+// exact endpoints, including which side carries the fins across the puzzle.
+function carrySlices(from, to) {
+  const carried = to.items.map((item, i) => Math.abs(item.pos[0] - from.items[i].pos[0]) > 4);
+  const fin = from.items.findIndex(({ pos }) => pos[1] === 2);
+  const drop = carried[fin] ? 2.6 : 1.6;
+  return (u) => {
+    const lift = smooth(4 * Math.min(u, 1 - u));
+    const travel = smooth(2 * u - 0.5);
+    return to.items.map((item, i) => {
+      const a = from.items[i].pos,
+        pos = mixPoint(a, item.pos, travel);
+      pos[1] += ((carried[i] ? 4.2 : 0) - drop) * lift;
+      return { ...item, pos, lattice: a, motionPart: carried[i] ? 'slice' : 'body' };
+    });
+  };
+}
+
+function finMotion(a, item, flip) {
+  const b = item.pos;
+  // A flip hinges each corner around the outside of the fin. A slide
+  // swings each complete strip over to the next magnetic position.
+  const axis = Math.abs(a[1]) === 2 ? 1 : 2;
+  const plane = flip ? [1, 2] : [0, axis];
+  const pivot = mixPoint(a, b, 0.5);
+  const sign = flip ? Math.sign(a[1] * a[2]) * (axis === 1 ? 1 : -1) : -Math.sign((b[0] - a[0]) * a[axis]);
+  const local = sub3(a, pivot);
+  const motionPart = flip ? 'corner/' + a : 'strip/' + axis + '/' + sign;
+  return (u) => {
+    const angle = sign * Math.PI * u;
+    const pos = add3(pivot, spin(local, ...plane, angle));
+    return { ...item, pos, basis: basis.map((v) => spin(v, ...plane, angle)), lattice: a, motionPart };
+  };
+}
+
+// For a prepared Y or Z gyro, the three-layer and five-layer sections
+// counter-rotate. Seat the four edge strips around the corners afterwards.
+function sideGyro(a, item, side, cell) {
+  const b = item.pos;
+  const axis = cell === 'Up' || cell === 'Down' ? 1 : 2;
+  const part = a[0] * side < -1 ? -1 : 1;
+  const center = [side * (part < 0 ? -2.5 : 1.5), 0, 0];
+  const angle = (part * side * (cell === 'Up' || cell === 'Front' ? 1 : -1) * Math.PI) / 2;
+  const local = sub3(a, center);
+  const arc = (t) => add3(center, spin(local, 0, axis, angle * t));
+  const end = arc(1).map((v, i) => (i ? Math.round(v) : Math.round(2 * v) / 2));
+  const motionPart = 'gyro/' + part + '/' + sub3(b, end);
+  return (u) => {
+    const t = smooth(u / 0.6);
+    const pos = arc(t);
+    pos[0] += part * side * 2 * t * (1 - t);
+    if (u > 0.6) {
+      pos[0] = mix(end[0], b[0], smooth((u - 0.6) / 0.2));
+      for (const i of [1, 2]) pos[i] = mix(end[i], b[i], smooth((u - 0.8) / 0.2));
+    }
+    return { ...item, pos, basis: basis.map((v) => spin(v, 0, axis, angle * t)), lattice: a, motionPart };
+  };
+}
+
+// The long side of a half turn swings about the inner slice. The outer
+// strip and any off-center fin then travel back to their mounting points.
+function halfTurn(a, item, pivot, axes, normal, sign) {
+  const local = sub3(a, pivot);
+  const shift = item.pos[0] - (pivot[0] - local[0]);
+  return (u) => {
+    const angle = Math.PI * smooth(u / 0.6);
+    const pos = add3(pivot, spin(local, ...axes, angle));
+    const seat = smooth((u - 0.6) / 0.4);
+    pos[0] += shift * seat;
+    pos[normal] += sign * (0.65 * Math.sin(angle) + Math.abs(shift) * 0.25 * Math.sin(Math.PI * seat));
+    return {
+      ...item,
+      pos,
+      basis: basis.map((v) => spin(v, ...axes, angle)),
+      lattice: a,
+      motionPart: 'half/' + shift,
+    };
+  };
+}
+
 export function physicalMotion(old, from, to, action) {
   const [cell, dir] = String(action).split('-');
+  const { outer } = manifest.raw_configurations[old.board];
+  if (action === 'Transfer' || action === 'Gyro-Left' || action === 'Gyro-Right') return carrySlices(from, to);
+  // A manual keyboard shortcut may include a preparatory move in the same
+  // frame. Animate the rigid sections only when the fins are already aligned.
+  const ready = finSetup(old.board, action)?.length === 0;
+  const half = dir === '180' && ready ? cells.indexOf(cell) : -1;
   const axes =
     dir === '180'
       ? cell === 'Up' || cell === 'Down'
@@ -223,11 +312,19 @@ export function physicalMotion(old, from, to, action) {
       : dir && /^[XYZ]{2}$/.test(dir)
         ? dir.split('').map((a) => 'XYZ'.indexOf(a))
         : null;
-  const pivot = [(old.board < 8 ? 0.5 : -0.5) + (cell === 'Right' ? 2 : cell === 'Left' ? -2 : 0), 0, 0];
+  const pivot = [-outer / 2 + (cell === 'Right' ? 2 : cell === 'Left' ? -2 : 0), 0, 0];
   const arcs = to.items.map((item, i) => {
     const a = from.items[i].pos,
       b = item.pos;
+    if (cell === 'Gyro' && ready) return sideGyro(a, item, outer, dir);
+    if (half >= 0) {
+      const normal = half >> 1,
+        sign = half % 2 ? 1 : -1;
+      if (e.pts[from.items[i].j][normal] === sign) return halfTurn(a, item, pivot, axes, normal, sign);
+    }
     if (String(a) === String(b)) return () => item;
+    if (action === 'Flip' || action === 'SlideLeft' || action === 'SlideRight')
+      return finMotion(a, item, action === 'Flip');
     if (axes) {
       const local = sub3(a, pivot);
       for (const angle of dir === '180' ? [Math.PI] : [Math.PI / 2, -Math.PI / 2]) {
@@ -246,7 +343,8 @@ export function physicalMotion(old, from, to, action) {
     return (u) => ({
       ...item,
       pos: add3(mixPoint(a, b, u), [0, Math.sin(Math.PI * u) * lift, 0]),
-      motionPart: 'lift-' + item.j,
+      lattice: a,
+      motionPart: 'lift/' + [...sub3(b, a), lift].join('/'),
     });
   });
   return (u) => arcs.map((fn) => fn(u));

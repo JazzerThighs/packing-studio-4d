@@ -5,6 +5,7 @@ import { gripKeys, twistKeys, localTurn, heldGrip, keyboardMove } from '../dist/
 import { puzzle as e, physical, manifest } from '../dist/core/geometry.mjs';
 import {
   accepts,
+  checkCriteria,
   categories,
   presets,
   shape,
@@ -12,9 +13,22 @@ import {
   validateRanges,
   symmetric,
 } from '../dist/core/criteria.mjs';
-import { turns, inFrame, turnFromDisplay, apply, matchRotation, words, inverse } from '../dist/core/moves.mjs';
+import {
+  turns,
+  cells,
+  inFrame,
+  turnFromDisplay,
+  apply,
+  matchRotation,
+  words,
+  inverse,
+} from '../dist/core/moves.mjs';
+import { evaluateBag } from '../dist/core/bag-feasibility.mjs';
 import { generate } from '../dist/core/generate.mjs';
-import { solve } from '../dist/core/solve.mjs';
+import { finSetup, physicalStep } from '../dist/core/physical-controls.mjs';
+import { physicalStages } from '../dist/core/physical-demo.mjs';
+import { demoNeighbor } from '../dist/core/demo.mjs';
+import { solve, planStages } from '../dist/core/solve.mjs';
 import {
   commit,
   travel,
@@ -24,10 +38,43 @@ import {
   visit,
   replaceEndpoint,
   startSession,
+  demoHistory,
+  demoStart,
   loadEntry,
 } from '../dist/core/workspace.mjs';
-import { model, stickerScene, inferMotion, cameras } from '../dist/view/geometry.mjs';
+import { model, stickerScene, inferMotion, physicalMotion, cameras } from '../dist/view/geometry.mjs';
 import { defaults } from '../dist/ui/startup-defaults.mjs';
+
+test('bag proofs follow the individual placement bounds, independent of search limits', () => {
+  for (const g of e.all) {
+    const k = shape(g);
+    const balance = g.reduce((total, i) => total + (e.count[i] % 2 ? -1 : 1), 0);
+    const coverage = g.filter((i) => [1, 4].includes(e.count[i])).length;
+    assert.equal(Math.abs(balance), k === 'T' || k === 'B' ? 2 : 0);
+    assert(coverage <= 2);
+    if (k === 'O' || k === 'S') assert.equal(coverage, 1);
+    if (coverage === 2 && k === 'T') assert.equal(balance, 2);
+    if (coverage === 2 && k === 'B') assert.equal(balance, -2);
+  }
+  for (const bag of [{ O: 19 }, { O: 20, T: -1, L: 1 }, { X: 20 }, { T: 0.5, L: 19.5 }, null])
+    assert.equal(evaluateBag(bag).status, 'invalid_bag');
+  assert.equal(evaluateBag({ I: 1, L: 19 }).rule, 'length');
+  assert.equal(evaluateBag({ O: 20 }).maxCoverage, 20);
+  assert.equal(evaluateBag({ L: 19, T: 1 }).rule, 'parity');
+  assert.equal(evaluateBag({ O: 16, T: 4 }).maxCoverage, 22);
+  assert.equal(evaluateBag({ O: 16, L: 4, T: 0 }).status, 'not_proven_impossible');
+  assert.equal(checkCriteria({ T: [1, 1], B: [0, 0] }).rule, 'parity');
+  assert.equal(checkCriteria({ O: [16, 20], T: [0, 4] }).status, 'not_proven_impossible');
+  assert.equal(checkCriteria({ O: [15, 20], S: [2, 8] }).maxCoverage, 23);
+  for (const mode of ['physical', '4d']) {
+    const proof = generate({ mode, ranges: { O: [20, 20] } });
+    assert.equal(proof.status, 'provably_impossible');
+    assert.equal(proof.nodes + proof.attempts, 0);
+    const limited = generate({ mode, ranges: { O: [16, 16], L: [4, 4] }, budget: 1 });
+    assert.equal(limited.status, 'exhausted');
+    assert.equal(limited.nodes, 1);
+  }
+});
 
 const data = fresh(),
   a = data.explorer.boards[0].current,
@@ -287,6 +334,147 @@ test('construct and replay a verified path between independent connected positio
     assert.equal(r.path.length, ids.length);
   }
 });
+test('Demo replays all labeled checkpoints in one frame from intact and loose sources', () => {
+  const start = generate({ seed: 1 }).groups;
+  const target = generate({ seed: 2, mode: 'physical', base: start, locked: [0, 1] }).groups;
+  assert(target);
+  const rotated = e.remap(target, e.rotations[73]);
+  const already = planStages(target, rotated);
+  assert(already.stages.every((stage) => !stage.path.length));
+  for (const source of [start, words(start, [1]), words(start, [6, 9, 14, 35])]) {
+    const { stages, rotation } = planStages(source, rotated, 1);
+    assert.equal(stages.length, 20);
+    assert.equal(stages[0].owner, 1);
+    const goal = e.remap(rotated, e.rotations[rotation]),
+      placed = new Set();
+    let replay = source;
+    for (const { path, owner } of stages) {
+      assert(path.every((id) => turns[id]));
+      replay = words(replay, path);
+      placed.add(owner);
+      for (const i of placed) assert.equal(e.key(replay[i]), e.key(goal[i]));
+    }
+    assert.equal(placed.size, 20);
+    assert(matchRotation(replay, target, true) >= 0);
+  }
+  for (const [ranges, status] of [
+    [{ O: [20, 20] }, 'provably_impossible'],
+    [{}, 'exhausted'],
+  ]) {
+    const outcome = demoNeighbor({ base: start, filter: { ranges, mode: '4d', symmetry: 'any' }, budget: 1 });
+    assert.equal(outcome.status, status);
+    assert(outcome.nodes <= 1);
+  }
+});
+
+test('physical Demo exposes the same fin moves bundled by 3to4++ shortcuts', () => {
+  for (const board of e.boards.keys()) {
+    const state = { ...a, board };
+    for (const cell of ['Up', 'Down', 'Front', 'Back']) {
+      for (const code of ['Space', cell === 'Up' || cell === 'Down' ? 'KeyJ' : 'KeyO']) {
+        const command = keyboardMove(state, 'physical', { cell }, code);
+        const setup = finSetup(board, command.action);
+        if (setup.length) assert.throws(() => physicalStep(state, command.action), /fin layout/);
+        const ready = setup.reduce(physicalStep, state);
+        assert.equal(ready.groups, state.groups);
+        const layout = manifest.raw_configurations[ready.board];
+        assert.equal(layout.direction, ['Up', 'Down'].includes(cell) ? 'UP' : 'FRONT');
+        if (code === 'Space') assert.equal(layout.outer, layout.middle);
+        assert.deepEqual(physicalStep(ready, command.action), command.next);
+      }
+    }
+    assert.throws(() => physicalStep(state, 0), /unavailable/);
+    assert.throws(() => physicalStep(state, 'Up-XZ'), /unavailable/);
+  }
+});
+
+test('prepared physical animations start and finish on the reference slots', () => {
+  for (const board of e.boards.keys()) {
+    const source = { ...a, board, rotation: 73 };
+    const from = model(source);
+    for (const action of Object.keys(physical.states[board])) {
+      if (finSetup(board, action).length) continue;
+      const to = model(physical.step(source, action));
+      const motion = physicalMotion(source, from, to, action);
+      for (const [u, pose] of [
+        [0, from],
+        [1, to],
+      ]) {
+        const frame = motion(u);
+        assert(
+          frame.every(({ pos }, i) => pos.every((v, k) => Math.abs(v - pose.items[i].pos[k]) < 1e-8)),
+          action + ' on layout ' + board + ' at ' + u,
+        );
+      }
+      if (action === 'Transfer' || action === 'Gyro-Left' || action === 'Gyro-Right') {
+        const frame = motion(0.5);
+        const heights = (part) => frame.filter((t) => t.motionPart === part).map((t) => t.pos[1]);
+        const slice = heights('slice'),
+          body = heights('body');
+        assert(slice.length && body.length && Math.min(...slice) - Math.max(...body) >= 1);
+      }
+    }
+  }
+});
+
+test('physical Demo reproduces every directed 4D twist and finishes using only visible controls', () => {
+  const source = { ...a, groups: words(a.groups, [6, 8, 25]), rotation: 73 };
+  const finish = { board: (source.board + 7) % 16, rotation: 160 };
+  const plan = turns.map((t) => ({ owner: t.id % 20, path: [t.id] }));
+  const stages = physicalStages(source, plan, finish);
+  let state = source,
+    expected = source.groups;
+  assert.equal(stages.length, plan.length);
+  assert(stages.some((s) => s.path.some((name) => name.startsWith('Gyro-'))));
+  for (const [i, stage] of stages.entries()) {
+    assert.equal(stage.owner, plan[i].owner);
+    for (const action of stage.path) {
+      assert.equal(typeof action, 'string');
+      assert(Object.hasOwn(physical.states[state.board], action));
+      assert.deepEqual(finSetup(state.board, action), []);
+      state = physical.step(state, action);
+    }
+    expected = words(expected, plan[i].path);
+    assert.deepEqual(state.groups, expected);
+  }
+  assert.equal(state.rotation, finish.rotation);
+  assert.equal(state.board, finish.board);
+});
+
+test('physical Demo uses direct half turns only inside a stage and can finish with just a fin flip', () => {
+  const board = manifest.raw_configurations.findIndex((c) => c.direction === 'UP' && c.middle === c.outer);
+  const source = { ...a, board, rotation: 0 };
+  const up = turns.find((t) => cells[t.cell] === 'Up' && t.i === 0 && t.j === 2).id;
+  const stage = (path) => ({ owner: 0, path });
+  const direct = physicalStages(source, [stage([up, up])], source);
+  assert.deepEqual(direct[0].path, ['Up-180']);
+  const separate = physicalStages(source, [stage([up]), stage([up])], source);
+  assert(separate[0].path.some((action) => action.startsWith('Gyro-')));
+  assert(separate.every((s) => !s.path.includes('Up-180')));
+  const end = physicalStep(source, 'Flip');
+  assert.deepEqual(physicalStages(source, [stage([])], end)[0].path, ['Flip']);
+});
+
+test('Demo history keeps the original reset, locks and undo even after 50 targets', () => {
+  const w = structuredClone(data.explorer),
+    b = w.boards[0];
+  w.locked = [1];
+  w.shapeLocks = { 2: shape(b.current.groups[2]) };
+  commit(b, apply(b.current, 0), 'start');
+  const original = structuredClone(b);
+  const origin = demoHistory(w);
+  for (let i = 0; i < 55; i++) {
+    commit(b, apply(b.current, i % 48), 'checkpoint');
+    demoHistory(w, origin);
+  }
+  assert.equal(w.recent.length, 50);
+  assert(demoStart(w.recent[0]));
+  loadEntry(w, 0);
+  assert.deepEqual(w.boards[0], original);
+  assert.deepEqual(w.locked, [1]);
+  assert.equal(w.shapeLocks[2], shape(original.initial.groups[2]));
+});
+
 test('loading B retains the A checkpoint and undo history', () => {
   const w = structuredClone(data.solver),
     x = w.boards[0];

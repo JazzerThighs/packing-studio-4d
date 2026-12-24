@@ -83,6 +83,45 @@ export function replaceEndpoint(w, index, position) {
 // previous board's full undo stacks and locks for this session, and its
 // positions in the normal saved history across subsequent sessions.
 const sessionCheckpoints = new WeakMap();
+const demoCheckpoints = new WeakMap();
+export function demoStart(entry) {
+  return demoCheckpoints.has(entry);
+}
+
+// Append only once playback actually starts. Keep the original reset
+// position and undo ledger recoverable for this session, even on long tours.
+export function demoHistory(w, origin = null) {
+  const b = w.boards[0];
+  const entry = [b.current];
+  if (!origin) {
+    const { boards, active, selected, cell, locked, shapeLocks, view, blend, cameras, pin, filter } = w;
+    demoCheckpoints.set(
+      entry,
+      structuredClone({
+        boards,
+        active,
+        selected,
+        cell,
+        locked,
+        shapeLocks,
+        view,
+        blend,
+        cameras,
+        pin,
+        filter,
+      }),
+    );
+    origin = entry;
+  } else {
+    b.initial = b.current;
+    b.known = [];
+  }
+  w.recent.splice(w.index + 1);
+  w.recent.push(entry);
+  if (w.recent.length > 50) w.recent.splice(w.recent[0] === origin ? 1 : 0, 1);
+  w.index = w.recent.length - 1;
+  return origin;
+}
 export function startSession(w, positions) {
   const previous = w.boards.map((b) => b.current);
   if (JSON.stringify(w.recent.at(-1)) !== JSON.stringify(previous)) w.recent.push(previous);
@@ -111,7 +150,7 @@ export function previousSession(entry) {
 }
 export function loadEntry(w, index) {
   w.index = index;
-  const saved = sessionCheckpoints.get(w.recent[index]);
+  const saved = sessionCheckpoints.get(w.recent[index]) ?? demoCheckpoints.get(w.recent[index]);
   if (saved) {
     Object.assign(w, structuredClone(saved));
     return;

@@ -1,0 +1,27 @@
+import { manifest, physical } from './geometry.mjs';
+
+// The extracted table describes settled positions. 3to4++ also lines up
+// the fins before certain operations. Keyboard shortcuts can bundle these
+// actions, while the physical Demo must play every preparation separately.
+export function finSetup(board, action) {
+  if (typeof action !== 'string' || !Object.hasOwn(physical.states[board], action)) return null;
+  const gyro = action.startsWith('Gyro-');
+  const cell = gyro ? action.slice(5) : action.split('-')[0];
+  const vertical = cell === 'Up' || cell === 'Down';
+  if (!vertical && cell !== 'Front' && cell !== 'Back') return [];
+
+  const { outer, middle, direction } = manifest.raw_configurations[board];
+  const steps = [];
+  if ((direction === 'UP') !== vertical) steps.push('Flip');
+  if (gyro && middle !== outer) {
+    // Moving the outer slice to the other side can avoid two fin slides.
+    steps.push(middle === -outer ? 'Transfer' : middle < outer ? 'SlideRight' : 'SlideLeft');
+  }
+  return steps;
+}
+
+export function physicalStep(state, action) {
+  if (finSetup(state.board, action)?.length !== 0)
+    throw Error('Physical move unavailable in this fin layout: ' + action);
+  return physical.step(state, action);
+}

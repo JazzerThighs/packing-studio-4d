@@ -24,8 +24,9 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
         change();
       }),
   );
-  $('piecePrev').onclick = () => select((read().w.selected + 19) % 20);
-  $('pieceNext').onclick = () => select((read().w.selected + 1) % 20);
+  const selected = () => read().tour?.owner ?? read().w.selected;
+  $('piecePrev').onclick = () => select((selected() + 19) % 20);
+  $('pieceNext').onclick = () => select((selected() + 1) % 20);
   const owners = Array.from({ length: 20 }, (_, i) => {
     const b = document.createElement('button');
     b.textContent = label(i);
@@ -132,11 +133,12 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
         .join(' / ') || 'None');
   }
   function drawMini() {
-    const { w, pose, style } = read();
-    const form = reconstruction(pose.T[w.selected], w.selected, pose.patterns[w.selected]);
+    const { pose, style } = read();
+    const i = selected();
+    const form = reconstruction(pose.T[i], i, pose.patterns[i]);
     const canvas = $('mini');
     canvas.hidden = !form;
-    if (form) paint(canvas, small, form.items, [], { style, selected: w.selected, mini: true });
+    if (form) paint(canvas, small, form.items, [], { style, selected: i, mini: true });
     return form;
   }
   pointerControls($('mini'), {
@@ -150,15 +152,15 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     if ($('mini').offsetWidth) drawMini();
   }).observe($('mini'));
   function pieces() {
-    const { w, pose, s, style, paired } = read(),
-      i = w.selected;
+    const { w, pose, s, style, paired, tour } = read(),
+      i = selected();
     const g = pose.T[i],
       kind = pose.kinds[i],
       form = drawMini();
     owners.forEach((b, j) => {
       b.style.setProperty('--c', colorFor(style, j, pose.kinds[j]));
       b.setAttribute('aria-pressed', String(i === j));
-      b.dataset.locked = w.locked.includes(j) || !!w.shapeLocks[j];
+      b.dataset.locked = !tour && (w.locked.includes(j) || !!w.shapeLocks[j]);
       b.classList.toggle('loose', !pose.kinds[j]);
       b.title =
         'Piece ' +
@@ -188,7 +190,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     $('lock').setAttribute('aria-pressed', String(locked));
     $('lock').textContent = locked ? 'Unlock position' : 'Lock position';
     $('lock').disabled = !kind && !locked;
-    $('locksRow').hidden = paired;
+    $('locksRow').hidden = paired || !!tour;
     const held = w.shapeLocks[i];
     $('shapeLock').setAttribute('aria-pressed', String(!!held));
     $('shapeLock').textContent = held ? 'Unlock ' + shapes[held] : 'Lock shape';
@@ -219,7 +221,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
       : route?.length
         ? 'Shortest regrip · ' + route.join(' → ')
         : 'All four units touch on the physical puzzle.';
-    $('rejoin').hidden = !route?.length || w.active !== 0;
+    $('rejoin').hidden = !!tour || !route?.length || w.active !== 0;
     $('regrip').hidden = !split;
     $('comparePin').hidden = $('openPair').hidden = paired;
     if (!paired) {
