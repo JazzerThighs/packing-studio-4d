@@ -497,8 +497,12 @@ aside {
   .viewActions {
     gap: 2px;
   }
+  /* Let “4D projection” wrap before the side controls leave the toolbar. */
   .viewBar > .segments button {
-    padding-inline: 4px;
+    min-width: min-content;
+    padding: 2px 3px;
+    white-space: normal;
+    line-height: 1.15;
   }
 }
 #boards {
@@ -1601,6 +1605,9 @@ dialog footer {
   #hint {
     display: none;
   }
+  .viewBar {
+    gap: 3px;
+  }
   .viewBar .segments button svg {
     display: none;
   }
@@ -1650,7 +1657,6 @@ dialog footer {
     display: none;
   }
   .viewBar .segments button {
-    padding: 4px 6px;
     font-size: 11px;
   }
   .pane {
