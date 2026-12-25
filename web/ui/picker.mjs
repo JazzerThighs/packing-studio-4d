@@ -1,11 +1,14 @@
 import { $, optionList } from './icons.mjs';
-import { shapes, classes, filters, scores, presets, counts, checkCriteria } from '../core/criteria.mjs';
-import { defaultCriteria } from '../core/workspace.mjs';
+import { shapes, classes, filters, scores, presetsFor, counts, checkCriteria } from '../core/criteria.mjs';
+import { shapeRules } from '../core/shapes.mjs';
+import { defaultCriteria, changeRule } from '../core/workspace.mjs';
 
 export function picker({ workspace, paired, apply, generate }) {
   const dialog = $('picker'),
     inputs = new Map();
-  let release = false;
+  let release = false,
+    draft;
+  optionList($('pickerShapeRule'), shapeRules);
   $('clearLocks').onclick = () => {
     release = true;
     $('locks').textContent = 'Locks will be released when you apply or generate.';
@@ -16,10 +19,6 @@ export function picker({ workspace, paired, apply, generate }) {
   error.role = 'alert';
   dialog.querySelector('footer').before(error);
   error.style.padding = '0 20px';
-  optionList($('preset'), {
-    custom: 'Custom ranges',
-    ...Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v[0]])),
-  });
   for (const [title, keys] of [
     ['Shapes', Object.keys(shapes)],
     ['Placement and geometry', Object.keys(classes)],
@@ -75,7 +74,7 @@ export function picker({ workspace, paired, apply, generate }) {
   function bagStatus() {
     let check;
     try {
-      check = checkCriteria(readRanges());
+      check = checkCriteria(readRanges(), draft.shapeRule, $('space').value);
     } catch (error) {
       check = { status: 'invalid_bag', reason: error.message };
     }
@@ -113,24 +112,51 @@ export function picker({ workspace, paired, apply, generate }) {
       ? 'Stay in ' + (target ? 'Start A' : 'Target B') + '’s family'
       : 'Stay in pinned family · ' + w.pin.name;
     $('family').parentElement.hidden = paired() && which === 'both';
-    const totals = counts(w.boards[target ? 1 : 0].current.groups);
+    const { groups, interpretations } = w.boards[target ? 1 : 0].current;
+    const totals = counts(groups, draft.shapeRule, interpretations);
     for (const [k, { current }] of inputs) current.textContent = totals[k];
   }
+  function showRule() {
+    const allowsI = draft.shapeRule !== 'extrinsic';
+    $('pickerShapeRule').value = draft.shapeRule;
+    inputs.get('I').row.hidden = !allowsI;
+    optionList($('preset'), {
+      custom: 'Custom ranges',
+      ...Object.fromEntries(Object.entries(presetsFor(draft.shapeRule)).map(([k, v]) => [k, v[0]])),
+    });
+    $('ruleInfo').textContent = {
+      extrinsic: 'Use the four grid axes. A straight I needs four positions along one axis.',
+      intrinsic: 'Preserve distances within each cell. A straight I spans two cells and uses two centers.',
+      unfoldable:
+        'Use one cell or unfold two neighboring cells. A piece can have several shapes. Search chooses one per piece to meet your ranges. “Now” uses the choices in Pieces.',
+    }[draft.shapeRule];
+    $('ruleInfo').textContent += ' Shape ranges and shape locks are saved separately for each rule.';
+    $('preset').value = Object.keys(draft.ranges).length ? 'custom' : 'any';
+    setRanges(draft.ranges);
+    destination();
+    if (!release) showLocks();
+  }
+  $('pickerShapeRule').onchange = () => {
+    if (bagStatus().status === 'invalid_bag') {
+      $('pickerShapeRule').value = draft.shapeRule;
+      return;
+    }
+    draft = changeRule({ ...draft, ranges: readRanges() }, $('pickerShapeRule').value);
+    showRule();
+  };
   function fill(f) {
+    draft = f;
     $('space').value = f.mode;
     $('symmetry').value = f.symmetry;
     $('family').checked = f.family;
-    $('preset').value = Object.keys(f.ranges).length ? 'custom' : 'any';
-    setRanges(f.ranges);
-    destination();
+    showRule();
     error.textContent = '';
   }
-  function open() {
+  function showLocks() {
     const w = workspace();
-    $('destinationLabel').hidden = !paired();
-    $('destination').value = String(w.active);
-    release = false;
-    const names = Object.entries(w.shapeLocks).map(([i, k]) => +i + 1 + ' ' + shapes[k]);
+    const locks =
+      draft.shapeRule === w.filter.shapeRule ? w.shapeLocks : (w.locksByRule[draft.shapeRule] ?? {});
+    const names = Object.entries(locks).map(([i, k]) => +i + 1 + ' ' + shapes[k]);
     const locked = w.locked.length || names.length;
     $('clearLocks').hidden = !locked;
     $('locks').textContent = locked
@@ -140,22 +166,32 @@ export function picker({ workspace, paired, apply, generate }) {
           w.locked.length ? 'Positions · ' + w.locked.map((i) => i + 1).join(', ') : '',
         ].join(' ')
       : '';
+  }
+  function open() {
+    const w = workspace();
+    $('destinationLabel').hidden = !paired();
+    $('destination').value = String(w.active);
+    release = false;
     fill(w.filter);
     dialog.showModal();
     dialog.querySelector('.scroll').scrollTop = 0;
   }
   $('destination').onchange = destination;
+  $('space').onchange = highlight;
   $('preset').onchange = () => {
-    const p = presets[$('preset').value];
+    const p = presetsFor(draft.shapeRule)[$('preset').value];
     if (p) setRanges(p[1]);
   };
-  $('clearFilters').onclick = () => fill(defaultCriteria());
+  $('clearFilters').onclick = () =>
+    fill({ ...defaultCriteria(draft.shapeRule), rangesByRule: draft.rangesByRule });
   function finish(run) {
     try {
       const check = bagStatus();
       if (check.status === 'invalid_bag' || (run && check.status === 'provably_impossible')) return;
       const ranges = readRanges();
       const f = {
+        shapeRule: draft.shapeRule,
+        rangesByRule: draft.rangesByRule,
         mode: $('space').value,
         symmetry: $('symmetry').value,
         family: $('family').checked,
@@ -165,6 +201,7 @@ export function picker({ workspace, paired, apply, generate }) {
       if (release) {
         workspace().locked = [];
         workspace().shapeLocks = {};
+        workspace().locksByRule = {};
       }
       dialog.close();
       apply(f, dest);
@@ -200,7 +237,7 @@ export function searchWorker() {
     }
     function submit() {
       const job = jobs[results.length](results);
-      const check = checkCriteria(job.ranges);
+      const check = checkCriteria(job.ranges, job.shapeRule, job.mode);
       if (check.status !== 'not_proven_impossible') return finish({ ...check, nodes: 0, attempts: 0 });
       if (!active) {
         try {

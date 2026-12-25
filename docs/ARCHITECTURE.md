@@ -37,20 +37,54 @@ Register the mode in `modes` and give each independent board a named appearance 
 
 The 80 nonzero points in {−1,0,1}⁴ use X as the fastest-changing coordinate. A unit with k nonzero coordinates belongs to class kC. There are 16 corners, 32 three-coordinate units, 24 two-coordinate units and 8 centers. The engine grows connected sets of four by lattice adjacency. Only the resulting 4,336 placements and their membership in the physical layouts need indexing.
 
-A 4D shape is classified by its adjacency degrees and the number of axes spanned. A square has four edges. A central degree of three distinguishes the planar T and spatial branch. Paths form J/L, S/Z or a spatial screw. A straight run of four is impossible on one three-position axis. A straight physical row can bend in 4D. Free rotations through the fourth dimension allow mirrored three-dimensional shapes to coincide. Accordingly, the filters combine J/L, S/Z and the two screws. All shape counts describe the 4D grouping.
+### Shape rules
+
+[shapes.mjs](../web/core/shapes.mjs) checks 4D connectivity before classifying a placement by its degrees and axis spans. Extrinsic uses the four grid coordinates. Intrinsic keeps cellbound pieces unchanged and tries each pair of intersecting signed cells covering a cross-cell piece. To unfold the cell at coordinate `j = b` into the plane `i = a`, points on the latter stay fixed. The remaining points move to `i = a`, `j = b × (2 − a × i_old)`. Here a and b are signs. Shared units occur only once.
+
+Intrinsic rejects a development if it changes the distance between any two units sharing any signed cell. This convention makes the result independent of the order of the units and the chosen physical layout. Of 560 cross-cell placements, 528 have an undistorted two-cell development. The 32 remaining placements are Branches around a 3C unit. Each pair of arms is perpendicular in a different cell, so the spatial Branch is retained. The [shape tests](../tests/shapes.test.mjs) check every cross-cell placement under all 192 proper rotations.
+
+Unfoldable uses the same coordinate transform and keeps every bond. A candidate is either a common signed cell or two neighboring signed cells that cover the group, with at least one unit unique to each side. Each half stays rigid. Off-face units on opposite sides are at least two steps apart both before and after development. The seam can change a nonbond distance measured through a third cell. This accounts for the extra 384 I readings on cellbound J/L placements.
+
+The following disjoint sets exhaust the 4,336 placements. Columns distinguish the fixed grid classification from the set of available surface readings.
+
+| Grid shape | Unfoldable choices | Placements |
+| --- | --- | ---: |
+| O | O | 192 |
+| T | T | 384 |
+| J/L | J/L | 384 |
+| J/L | I | 48 |
+| J/L | I, J/L | 384 |
+| S/Z | S/Z | 384 |
+| Branch | Branch | 256 |
+| Branch | T | 128 |
+| Branch | Branch, T | 256 |
+| Screw | Screw | 768 |
+| Screw | J/L | 192 |
+| Screw | J/L, S/Z | 192 |
+| Screw | J/L, Screw | 384 |
+| Screw | J/L, S/Z, Screw | 384 |
+
+The 32 junctions that stay Branch under Intrinsic always unfold to T. For 96 other placements three seams give different T crossbars. They give one T option, with the physically matching crossbar used when available. A physical fold that loses an edge of a square cannot supply a J/L option.
+
+Across all groups the numbers admitting a given shape are O 192, T 768, J/L 1,920, S/Z 960, Branch 512, Screw 1,536 and I 432. These totals overlap. The 48 straight readings with score 0022 span cells. The 192 with 0220 and 192 with 2200 are cellbound. On each of the 16 physical layouts, only nine 0022 straight placements are connected and at most two are disjoint. They can cover at most four centers. Covering the other four requires at least two non-I pieces. The virtual all-I cover instead has four 0022, eight 0220 and eight 2200 placements.
+
+The active rule travels with the search filter. The placement cache is keyed by rule. Current counts, the shape preset, shape locks, worker results, Demo stages, color-by-shape, Gameboy motifs and reconstructed previews use that same rule. Geometric rotations, cell membership, inventory, legal moves and family signatures always use the original positions.
 
 ### Bag feasibility
 
-The picker, worker and Demo call `checkCriteria` before constructing search rows. `evaluateBag` accepts counts of O, T, L, S, B and D with missing keys treated as zero. An explicit I cannot fit on a three-position axis. An invalid input, a mathematical rejection and a search that ran out of attempts or nodes have separate outcomes. The two mathematical tests hold even in unrestricted 4D.
+The picker, worker and Demo call `checkCriteria` before constructing search rows. `evaluateBag(counts, shapeRule)` treats missing counts as zero. An explicit I is impossible under the extrinsic rule. An intrinsic I always uses two centers, limiting the count to four. An invalid input, a mathematical rejection and a search that ran out of attempts or nodes have separate outcomes.
 
 1. T and Branch have a checkerboard imbalance of ±2. The board needs 40 positions of each color, so T + Branch must be even.
-2. All 24 corners and cell centers must be covered. Each O and S/Z covers one. The others cover at most two. A T and a Branch can reach two only with opposite checkerboard majorities. Balancing the two colors costs at least `abs(T − B) / 2` of those positions. The upper bound is `40 − O − S − abs(T − B) / 2`.
+2. All 24 corners and cell centers must be covered. Each O and S/Z covers one. The others cover at most two. Extrinsic T and Branch placements can reach two only with opposite checkerboard majorities. The upper bound is `40 − O − S − abs(T − B) / 2`.
+3. Under both surface rules the two-center Branches become T pieces. Every remaining Branch covers at most one corner or center. A T can reach two with either checkerboard majority. Their upper bound is `40 − O − S − B`.
 
-Stars and bars gives 53,130 possible bags. A range request considers at most eleven even values of T + B. With that sum fixed, choose T nearest half the sum and minimize O + S subject to the remaining four ranges. Those choices give the best possible coverage. Only failure of every such completion proves the shape ranges impossible. Geometry, composition, family and locks can still rule out passing bags.
+Stars and bars gives 53,130 six-shape bags or 230,230 seven-shape bags before feasibility checks. A range request considers at most eleven even values of T + B. With that sum fixed, minimize O + S subject to the remaining ranges. Choose T nearest half the sum for extrinsic, or maximize T for either surface rule. These choices maximize the respective upper bounds. Geometry, composition, family and locks can still rule out passing bags.
 
 ### Search
 
 For **Physical fit**, an attempt searches one settled layout in a proper frame, requiring all 20 sets to fit together. For **All 4D connections**, all connected placements are candidates. The worker chooses the free position with the fewest remaining candidates, randomizes ties and row order, prioritizes deficits and backtracks. It checks each selected maximum, prunes unreachable minima and validates completed family assignments. A requested symmetric search constructs reflection orbits across a random coordinate plane. This samples a subset of all self-symmetric possibilities. A distinct-mirror result is checked against all 192 improper symmetries, ignoring piece names.
+
+For Unfoldable, a placement carries distinct shape and planarity choices. If two choices have identical effects on all active ranges and locks, only the preferred one enters the search. Every surviving choice covers the same four units, so choosing it excludes the others. A mirror orbit pairs positions and permits independent readings. Final assignment and parity correction move each reading with its group. The returned `interpretations` array is indexed by owner. The inspector, preview, Demo, workspace backups and packing exports retain these choices.
 
 A family request records the multiplicities of each inventory and its exact center set. Position locks reserve chosen rows. Shape locks reserve counts within an inventory for specific physical IDs. The final assignment preserves the locks, corrects parity when equivalent free sets can exchange roles, and returns to the original coordinate frame. A repeat up to rotation and relabeling is rejected. The search budget and 64-attempt cap bound retries. Cancellation terminates the worker. Failure to find a result within this budget is inconclusive. Results are not uniformly distributed.
 
@@ -78,6 +112,24 @@ The physical planner caches legal regrips over 16 layouts × 192 proper rotation
 Each run owns a temporary camera and focus, a worker, a timer and a generation ID. Pause during planning terminates the worker and Resume restarts the search. Pause during playback preserves the cursor. A manual turn, replacement or navigation invalidates pending work. History protects the starting entry during a tour and checkpoints completed targets. Only the positions and committed undo records persist across reloads.
 
 ## Appearance
+
+### Tengen physical joins
+
+All 4,336 placements were checked on all 16 physical layouts. This covers every rotated placement because the set of placements is closed under rotation. Every 3D face contact in these layouts is a genuine 4D edge. Folding can still change angles or hide an edge of a cycle. Among physically connected sets, the following counts measure changes between the selected shape and the raw 3D arrangement. The unit is one placement on one layout.
+
+| Selected shape → physical layout | Extrinsic | Intrinsic |
+| --- | ---: | ---: |
+| Branch → T | 1,568 | 1,136 |
+| Screw → S/Z | 1,568 | 880 |
+| Screw → J/L | 2,848 | 1,648 |
+| J/L → I | 848 | 704 |
+| O → J/L | 256 | 256 |
+| S/Z → J/L | 0 | 512 |
+| Total | 7,088 | 5,136 |
+
+[physical-joins.mjs](../web/view/physical-joins.mjs) checks the 15 partitions of four units when building the pose. Each fragment must be face-connected and preserve all pairwise distances in the selected geometry. Prefer the most bonds and break ties by block and slice. This also catches bends within an already split set, in 848 extrinsic and 544 intrinsic cases. Tengen uses the partition before constructing beveled runs, so each cut receives closed ends. Setting 28 disables or enables the rule for the current style. Projected stickers and the +W tray keep their own per-cell joins.
+
+### Appearance settings
 
 The renderer uses the current 4D shape to classify every copy of a unit. A null shape means the owner is loose. A split in the folded layout or the absence of a common signed cell does not change a connected piece’s style. Whole and loose opacity use profile IDs 11 and 12. Enabling 27 initializes `looseStyle` from the current model and outline controls, with independent solid assignments and a local ID offset of 300. Disabling it preserves the copy. Mesh generation runs per style, followed by one shared depth order for shading, picking and outlines.
 

@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "start": "node tools/build.mjs && node tools/serve.mjs",
-    "test": "node tools/build.mjs && node physical-packing/explorer/test.js && node physical-packing/explorer/physical-test.js && node --test tests/core.test.mjs tests/appearance.test.mjs",
+    "test": "node tools/build.mjs && node physical-packing/explorer/test.js && node physical-packing/explorer/physical-test.js && node --test tests/core.test.mjs tests/appearance.test.mjs tests/shapes.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "check": "npm test && npm run test:browser"
   }

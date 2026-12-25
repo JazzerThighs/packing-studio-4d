@@ -475,6 +475,129 @@ async function testPiecePresentation() {
   await evaluate('window.scrollTo(0,0)');
   await resize(1440, 900);
 }
+async function testShapeRules() {
+  await set('mode', 'explorer', 'change');
+  await click('graphics');
+  await click('files');
+  await click('shapeExample');
+  await set('shapeRule', 'extrinsic', 'change');
+  await click('modelsButton');
+  const preserve = await evaluate(
+    "import('./ui/startup-defaults.mjs').then(m=>m.defaults().explorer.preserveShape)",
+  );
+  assert.equal(await evaluate("document.getElementById('setting-1028').checked"), preserve);
+  if (!preserve) await click('setting-1028');
+  await close('preferences');
+  await tap('[data-focus="solo"]');
+  await check("document.getElementById('shape').textContent==='J / L'", 'Example starts at the grid elbow');
+  const pixels = () => evaluate("document.querySelector('.scene').toDataURL()");
+  const elbow = await pixels();
+  await set('shapeRule', 'intrinsic', 'change');
+  await check(
+    "document.getElementById('shape').textContent==='I · Straight'",
+    'Surface straightens the Inner to Outer path',
+  );
+  assert(elbow !== (await pixels()), 'Tengen must join all four units of the surface I');
+  await click('shapeLock');
+  await click('choose');
+  await click('clearFilters');
+  await check(
+    "document.getElementById('locks').textContent.includes('I · Straight')",
+    'Intrinsic lock in picker',
+  );
+  const iField = 'input[data-key=I][data-bound=minimum]';
+  const minI = (n) =>
+    evaluate(
+      `{const input=document.querySelector('${iField}');input.value=${n};input.dispatchEvent(new Event('input'))}`,
+    );
+  await minI(5);
+  await check(
+    "document.getElementById('generate').disabled && document.getElementById('bagStatus').textContent.includes('centers')",
+    'Intrinsic I center bound',
+  );
+  await minI(1);
+  await set('pickerShapeRule', 'extrinsic', 'change');
+  await check(
+    "document.querySelector('input[data-key=I]').parentElement.hidden && !document.getElementById('locks').textContent",
+    'Grid rule hides I and its lock',
+  );
+  await set('pickerShapeRule', 'intrinsic', 'change');
+  await check(
+    `document.querySelector('${iField}').value==='1' && !document.getElementById('generate').disabled`,
+    'Surface range restored',
+  );
+  await click('apply');
+  await click('pieceNext');
+  await check(
+    "document.getElementById('shape').textContent==='O · Square' && document.getElementById('shapeComparison').textContent.includes('J / L')",
+    'Folded square at a fin',
+  );
+  const split = await pixels();
+  await click('modelsButton');
+  await check("document.getElementById('setting-1028').checked", 'Tengen fold preservation stays enabled');
+  await click('setting-1028');
+  await close('preferences');
+  assert(split !== (await pixels()), 'Legacy physical joins remain available');
+  await resize(320, 690);
+  await click('choose');
+  await check(
+    "document.querySelector('#picker .scroll').scrollWidth<=document.querySelector('#picker .scroll').clientWidth+1",
+    'Shape picker at 320',
+  );
+  await close('picker');
+  await set('shapeRule', 'unfoldable', 'change');
+  await check(
+    "document.getElementById('readingChoice').hidden && document.getElementById('shape').textContent==='O · Square'",
+    'The fin cannot turn an O into a J/L reading',
+  );
+  await tap('#owners button:nth-child(5)');
+  const readings = () => evaluate("Array.from(document.getElementById('pieceForm').options, o=>o.value)");
+  assert.deepEqual(await readings(), ['D', 'L', 'S']);
+  const preview = () => evaluate("document.getElementById('mini').toDataURL()");
+  const screw = await preview();
+  await set('pieceForm', 'S', 'change');
+  assert.notEqual(screw, await preview(), 'Changing the reading must rebuild the preview');
+  await check(
+    "document.getElementById('shape').textContent==='S / Z' && document.getElementById('axes').textContent.includes('Back + Inner')",
+    'Selected zigzag displays its seam',
+  );
+  await click('pieceNext');
+  assert.deepEqual(await readings(), ['I', 'L']);
+  await set('pieceForm', 'L', 'change');
+  await click('shapeLock');
+  await click('choose');
+  await check(
+    "document.getElementById('locks').textContent.includes('J / L') && document.querySelector('input[data-key=I]').parentElement.children[1].textContent==='3'",
+    'The chosen reading uses exactly one slot and can be locked',
+  );
+  await click('clearLocks');
+  await set('space', 'physical', 'change');
+  await set('preset', 'straight', 'change');
+  await check(
+    "document.getElementById('generate').disabled && document.getElementById('bagStatus').textContent.includes('centers')",
+    'All straight pieces cannot fit one physical frame',
+  );
+  await set('space', '4d', 'change');
+  await check(
+    "!document.getElementById('generate').disabled && document.querySelector('input[data-key=I]').value==='20'",
+    'Switching to 4D allows all twenty straight pieces',
+  );
+  await close('picker');
+  await set('shapeRule', 'intrinsic', 'change');
+  await tap('#owners button:nth-child(1)');
+  await click('openPair');
+  await check(
+    "document.getElementById('shapeRule').value==='intrinsic' && document.getElementById('shape').textContent==='I · Straight'",
+    'Solver receives the Explorer shape rule',
+  );
+  await set('shapeRule', 'unfoldable', 'change');
+  await tap('#owners button:nth-child(6)');
+  await check(
+    "document.getElementById('pieceForm').value==='L' && document.querySelector('#pieces').scrollWidth<=document.querySelector('#pieces').clientWidth+1",
+    'The solver receives the chosen reading at 320',
+  );
+  await resize(1440, 900);
+}
 const wait = (expression, label) =>
   waitFor(async () => {
     assert.deepEqual(errors, []);
@@ -1129,6 +1252,7 @@ try {
     'Filter retained after fallback',
   );
   await close('picker');
+  await testShapeRules();
   assert.deepEqual(errors, []);
   console.log('PASS: controls, persistent settings, worker, history and responsive boards');
 } finally {

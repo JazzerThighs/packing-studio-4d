@@ -240,7 +240,7 @@ test('all placements have exactly one 4D shape and one composition', () => {
   }
   assert.deepEqual(totals, { B: 640, T: 384, O: 192, D: 1920, L: 816, S: 384 });
 });
-test('pieces across cells can be whole and a straight I never fits', async () => {
+test('pieces across cells can be whole and an extrinsic I never fits', async () => {
   const example = [
     [1, 0, 0, 0],
     [1, 1, 0, 0],

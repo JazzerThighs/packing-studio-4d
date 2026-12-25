@@ -16,6 +16,9 @@ import {
   visit,
   loadEntry,
   replaceEndpoint,
+  setShapeRule,
+  chooseInterpretation,
+  shapeExample,
   commit,
   travel,
 } from './core/workspace.mjs';
@@ -164,10 +167,21 @@ demo = explorerDemo({
   },
 });
 const search = searchWorker();
+$('shapeRule').onchange = () => {
+  stop();
+  setShapeRule(work(), $('shapeRule').value);
+  refresh();
+};
+$('pieceForm').onchange = () => {
+  stop();
+  chooseInterpretation(work(), $('pieceForm').value);
+  refresh();
+};
 const choose = picker({
   workspace: work,
   paired,
   apply(f, dest) {
+    setShapeRule(work(), f.shapeRule);
     work().filter = f;
     work().active = dest === '1' ? 1 : 0;
     refresh();
@@ -246,6 +260,7 @@ function mount(i) {
         tour = demo.presentation();
       return {
         state: w.boards[i]?.current,
+        shapeRule: w.filter.shapeRule,
         cam: visibleCameras()[i],
         blend: w.blend,
         view: tour ? 'model' : w.view,
@@ -313,6 +328,7 @@ $('openPair').onclick = () => {
   const w = work();
   stop();
   visit(data.solver, [w.boards[0].current, w.pin]);
+  setShapeRule(data.solver, w.filter.shapeRule);
   data.solver.active = 0;
   data.solver.selected = w.selected;
   data.solver.blend = w.blend;
@@ -512,6 +528,7 @@ function generate(dest, boot = false) {
     other = w.boards[1 - i];
   const locked = boot ? [] : w.locked,
     shapeLocks = boot ? {} : w.shapeLocks;
+  const locksByRule = boot ? {} : w.locksByRule;
   const request = { ...criteria, budget: data.settings.budget };
   const base =
     locked.length || Object.keys(shapeLocks).length
@@ -529,6 +546,7 @@ function generate(dest, boot = false) {
     else replaceEndpoint(w, i, positions[0]);
     w.locked = locked;
     w.shapeLocks = shapeLocks;
+    w.locksByRule = locksByRule;
     w.active = i;
     w.blend = Number(data.settings.startView === 'projection');
     w.view = 'model';
@@ -708,6 +726,7 @@ $('appearance').onclick = () => {
 document.querySelectorAll('[data-close]').forEach((el) => (el.onclick = () => el.closest('dialog').close()));
 function files() {
   pause();
+  $('shapeExample').hidden = paired();
   const w = work(),
     list = $('recent');
   list.replaceChildren();
@@ -732,15 +751,29 @@ function files() {
   $('library').showModal();
 }
 $('files').onclick = $('history').onclick = files;
+$('shapeExample').onclick = () => {
+  stop();
+  const w = work();
+  visit(w, [shapeExample()]);
+  w.selected = 0;
+  w.blend = 0;
+  w.view = 'model';
+  w.tab = 'pieces';
+  $('library').close();
+  refresh();
+  notify('Try Unfoldable on piece 05 for three shapes or 06 for a straight I.');
+};
 $('save').onclick = () => download('packing-studio-4d.json', data);
 $('export').onclick = () => {
   const { w, s } = read();
   download('packing-4d.json', {
     format: 'fold-1',
     ...s,
+    shapeRule: w.filter.shapeRule,
     selected: w.selected,
     projection: w.blend,
     pin: paired() ? w.boards[1 - w.active].current.groups : w.pin.groups,
+    pinInterpretations: (paired() ? w.boards[1 - w.active].current : w.pin).interpretations,
   });
 };
 $('open').onclick = () => $('file').click();
@@ -757,10 +790,11 @@ $('file').onchange = async (ev) => {
       data = next;
       go(next.mode);
     } else {
-      const { pos, pin, selected, blend } = legacy(raw);
+      const { pos, pin, selected, blend, shapeRule } = legacy(raw);
       stop();
       const w = work();
       replaceEndpoint(w, w.active, pos);
+      if (shapeRule) setShapeRule(w, shapeRule);
       w.blend = blend;
       w.selected = selected;
       if (pin) w.pin = pin;

@@ -2,7 +2,7 @@ import { $, label } from './icons.mjs';
 import { shapes, checkCriteria } from '../core/criteria.mjs';
 import { apply, inFrame, turns } from '../core/moves.mjs';
 import { physicalStep } from '../core/physical-controls.mjs';
-import { commit, demoHistory } from '../core/workspace.mjs';
+import { commit, demoHistory, withInterpretation } from '../core/workspace.mjs';
 import { spinCamera, rad } from '../view/geometry.mjs';
 
 const phases = {
@@ -202,6 +202,11 @@ export function explorerDemo({
       later(step, delay);
       return;
     }
+    if (s.filter.shapeRule === 'unfoldable') {
+      s.origin ??= demoHistory(s.w);
+      b.current = withInterpretation(b.current, stage.owner, stage.kind);
+      s.expected = b.current;
+    }
     s.completed.add(stage.owner);
     s.current = null;
     if (s.completed.size === 20) {
@@ -228,7 +233,7 @@ export function explorerDemo({
   function start() {
     const { w, paired, settings } = read();
     if (run || paired) return;
-    const check = checkCriteria(w.filter.ranges);
+    const check = checkCriteria(w.filter.ranges, w.filter.shapeRule, w.filter.mode);
     if (check.status !== 'not_proven_impossible') return notify('Demo · ' + check.reason);
     prepare();
     run = {

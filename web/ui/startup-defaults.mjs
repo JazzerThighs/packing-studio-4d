@@ -52,6 +52,7 @@ export const cellPalette = [
   '#ff72c0',
 ];
 export const shapePalette = {
+  I: '#4dd5ef',
   O: '#ffd35c',
   T: '#bd8cff',
   L: '#ffab5c',
@@ -133,6 +134,7 @@ export const models = [
   [20, 'bevel', 'Bevel width', 15, [1, 41, 1, '']],
   [21, 'oRing', 'O rings', true],
   [22, 'opening', 'O opening', 4, [1, 48, 1, '']],
+  [28, 'preserveShape', 'Preserve shape at physical folds', false],
   [24, 'solidMode', 'Solid colors', 'piece', { piece: 'Piece colors', gray: 'Grayscale', uniform: 'Uniform' }],
   [25, 'solidColor', 'Uniform color', '#80ccdc', 'color'],
   [26, 'solidFixed', 'Keep orientation fixed during turns', false],

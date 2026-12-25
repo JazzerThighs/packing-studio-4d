@@ -213,7 +213,12 @@ export function outlinePass(
         B = items[back];
       if (enabled(A, style) && enabled(B, style)) {
         if (merges(A, B, style)) return null;
-      } else if (A.owner === B.owner && pieceStyle(style, A.kind).merge) return null;
+      } else if (A.owner === B.owner && pieceStyle(style, A.kind).merge) {
+        // Keep the selection edge between separately capped Tengen fragments.
+        const model = pieceStyle(style, A.kind);
+        if (model.modelShape !== 'angular' || !model.preserveShape || A.cell || A.fragment === B.fragment)
+          return null;
+      }
     }
     return pens[front].path;
   }

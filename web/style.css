@@ -803,6 +803,22 @@ canvas:active {
 #owners button.loose {
   text-decoration: line-through;
 }
+#owners .readingCount {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  color: var(--mint);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+#readingSummary {
+  font-size: 12px;
+  margin: -14px 0 18px;
+}
+#readingChoice {
+  margin: 10px 0 0;
+}
 .pieceLabel i {
   width: 15px;
   height: 15px;
@@ -812,6 +828,22 @@ canvas:active {
 #pieceNext {
   min-height: 30px;
   padding: 4px 6px;
+}
+.ruleChoice {
+  margin: -6px 0 20px;
+  font-size: 13px;
+  gap: 8px;
+}
+.ruleChoice select {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+}
+#shapeComparison {
+  white-space: pre-line;
+  margin: 9px 0;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .inset {
   display: flex;

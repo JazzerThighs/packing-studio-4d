@@ -199,6 +199,8 @@
             <button class="small" id="explode" data-icon="layers">Explode</button>
           </div>
           <div id="owners"></div>
+          <p id="readingSummary" class="muted" hidden></p>
+          <label class="row ruleChoice">Shape rule<select id="shapeRule"></select></label>
           <div id="appearanceShortcuts" class="row">
             <button id="modelsButton" class="small">Models</button
             ><button id="paletteButton" class="small">Palette</button
@@ -227,6 +229,10 @@
               <span id="integrity"></span>
             </div>
           </div>
+          <label class="row ruleChoice" id="readingChoice" hidden>
+            Count as<select id="pieceForm" aria-describedby="readingSummary"></select>
+          </label>
+          <p id="shapeComparison" hidden></p>
           <div class="segments stretch" id="focus">
             <button data-focus="solid">Solid</button><button data-focus="ghost">X-ray</button
             ><button data-focus="solo">Isolate</button>
@@ -374,7 +380,9 @@
             </select></label
           >
           <label>Preset<select id="preset"></select></label>
+          <label>Shape rule<select id="pickerShapeRule"></select></label>
         </div>
+        <p id="ruleInfo"></p>
         <label class="check"><input type="checkbox" id="family" /><span id="familyText"></span></label>
         <p id="locks"></p>
         <button id="clearLocks" class="small">Release all piece locks</button>
@@ -427,6 +435,7 @@
           <button id="save" data-icon="save">Back up workspace</button
           ><button id="open" data-icon="load">Open JSON</button>
           <button id="export" data-icon="save">Save packing</button>
+          <button id="shapeExample" data-icon="cube">Shape example</button>
         </div>
         <input id="file" type="file" accept=".json,application/json" hidden />
         <p id="fileTip"></p>
@@ -456,6 +465,26 @@
           button to show or hide the labels for that view.
         </p>
         <h2>Follow a piece into 4D</h2>
+        <p>
+          Change the shape rule in Pieces or Choose packing. Extrinsic follows the four grid axes. Intrinsic
+          unfolds neighboring cells while preserving distances within each cell. Unfoldable tries every pair
+          of neighboring cells that covers the piece, even when the piece already fits in a single cell.
+          Every 4D bond must survive. Each rule remembers its own shape counts, planarity filters and shape locks.
+        </p>
+        <p>
+          Under Unfoldable, the small numbers on pieces show how many shapes are possible. Choose Count as
+          to see a different reconstruction. Search assigns one shape per piece to meet the filters. Lock the
+          shape to keep a particular choice in your family. For an all-I packing, choose All 4D connections
+          and the All 20 straight preset.
+        </p>
+        <p>
+          In Explorer, open File → Shape example. Piece 01 is a J/L in the 4D grid and an I on the unfolded
+          surface. Use Unfoldable to try all five combinations of ambiguous shapes. Piece 04 can be J/L
+          or S/Z, 05 can be Screw, J/L or S/Z, 06 can be I or J/L, 17 can be Screw or J/L and 20 can be
+          Branch or T.
+          Piece 02 is a square that bends around a fin. In Models, enable Preserve shape at physical folds
+          to leave gaps where joining Tengen fragments would distort the chosen shape.
+        </p>
         <p>
           Press 4D projection or scrub the transition. Each unit has a sticker on every incident cell. Repeated
           letters mark copies of the same unit. The default view shows 189 stickers and a separate +W cell of

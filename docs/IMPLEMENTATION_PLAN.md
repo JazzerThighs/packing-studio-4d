@@ -19,7 +19,7 @@ Implement in this order. M4 planning can proceed independently of the rendering 
 
 ### Rules for one bag
 
-Use a pure `evaluateBag(counts)` in `web/core/bag-feasibility.mjs`. Accept the existing keys `O, T, L, S, B, D` for square, tee, J/L, S/Z, branch and screw. Missing counts are zero for an exact bag. Reject unknown keys, negative or fractional counts and totals other than 20 as invalid input. Recognize an explicit positive I count as impossible because a straight run of four exceeds the side length. Keep I out of the generator.
+Use a pure `evaluateBag(counts, shapeRule)` in `web/core/bag-feasibility.mjs`. Accept `O, T, L, S, B, D` for square, tee, J/L, S/Z, branch and screw. Missing counts are zero for an exact bag. Reject unknown keys, negative or fractional counts and totals other than 20 as invalid input. Under the original extrinsic rule a positive I count is impossible. The [Intrinsic and Unfoldable rules](ARCHITECTURE.md#shape-rules) enable I and use a separate coverage bound. Unfoldable assigns one of the possible readings to each piece during search. The original six-shape calculation follows.
 
 The 80 noncentral positions comprise 16 corners, 32 three-color units, 24 two-color units and 8 cell centers. The 4,336 individual placements give two necessary tests.
 

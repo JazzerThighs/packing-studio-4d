@@ -243,7 +243,7 @@ function lookup(points, scale, style) {
   return value;
 }
 export function tengenMeshes(items, style, join) {
-  for (const { units, points } of components(items, join)) {
+  for (const { units, points } of components(items, join, style.preserveShape !== false)) {
     const scale = (style.cubieScale / 100) * (units[0].radius !== undefined ? units[0].radius * 2 : 1);
     const single = points.length === 1;
     const meshes = lookup(points, single ? 1 : scale, style);

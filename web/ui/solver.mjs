@@ -1,7 +1,16 @@
 import { $, download, icon } from './icons.mjs';
 import { puzzle as e } from '../core/geometry.mjs';
 import { solve } from '../core/solve.mjs';
-import { alignedFrame, turns, matchRotation, inverse, scramble, words, apply, inFrame } from '../core/moves.mjs';
+import {
+  alignedFrame,
+  turns,
+  matchRotation,
+  inverse,
+  scramble,
+  words,
+  apply,
+  inFrame,
+} from '../core/moves.mjs';
 import { board, commit } from '../core/workspace.mjs';
 
 export function solverUI({ read, refresh, notify, playingFrame }) {
@@ -49,6 +58,14 @@ export function solverUI({ read, refresh, notify, playingFrame }) {
       { rotation, target } = program;
     const frame = alignedFrame(rotation, target.rotation);
     b.current = { ...b.current, board: target.board, rotation: frame };
+    if (w.filter.shapeRule === 'unfoldable') {
+      // With Match IDs off, the same placement can belong to a different
+      // piece at the goal. Transfer the target reading by position.
+      const keys = e.remap(target.groups, e.rotations[rotation]).map(e.key);
+      b.current.interpretations = b.current.groups.map(
+        (g) => target.interpretations?.[keys.indexOf(e.key(g))] ?? null,
+      );
+    }
     if (settings.sync) w.cameras[0] = structuredClone(w.cameras[1]);
   }
   function seek(index) {
@@ -140,6 +157,9 @@ export function solverUI({ read, refresh, notify, playingFrame }) {
       format: 'packing-path/1',
       groups: start.groups,
       target: target.groups,
+      shapeRule: read().w.filter.shapeRule,
+      interpretations: start.interpretations,
+      targetInterpretations: target.interpretations,
       matchIDs: labels,
       targetRotation: rotation,
       frame: 'original',

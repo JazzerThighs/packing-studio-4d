@@ -4,6 +4,7 @@ const cache = new Map();
 const BASE_HEIGHT = 0.455,
   RELIEF_HEIGHT = 0.032;
 export const motifNames = {
+  I: 'I',
   S: 'S',
   Z: 'Z',
   J: 'J',
@@ -31,6 +32,7 @@ export function gameboyPattern(letter = 'O') {
       if (edge > 0) {
         // Raised pixel X: loose cubies have no square-ring or tetracube motif.
         if (letter === 'loose') h = x === y || x + y === 7 ? RELIEF_HEIGHT : 0;
+        else if (letter === 'I') h = x === 3 || x === 4 ? RELIEF_HEIGHT : 0;
         else if (letter === 'L') h = RELIEF_HEIGHT;
         else if (letter === 'Z') h = x >= 3 && x <= 4 && y >= 3 && y <= 4 ? 0 : RELIEF_HEIGHT;
         else if (letter === 'O') h = edge === 1 ? RELIEF_HEIGHT : 0;

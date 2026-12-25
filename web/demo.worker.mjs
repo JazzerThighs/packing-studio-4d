@@ -8,8 +8,9 @@ self.onmessage = ({ data }) => {
   const { id, source, filter, budget, selected, physicalView } = data;
   const send = (payload) => self.postMessage({ id, ...payload });
   try {
-    const result = demoNeighbor({ base: source.groups, filter, budget, selected }, (progress) =>
-      send({ progress }),
+    const result = demoNeighbor(
+      { base: source.groups, interpretations: source.interpretations, filter, budget, selected },
+      (progress) => send({ progress }),
     );
     if (result.status !== 'found') return send(result);
     const { stages, rotation } = result.plan;
@@ -24,7 +25,10 @@ self.onmessage = ({ data }) => {
       status: 'found',
       name: target.name,
       ...finish,
-      stages: playback.map((stage) => ({ ...stage, kind: shape(target.groups[stage.owner]) })),
+      stages: playback.map((stage) => ({
+        ...stage,
+        kind: shape(target.groups[stage.owner], filter.shapeRule, target.interpretations?.[stage.owner]),
+      })),
     });
   } catch (error) {
     send({ status: 'error', reason: error.message });

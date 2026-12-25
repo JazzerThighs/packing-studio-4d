@@ -13,11 +13,12 @@ function takeComponent(pending) {
   }
   return component;
 }
-export function* components(items, join) {
+export function* components(items, join, preserveShape = false) {
   const groups = new Map();
   for (const item of items) {
     // During a turn only units that share a rigid transform can stay joined.
-    const key = join ? [item.owner, item.cell, item.motionPart].join('/') : item;
+    const part = preserveShape && !item.cell ? item.fragment : undefined;
+    const key = join ? [item.owner, item.cell, item.motionPart, part].join('/') : item;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }

@@ -1,6 +1,6 @@
 import { $, label, optionList } from './icons.mjs';
 import { puzzle as e, physical } from '../core/geometry.mjs';
-import { shapes, cellbound } from '../core/criteria.mjs';
+import { shapes, shape, cellbound, shapeRules, latticeShape } from '../core/shapes.mjs';
 import { turns, cells, signed } from '../core/moves.mjs';
 import { camera, drag, piecePreview } from '../view/geometry.mjs';
 import { pointerControls } from '../view/viewport.mjs';
@@ -12,6 +12,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
   let small = camera(),
     route;
   const fits = new WeakMap();
+  optionList($('shapeRule'), shapeRules);
   const overview = (groups) => {
     if (!fits.has(groups)) fits.set(groups, e.display(groups));
     return fits.get(groups);
@@ -30,6 +31,10 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
   const owners = Array.from({ length: 20 }, (_, i) => {
     const b = document.createElement('button');
     b.textContent = label(i);
+    const count = document.createElement('span');
+    count.className = 'readingCount';
+    count.setAttribute('aria-hidden', 'true');
+    b.append(count);
     b.onclick = () => select(i);
     $('owners').append(b);
     return b;
@@ -155,7 +160,20 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     const g = pose.T[i],
       kind = pose.kinds[i],
       axes = drawMini();
+    $('shapeRule').value = pose.shapeRule;
+    $('shapeRule').disabled = !!tour;
+    $('readingSummary').hidden = pose.shapeRule !== 'unfoldable';
+    if (pose.shapeRule === 'unfoldable') {
+      const summary = [];
+      for (const n of [2, 3]) {
+        const count = pose.forms.filter((f) => f.options.length === n).length;
+        if (count) summary.push(count + (count === 1 ? ' piece' : ' pieces') + ' with ' + n + ' shapes');
+      }
+      $('readingSummary').textContent = summary.join(' · ') || 'No ambiguous pieces';
+    }
     owners.forEach((b, j) => {
+      const readings = pose.forms[j].options.map((f) => f.kind);
+      b.lastElementChild.textContent = readings.length > 1 ? readings.length : '';
       b.style.setProperty('--c', colorFor(style, j, pose.kinds[j]));
       b.setAttribute('aria-pressed', String(i === j));
       b.dataset.locked = !tour && (w.locked.includes(j) || !!w.shapeLocks[j]);
@@ -168,21 +186,62 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
           ? motifNames[pose.patterns[j]]
           : shapes[pose.kinds[j]] || 'Loose') +
         ' · ' +
-        e.score(pose.T[j]).join(' / ');
+        e.score(pose.T[j]).join(' / ') +
+        (readings.length > 1 ? ' · Choices include ' + readings.map((k) => shapes[k]).join(', ') : '');
+      b.setAttribute('aria-label', b.title);
     });
     $('swatch').style.setProperty('--c', colorFor(style, i, kind));
     $('selected').textContent = 'Piece ' + label(i);
     $('shape').textContent =
       style.modelShape === 'gameboy' && kind ? motifNames[pose.patterns[i]] : shapes[kind] || 'Loose in 4D';
-    $('axes').textContent = axes
-      ? (axes.length === 2 ? 'Planar' : 'Spatial') +
-        ' · ' +
-        axes +
-        (cellbound(g) ? ' · In one cell' : ' · Across cells')
-      : 'Turn to reconnect';
     const split = pose.split.includes(i);
+    const form = pose.forms[i];
+    const multi = form.options.length > 1;
+    $('readingChoice').hidden = !multi;
+    if (multi) {
+      const select = $('pieceForm');
+      const shared = cells.filter((_, c) => g.every((j) => e.pts[j][c >> 1] === (c % 2 ? 1 : -1)));
+      const labels = Object.fromEntries(
+        form.options.map((f) => {
+          const seam = (f.kind === kind ? form : f).cells;
+          const where = seam.length ? seam.map((c) => cells[c]).join(' + ') : 'In ' + shared.join(' or ');
+          return [f.kind, shapes[f.kind] + ' · ' + where];
+        }),
+      );
+      const key = JSON.stringify(labels);
+      if (select.dataset.choices !== key) {
+        optionList(select, labels);
+        select.dataset.choices = key;
+      }
+      select.value = kind;
+      select.disabled = !!tour;
+    }
+    const footprint = split ? null : latticeShape(g.map((j) => pose.board.xyz[j]));
+    const changed = footprint && footprint !== kind;
+    const comparisons = new Map();
+    const describe = (name, k) => {
+      if (!k || k === kind) return;
+      if (!comparisons.has(k)) comparisons.set(k, []);
+      comparisons.get(k).push(name);
+    };
+    if (pose.shapeRule !== 'extrinsic') describe('Extrinsic', shape(g));
+    if (pose.shapeRule !== 'intrinsic') describe('Intrinsic', shape(g, 'intrinsic'));
+    describe('Physical layout', footprint);
+    $('shapeComparison').hidden = !comparisons.size;
+    $('shapeComparison').textContent = Array.from(
+      comparisons,
+      ([k, names]) => names.join(' and ') + ' · ' + shapes[k],
+    ).join('\n');
+    const dimension = axes?.length === 1 ? '' : axes?.length === 2 ? 'Planar · ' : 'Spatial · ';
+    const seam = form.cells.map((j) => cells[j]).join(' + ');
+    $('axes').textContent = axes
+      ? dimension +
+        (seam || axes) +
+        (cellbound(g) ? (seam ? ' · Also cellbound' : ' · In one cell') : ' · Across cells')
+      : 'Turn to reconnect';
     $('integrity').textContent = split ? (kind ? 'Split in this view' : 'Disconnected') : 'Intact';
-    $('integrity').classList.toggle('broken', split);
+    if (changed) $('integrity').textContent = 'Fold changes shape';
+    $('integrity').classList.toggle('broken', !!(split || changed));
     for (const el of $('focus').children)
       el.setAttribute('aria-pressed', String(style.focus === el.dataset.focus));
     $('score').innerHTML = e

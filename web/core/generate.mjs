@@ -1,16 +1,23 @@
 import { puzzle as e } from './geometry.mjs';
-import { categories, shapes, shape, scoreKey, checkCriteria, symmetric, counts, scores } from './criteria.mjs';
+import { placementCategories, scoreKey, checkCriteria, symmetric, counts, scores } from './criteria.mjs';
+import { defaultShapeRule, shapeKeys, shapeOptions } from './shapes.mjs';
 import { matchRotation } from './moves.mjs';
 
 const tag = (g) => scoreKey(g) + '/' + e.key(g.filter((i) => e.count[i] === 1));
-let catalog;
-function placements() {
-  if (catalog) return catalog;
-  const rows = e.all.map((g) => ({ g, key: e.key(g), tag: tag(g), cats: categories(g) }));
+const catalogs = new Map();
+function placements(shapeRule) {
+  if (catalogs.has(shapeRule)) return catalogs.get(shapeRule);
+  const rows = e.all.map((g) => ({
+    g,
+    key: e.key(g),
+    tag: tag(g),
+    variants: shapeOptions(g, shapeRule).map(({ kind }) => placementCategories(g, kind)),
+  }));
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const candidates = e.boards.map((b) => b.rows.map((g) => byKey.get(e.key(g))));
   const centers = candidates.map((list) => new Set(list.map((row) => row.tag)));
-  catalog = { rows, candidates, centers };
+  const catalog = { rows, candidates, centers };
+  catalogs.set(shapeRule, catalog);
   return catalog;
 }
 const mirrors = [0, 1, 2, 3].map((k) => e.pts.map((p) => e.id(p.map((v, i) => (i === k ? -v : v)))));
@@ -25,8 +32,8 @@ function random(seed) {
 }
 
 // Each attempt covers a single frame. Only single-piece placements are cached.
-function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap) {
-  const { rows, candidates, centers } = placements();
+function attempt({ base, locked, shapeLocks, mode, ranges, symmetry, shapeRule }, rnd, cap) {
+  const { rows, candidates, centers } = placements(shapeRule);
   const board = mode === 'physical' ? rnd(16) : -1;
   let rotation = 0;
   if (base && board >= 0) {
@@ -67,24 +74,42 @@ function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap)
   for (const row of board < 0 ? rows : candidates[board]) {
     const pin = pinned.get(row.key);
     if (pin === undefined && fixed && (!need.has(row.tag) || row.g.some((i) => ban.has(i)))) continue;
-    const rules = constraints.filter((c) => row.cats.includes(c.key));
-    if (rules.some((c) => !c.hi)) continue;
-    pieces.set(row.key, { ...row, pin, rules });
+    const variants = [];
+    const seen = row.variants.length > 1 ? new Set() : null;
+    for (const cats of row.variants) {
+      const kind = cats[0];
+      if (pin !== undefined && shapeLocks[pin] && kind !== shapeLocks[pin]) continue;
+      if (constraints.some((c) => c.lo === 20 && !cats.includes(c.key))) continue;
+      const rules = constraints.filter((c) => cats.includes(c.key));
+      if (rules.some((c) => !c.hi)) continue;
+      const demand = pin === undefined ? required.get(row.tag)?.get(kind) : null;
+      // Do not branch on equivalent readings. Only a range or a lock
+      // can distinguish them. Keep the default reading first.
+      if (seen) {
+        const id = demand ? kind : rules.map((c) => c.key).join('/');
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      variants.push({ g: row.g, tag: row.tag, pin, kind, rules, demand });
+    }
+    if (variants.length) pieces.set(row.key, { ...row, variants });
   }
   // A reflection orbit is chosen together, so rare symmetric results do not
   // rely on rejection sampling complete, usually asymmetric, packings.
   const mirror = symmetry === 'self' ? mirrors[rnd(4)] : null;
   const options = e.pts.map(() => []);
   for (const row of pieces.values()) {
-    const members = [row];
-    if (mirror) {
-      const other = pieces.get(e.key(row.g.map((j) => mirror[j])));
-      if (!other || other.key < row.key) continue;
-      if (other !== row) {
-        if (row.g.some((i) => other.g.includes(i))) continue;
-        members.push(other);
-      }
+    const other = mirror ? pieces.get(e.key(row.g.map((j) => mirror[j]))) : row;
+    if (!other || other.key < row.key) continue;
+    if (other !== row && row.g.some((i) => other.g.includes(i))) continue;
+    // Reflection constrains the positions. Each member of the orbit
+    // still gets exactly one independent, legal reading.
+    for (const first of row.variants) {
+      if (row === other) addChoice([first]);
+      else for (const second of other.variants) addChoice([first, second]);
     }
+  }
+  function addChoice(members) {
     const cells = members.flatMap((m) => m.g);
     const rules = new Map(),
       tags = new Map();
@@ -92,12 +117,7 @@ function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap)
       for (const rule of m.rules) rules.set(rule, (rules.get(rule) || 0) + 1);
       if (fixed && m.pin === undefined) tags.set(m.tag, (tags.get(m.tag) || 0) + 1);
     }
-    const reservations = [];
-    for (const m of members)
-      if (m.pin === undefined) {
-        const demand = required.get(m.tag)?.get(m.cats[0]);
-        if (demand) reservations.push(demand);
-      }
+    const reservations = members.map((m) => m.demand).filter(Boolean);
     const choice = { members, cells, rules: [...rules], tags: [...tags], reservations };
     for (const i of cells) options[i].push(choice);
   }
@@ -121,40 +141,42 @@ function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap)
     for (const [c, n] of opt.rules) if (c.count + n > c.hi) return false;
     return true;
   }
+  function answer(groups, members) {
+    return shapeRule === 'unfoldable' ? { groups, interpretations: members.map((m) => m.kind) } : { groups };
+  }
   function finish() {
     const result = chosen.map((row) => row.g);
     if (symmetry === 'distinct' && symmetric(result)) return null;
-    if (!fixed) return result;
+    if (!fixed) return answer(result, chosen);
     if (matchRotation(fixed, result, false) >= 0) return null;
     const ordered = Array(20).fill(null);
-    for (const row of chosen) if (row.pin !== undefined) ordered[row.pin] = row.g;
+    for (const row of chosen) if (row.pin !== undefined) ordered[row.pin] = row;
     for (const row of chosen)
       if (row.pin === undefined) {
         const eligible = (g, k) => !ordered[k] && tag(g) === row.tag;
-        let i = fixed.findIndex((g, k) => shapeLocks[k] === row.cats[0] && eligible(g, k));
+        let i = fixed.findIndex((g, k) => shapeLocks[k] === row.kind && eligible(g, k));
         if (i === -1) i = fixed.findIndex((g, k) => !shapeLocks[k] && eligible(g, k));
         if (i === -1) return null;
-        ordered[i] = row.g;
+        ordered[i] = row;
       }
     // Correct a possible odd corner assignment by exchanging equal signatures.
-    if (!e.compare(fixed, ordered, true).ok) {
+    // Move the selected reading with its placement throughout this permutation.
+    const groups = () => ordered.map((m) => m.g);
+    if (!e.compare(fixed, groups(), true).ok) {
       let corrected = false;
       outer: for (let i = 0; i < 20; i++)
         for (let j = 0; j < i; j++) {
           if (
             locked.includes(i) ||
             locked.includes(j) ||
-            tag(ordered[i]) !== tag(ordered[j]) ||
-            e.score(ordered[i])[0] !== 1
-          )
-            continue;
-          if (
-            (shapeLocks[i] && shapeLocks[i] !== shape(ordered[j])) ||
-            (shapeLocks[j] && shapeLocks[j] !== shape(ordered[i]))
+            ordered[i].tag !== ordered[j].tag ||
+            e.score(ordered[i].g)[0] !== 1 ||
+            (shapeLocks[i] && shapeLocks[i] !== ordered[j].kind) ||
+            (shapeLocks[j] && shapeLocks[j] !== ordered[i].kind)
           )
             continue;
           [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
-          if (e.compare(fixed, ordered, true).ok) {
+          if (e.compare(fixed, groups(), true).ok) {
             corrected = true;
             break outer;
           }
@@ -163,9 +185,12 @@ function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap)
       if (!corrected) return null;
     }
     // Return in the pin's coordinate frame, retaining both IDs and fixed positions.
-    return e.remap(
+    return answer(
+      e.remap(
+        groups(),
+        frame.map((_, i) => frame.indexOf(i)),
+      ),
       ordered,
-      frame.map((_, i) => frame.indexOf(i)),
     );
   }
   function visit() {
@@ -214,7 +239,7 @@ function attempt({ base, locked, shapeLocks, mode, ranges, symmetry }, rnd, cap)
     }
     return null;
   }
-  return { groups: visit(), nodes, board, rotation };
+  return { ...visit(), nodes, board, rotation };
 }
 // Draw once per search, including each endpoint of a pair. Explicit seeds
 // allow deterministic replays in the engine tests.
@@ -232,17 +257,18 @@ export function generate(input = {}, progress = () => {}) {
     ranges: {},
     budget: 48000,
     ...input,
+    shapeRule: input.shapeRule ?? defaultShapeRule,
     seed: input.seed ?? randomSeed(),
   };
-  const { base, locked, shapeLocks, ranges, seed, budget } = options;
-  const check = checkCriteria(ranges);
+  const { base, locked, shapeLocks, ranges, seed, budget, shapeRule } = options;
+  const check = checkCriteria(ranges, shapeRule, options.mode);
   if (check.status !== 'not_proven_impossible') return { ...check, groups: null, nodes: 0, attempts: 0, seed };
   if (base) {
     e.validate(base);
-    const totals = counts(base);
+    const totals = counts(base, shapeRule);
     for (const [i, kind] of Object.entries(shapeLocks)) {
-      if (!base[i] || !Object.hasOwn(shapes, kind)) throw Error('Invalid shape lock.');
-      if (locked.includes(+i) && shape(base[i]) !== kind)
+      if (!base[i] || !shapeKeys(shapeRule).includes(kind)) throw Error('Invalid shape lock.');
+      if (locked.includes(+i) && !shapeOptions(base[i], shapeRule).some((f) => f.kind === kind))
         throw Error('The position and shape locks for piece ' + (+i + 1) + ' conflict.');
       if (ranges[kind]?.[1] === 0) throw Error('A locked shape is excluded by the filters.');
     }

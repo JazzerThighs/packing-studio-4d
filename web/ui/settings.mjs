@@ -148,7 +148,7 @@ export function settingsUI({ get, change, resetCamera }) {
     function control(id) {
       return $('setting-' + (offset[key] + id + (loose ? looseOffset : 0)));
     }
-    for (const id of [20, 21, 22]) {
+    for (const id of [20, 21, 22, 28]) {
       const el = control(id);
       if (el) el.closest('.setting').hidden = obj.modelShape !== 'angular' && !find.value;
     }
@@ -164,6 +164,7 @@ export function settingsUI({ get, change, resetCamera }) {
       if (showSolids) editor.draw();
     }
     if (control(21)) control(21).disabled = !obj.merge;
+    if (control(28)) control(28).disabled = !obj.merge;
     if (control(22)) control(22).disabled = !obj.merge || !obj.oRing;
     if (control(7)) {
       control(7).disabled = ['gameboy', 'solids'].includes(obj.modelShape);

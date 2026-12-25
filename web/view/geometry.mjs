@@ -2,7 +2,8 @@ import { puzzle as e, manifest } from '../core/geometry.mjs';
 import { finSetup } from '../core/physical-controls.mjs';
 import { cellName, cells, turns } from '../core/moves.mjs';
 import { motifs } from './gameboy.mjs';
-import { shape } from '../core/criteria.mjs';
+import { pieceGeometry, defaultShapeRule, distance2 } from '../core/shapes.mjs';
+import { physicalFragments } from './physical-joins.mjs';
 import { pieceStyle } from '../ui/startup-defaults.mjs';
 
 export const add3 = (p, q) => p.map((v, i) => v + q[i]),
@@ -60,54 +61,78 @@ export function cellGroups(items) {
   return groups;
 }
 
-export function model(s) {
+export function model(s, shapeRule = defaultShapeRule) {
   const board = e.boards[s.board],
     T = e.remap(s.groups, e.rotations[s.rotation]),
     items = [],
     links = [];
-  const kinds = T.map(shape),
+  const forms = T.map((g, i) => {
+      const form = pieceGeometry(g, shapeRule, s.interpretations?.[i]);
+      // Some tees have three legal crossbars. Use the one that can join
+      // on this scaffold if there is an exact match, without changing kind.
+      const match = form.alternates?.find(({ points }) =>
+        g.every((p, r) =>
+          g.every(
+            (q, t) => t >= r || distance2(board.xyz[p], board.xyz[q]) === distance2(points[r], points[t]),
+          ),
+        ),
+      );
+      return match ? { ...form, ...match } : form;
+    }),
+    kinds = forms.map((f) => f.kind),
     patterns = motifs(kinds),
     split = [];
   T.forEach((g, owner) => {
     if (!board.valid.has(e.key(g))) split.push(owner);
+    const fragments = physicalFragments(g, board, forms[owner].points);
     g.forEach((j, unit) => {
       const [x, y, z] = board.xyz[j];
-      items.push({ j, unit, owner, pos: [x - 3.5, y, z], kind: kinds[owner], pattern: patterns[owner] });
+      items.push({
+        j,
+        unit,
+        owner,
+        pos: [x - 3.5, y, z],
+        kind: kinds[owner],
+        pattern: patterns[owner],
+        fragment: fragments[unit],
+      });
       for (const k of g.slice(unit + 1))
         if (e.edges[j].includes(k) && !board.edges[j].includes(k)) links.push([j, k, owner]);
     });
   });
-  return { items, links, T, kinds, patterns, split, board };
+  return { items, links, T, kinds, forms, patterns, split, board, shapeRule };
 }
-export function reconstruction(group, owner, pattern) {
-  const axes = dims.filter((k) => group.some((j) => e.pts[j][k] !== e.pts[group[0]][k]));
-  const kind = shape(group);
+export function reconstruction(group, owner, pattern, shapeRule, form = pieceGeometry(group, shapeRule)) {
+  const { kind, points } = form;
+  const axes = dims.filter((k) => points.some((p) => p[k] !== points[0][k]));
   if (!kind) return null;
-  const center = axes.map((k) => group.reduce((s, j) => s + e.pts[j][k] / 4, 0));
+  const center = axes.map((k) => points.reduce((s, p) => s + p[k] / 4, 0));
   const items = group.map((j, unit) => ({
     j,
     unit,
     owner,
     kind,
     pattern: pattern || motifs([kind])[0],
-    pos: [0, 1, 2].map((k) => (k < axes.length ? e.pts[j][axes[k]] - center[k] : 0)),
+    pos: [0, 1, 2].map((k) => (k < axes.length ? points[unit][axes[k]] - center[k] : 0)),
   }));
   return { items, axes: axes.map((i) => 'XYZW'[i]).join('') };
 }
 // A loose set has no single shape to reconstruct. Show its four units in
 // their current folded positions, centered without changing their distances.
 export function piecePreview(pose, owner) {
-  if (pose.kinds[owner]) return reconstruction(pose.T[owner], owner, pose.patterns[owner]);
+  if (pose.kinds[owner])
+    return reconstruction(pose.T[owner], owner, pose.patterns[owner], pose.shapeRule, pose.forms[owner]);
   const items = pose.items.filter((item) => item.owner === owner);
   const center = [0, 1, 2].map((k) => {
     const coords = items.map(({ pos }) => pos[k]);
     return (Math.min(...coords) + Math.max(...coords)) / 2;
   });
   return {
-    items: items.map(({ j, unit, kind, pattern, pos }) => ({
+    items: items.map(({ j, unit, kind, pattern, pos, fragment }) => ({
       j,
       unit,
       owner,
+      fragment,
       kind,
       pattern,
       pos: sub3(pos, center),

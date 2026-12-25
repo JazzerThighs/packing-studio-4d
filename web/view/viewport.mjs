@@ -141,8 +141,8 @@ export class Viewport {
   }
   refresh(old, action, duration) {
     this.stop();
-    const { state, blend, view } = this.read();
-    this.pose = model(state);
+    const { state, blend, view, shapeRule } = this.read();
+    this.pose = model(state, shapeRule);
     this.main.hidden = view !== 'model';
     this.layers.hidden = view === 'model';
     if (view !== 'model') {
@@ -155,7 +155,7 @@ export class Viewport {
       this.draw();
       return;
     }
-    const prev = model(old);
+    const prev = model(old, shapeRule);
     const op = blend
       ? action?.layers
         ? action

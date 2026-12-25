@@ -22,6 +22,45 @@ Open [Packing Studio 4D](http://127.0.0.1:4174/). The server builds on startup. 
 - **Lock shape** retains that set's 4D form while allowing new positions. **Lock position** keeps its coordinates at the moment you request a packing. Either uses the current family in preference to the pin. These locks constrain new searches. Manual turns remain free. Clear locks separately in the picker.
 - **Previous**, **Next** and the clock revisit up to 50 local selections in each workspace. The number after # is the search seed. Random samples can repeat. Use **Save packing** to keep a particular result.
 
+### Shape rules and physical folds
+
+Use **Pieces → Shape rule** to reinterpret the current puzzle without making a move. **Choose packing** has the same selector for searches. Explorer and the solver remember their choices independently. A and B use the same rule. Switching rules recalls that rule’s shape ranges, planar and spatial ranges and shape locks. Position locks, composition, cell membership and search space stay the same.
+
+- **Extrinsic · 4D grid** is the default. It measures directions along X, Y, Z and W. Each axis has three positions, so a straight I cannot fit.
+- **Intrinsic · surface** unfolds adjoining cells while keeping all distances within each cell. This makes a straight I possible across a seam. Every I uses two cell centers and two 2C units, so at most four can fit. To search for one, set the I minimum to 1.
+- **Unfoldable · any seam** accepts a shape in one cell or in any unfolding of two adjoining cells covering the four units. This includes pieces that already fit in a single cell. Every 4D bond must survive.
+
+Switching from Extrinsic to Intrinsic changes the names of 528 of the 4,336 connected placements. The other 3,808 keep their shape, including 32 Branches at three-cell junctions. At those junctions each pair of arms already makes a right angle within one cell.
+
+| Extrinsic | Intrinsic | Placements |
+| --- | --- | ---: |
+| J/L | I | 48 |
+| Branch | T | 96 |
+| Screw | J/L | 192 |
+| Screw | S/Z | 192 |
+
+In Explorer, open **File → Shape example** and choose **Isolate**. Piece 01 follows the Inner center, Inner–Left 2C, Left center and Left–Outer 2C. Switch rules to see the J/L become a straight I. Piece 02 is a square carried onto a fin, where its four physical positions form a J/L. Pieces 03 and 04 show a Branch becoming a T and a Screw becoming an S/Z.
+
+Enable **Models → Preserve shape at physical folds** to leave a gap in Tengen wherever joining the physical units would distort the selected shape. Turn it off to join every touching unit of the same piece as before. Physical fit still checks whether all 20 pieces are connected in a common physical layout. Changing the rendering leaves legal moves, families and physical fit unchanged.
+
+### Unfoldable choices
+
+In **File → Shape example**, select **Unfoldable**. Each small number in the piece grid gives the number of shapes available to that piece. Use **Count as** to change its reconstruction and see the cells used for that reading. Piece 05 has three readings. Try 04 for J/L or S/Z, 06 for I or J/L, 17 for Screw or J/L, and 20 for Branch or T. The fin on 02 hides one edge of its square, so it remains an O under every rule.
+
+Of the 4,336 placements, 2,736 have a single reading, 1,216 have two and 384 have three. These are all the ambiguous cases.
+
+| Possible shapes on the same four units | Placements |
+| --- | ---: |
+| I or J/L | 384 |
+| J/L or S/Z | 192 |
+| J/L or Screw | 384 |
+| T or Branch | 256 |
+| J/L, S/Z or Screw | 384 |
+
+Each piece counts once. **Now** uses the displayed readings. Search can choose any legal reading to meet your ranges. **Lock shape** keeps a particular reading in a family search. A piece with no saved choice defaults to I whenever possible, then to its intrinsic shape if available. A turn can temporarily make a choice unavailable. Reconnecting the piece restores its saved choice when valid.
+
+To build a complete **20-I** example, open **Choose packing**, clear filters and release any locks, select **Unfoldable**, **All 4D connections** and **All 20 straight**, then generate. Every such cover uses eight 4C–3C–4C–3C paths, eight 3C–2C–3C–2C paths and four 2C–1C–2C–1C paths, up to reversal. Only the last group has to span cells. **Physical fit** cannot accommodate all twenty because no single layout permits enough center pairs.
+
 ### Demo
 
 Choose **Demo** in Explorer to build another packing from the current board, even if some pieces are loose. Demo uses the current physical or 4D filters, ignores the pin and suspends the locks for its searches. It tries to retain an intact piece in place, then to keep its shape, before relaxing that preference. It stops with a message if the search budget runs out.
@@ -86,7 +125,7 @@ Use the shortcuts under **Pieces** for the active board or select **Explorer**, 
 
 **Models** has separate opacity sliders for whole and loose pieces. Turn on **Style loose pieces separately** (1027, 2027 or 3027) to give each group its own model, size, lighting, edges, solid assignments and outline styling. The first time you enable it, the loose style copies the whole style. Switching it off keeps your choices for next time. Both groups use the same palette, camera and spacing.
 
-Four units connected in 4D form a whole piece even if a physical fold separates them. A cellbound piece lies entirely in one of the eight signed cells. **Choose packing → Placement and geometry → Across cells** with a minimum of 1 requests a packing with at least one piece that has no shared cell. These placements still follow 4D grid adjacency. A straight I needs four consecutive positions along an axis that has only three. A turn can leave a piece loose, in which case **Explode** and the inspector show its units in their current physical arrangement.
+Four units connected in 4D form a whole piece even if a physical fold separates them. A cellbound piece lies entirely in one of the eight signed cells. **Choose packing → Placement and geometry → Across cells** with a minimum of 1 requests a packing with at least one piece that has no shared cell. All three shape rules use the same 4D grid adjacency. A turn can leave a piece loose, in which case **Explode** and the inspector show its units in their current physical arrangement.
 
 To change the defaults for all three profiles, edit the fourth entry in each row of [startup-defaults.mjs](web/ui/startup-defaults.mjs). Look for `models` for the rendering style and `projection` for the 4D camera, cell spacing, sticker size, rotations and visibility. The `startView` row in `common` chooses whether new packings open in `physical` or `projection`. After rebuilding and reloading, **Reset profile** applies the new values to the selected profile and replaces its custom settings.
 
