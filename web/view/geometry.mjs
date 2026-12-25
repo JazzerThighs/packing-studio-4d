@@ -3,6 +3,7 @@ import { finSetup } from '../core/physical-controls.mjs';
 import { cellName, cells, turns } from '../core/moves.mjs';
 import { motifs } from './gameboy.mjs';
 import { shape } from '../core/criteria.mjs';
+import { pieceStyle } from '../ui/startup-defaults.mjs';
 
 export const add3 = (p, q) => p.map((v, i) => v + q[i]),
   sub3 = (p, q) => p.map((v, i) => v - q[i]),
@@ -30,6 +31,13 @@ export const cameras = (style) => ({
 });
 export const project = (p, m) => m.reduce((q, u, i) => add3(q, mul3(u, p[i])), [0, 0, 0]);
 export const drag = (cam, x, y) => cam.map((p) => spin(spin(p, 0, 2, -x * 0.009), 1, 2, y * 0.009));
+// Rotate in screen coordinates, even after a manual orbit. The longer
+// canvas dimension stays fixed and the shorter dimension turns in depth.
+export const spinAxis = (width, height) => (width >= height ? 0 : 1);
+export function spinCamera(cam, width, height, angle) {
+  const sweep = 1 - spinAxis(width, height);
+  return cam.map((v) => spin(v, sweep, 2, angle));
+}
 export const mix = (a, b, k) => a + (b - a) * k;
 export const mixPoint = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
 export function smooth(t) {
@@ -86,6 +94,27 @@ export function reconstruction(group, owner, pattern) {
   }));
   return { items, axes: axes.map((i) => 'XYZW'[i]).join('') };
 }
+// A loose set has no single shape to reconstruct. Show its four units in
+// their current folded positions, centered without changing their distances.
+export function piecePreview(pose, owner) {
+  if (pose.kinds[owner]) return reconstruction(pose.T[owner], owner, pose.patterns[owner]);
+  const items = pose.items.filter((item) => item.owner === owner);
+  const center = [0, 1, 2].map((k) => {
+    const coords = items.map(({ pos }) => pos[k]);
+    return (Math.min(...coords) + Math.max(...coords)) / 2;
+  });
+  return {
+    items: items.map(({ j, unit, kind, pattern, pos }) => ({
+      j,
+      unit,
+      owner,
+      kind,
+      pattern,
+      pos: sub3(pos, center),
+    })),
+    axes: null,
+  };
+}
 export function orient(v, style) {
   for (const [i, k] of ['xw', 'yw', 'zw'].entries()) if (style[k]) v = spin(v, i, 3, style[k] * rad);
   return v;
@@ -137,6 +166,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
     peel = smooth(t / 0.29);
   const zoomOut = 1 - 0.17 * Math.sin(t * Math.PI);
   for (const item of source.items) {
+    const model = pieceStyle(style, item.kind);
     const p = e.pts[item.j],
       active =
         motion &&
@@ -177,7 +207,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
               fixed,
             ),
           );
-        const fixed = active && style.modelShape === 'solids' && style.solidFixed;
+        const fixed = active && model.modelShape === 'solids' && model.solidFixed;
         const axes = frame(fixed);
         const movingAxes = fixed ? frame(false) : axes;
         function vertex([u, v, w], [x, y, z] = axes) {
@@ -203,7 +233,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
           settled: spread === 1,
           // Perspective denominator relative to the sticker center.
           perspectiveAxis:
-            style.modelShape === 'solids'
+            model.modelShape === 'solids'
               ? axes.map((row) => (row[3] * spread) / (style.distance - origin[3]))
               : undefined,
           alpha,

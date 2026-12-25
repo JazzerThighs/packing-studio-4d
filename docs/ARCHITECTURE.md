@@ -79,6 +79,10 @@ Each run owns a temporary camera and focus, a worker, a timer and a generation I
 
 ## Appearance
 
+The renderer uses the current 4D shape to classify every copy of a unit. A null shape means the owner is loose. A split in the folded layout or the absence of a common signed cell does not change a connected piece’s style. Whole and loose opacity use profile IDs 11 and 12. Enabling 27 initializes `looseStyle` from the current model and outline controls, with independent solid assignments and a local ID offset of 300. Disabling it preserves the copy. Mesh generation runs per style, followed by one shared depth order for shading, picking and outlines.
+
+Demo reads the Explorer style and adds optional emphasis (118) to the active piece. Each spin step reads the current canvas dimensions, preserving the longer screen axis and rotating the shorter one into depth. The fit calculation reserves room for this sweep. Keep in view (119) makes Explorer’s stage sticky when the controls stack below the puzzle.
+
 Add the profile offset to these local setting IDs. Models use 18–22 and 24–26, with slots 70–89 for the solid assignments. Outlines use 40–46, merging 47–50 and the palette generator 60–63. Saved settings from older versions retain valid custom colors and acquire defaults for new fields. The per-piece keep flags live alongside the 20 custom swatches.
 
 - `web/ui/oklab.mjs` converts sRGB swatches to OKLab. The wheel varies polar hue and reduces chroma at the sRGB boundary. The contrast search uses several farthest-point starts, single-color replacements and local refinement, all scored on the final eight-bit swatches. Locked pairs stay in the reported distance but are constant during optimization. This is a heuristic with no global optimality guarantee.

@@ -5,14 +5,25 @@ import {
   palettes,
   colorFor,
   cleanSettings,
+  pieceStyle,
+  copyPieceStyle,
   models,
   projection,
 } from '../dist/ui/startup-defaults.mjs';
 import { closest, lab, maximize, studioWheel, swatch, wheel } from '../dist/ui/oklab.mjs';
 import { fresh, restore } from '../dist/core/workspace.mjs';
 import { puzzle } from '../dist/core/geometry.mjs';
-import { cells } from '../dist/core/moves.mjs';
-import { cellGroups, model, cameras, reconstruction, stickerScene } from '../dist/view/geometry.mjs';
+import { cells, turns, apply } from '../dist/core/moves.mjs';
+import {
+  cellGroups,
+  model,
+  cameras,
+  reconstruction,
+  piecePreview,
+  stickerScene,
+  spinCamera,
+  camera,
+} from '../dist/view/geometry.mjs';
 import { motifs, relief, motifNames } from '../dist/view/gameboy.mjs';
 import { solidDefaults, solidMesh, solids } from '../dist/view/solids.mjs';
 import { blockSurfaces } from '../dist/view/surfaces.mjs';
@@ -442,6 +453,97 @@ test('new Explorer and solver boards use the configured model, projection and ca
       }
       assert.deepEqual(data[mode].cameras[i], cameras(style));
     });
+  }
+});
+
+test('loose piece styles follow each view until separated and survive turning them off', () => {
+  const data = defaults();
+  for (const [i, key] of ['explorer', 'start', 'target'].entries()) {
+    const style = data[key];
+    assert.equal(pieceStyle(style, null), style);
+    style.intact = 99 - i;
+    style.loose = 34 + i;
+    style.separateLoose = true;
+    style.looseStyle = copyPieceStyle(style);
+    Object.assign(style.looseStyle, {
+      modelShape: 'solids',
+      solidColor: '#aabbcc',
+      solidMode: 'uniform',
+      shader: 'glass',
+      outlineWidth: 2 + i,
+    });
+    style.looseStyle.solids[3] = 'sphere';
+    assert.notEqual(style.solids[3], style.looseStyle.solids[3]);
+    assert.equal(pieceStyle(style, 'L'), style);
+    assert.equal(pieceStyle(style, null), style.looseStyle);
+    assert.equal(colorFor(style, 0, null), '#aabbcc');
+    assert.notEqual(colorFor(style, 0, 'L'), '#aabbcc');
+  }
+  data.demoHighlight = false;
+  data.keepView = true;
+  data.target.separateLoose = false;
+  const restored = cleanSettings(JSON.parse(JSON.stringify(data)));
+  assert.deepEqual(restored, data);
+  assert.equal(pieceStyle(restored.target, null), restored.target);
+  restored.target.separateLoose = true;
+  assert.equal(pieceStyle(restored.target, null).shader, 'glass');
+  const invalid = cleanSettings({
+    explorer: {
+      modelShape: 'blocks',
+      separateLoose: true,
+      looseStyle: { modelShape: 'invalid', cubieScale: -5, solids: ['fake'] },
+    },
+  });
+  assert.deepEqual(invalid.explorer.looseStyle, copyPieceStyle(invalid.explorer));
+});
+
+test('loose previews preserve the four physical positions and use the same style as projected stickers', () => {
+  const position = fresh().explorer.boards[0].current;
+  let pose;
+  for (const turn of turns) {
+    pose = model(apply(position, turn.id));
+    if (pose.kinds.includes(null)) break;
+  }
+  const owner = pose.kinds.indexOf(null);
+  assert(owner >= 0);
+  const preview = piecePreview(pose, owner);
+  assert.equal(preview.axes, null);
+  const relative = (items) => items.map(({ pos }) => pos.map((x, i) => x - items[0].pos[i]));
+  assert.deepEqual(relative(preview.items), relative(pose.items.filter((t) => t.owner === owner)));
+  assert.deepEqual(
+    preview.items.map((t) => t.j),
+    pose.T[owner],
+  );
+  const style = defaults().explorer;
+  style.separateLoose = true;
+  style.modelShape = 'angular';
+  style.looseStyle = { ...copyPieceStyle(style), modelShape: 'solids' };
+  const scene = stickerScene(pose, 1, cameras(style), style);
+  for (const t of [...scene.items, ...scene.tray, ...preview.items]) {
+    const loose = pose.kinds[t.owner] === null;
+    assert.equal(pieceStyle(style, t.kind).modelShape, loose ? 'solids' : 'angular');
+    if (t.vertex) assert.equal(!!t.perspectiveAxis, loose);
+  }
+});
+
+test('Demo spins around the longer screen axis after an orbit or resize', () => {
+  let view = camera(37, 25);
+  for (const [width, height, axis] of [
+    [800, 440, 0],
+    [330, 620, 1],
+    [400, 400, 0],
+  ]) {
+    const next = spinCamera(view, width, height, Math.PI / 3);
+    assert.deepEqual(
+      next.map((v) => v[axis]),
+      view.map((v) => v[axis]),
+    );
+    assert.notDeepEqual(
+      next.map((v) => v[1 - axis]),
+      view.map((v) => v[1 - axis]),
+    );
+    assert(next.every((v) => Math.abs(Math.hypot(...v) - 1) < 1e-10));
+    view = next;
   }
 });
 

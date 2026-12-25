@@ -390,6 +390,91 @@ async function referenceProjection(firstSetting = 1030) {
   }
   await close('preferences');
 }
+async function testPiecePresentation() {
+  // Sample the interior of each model with Demo off, on, and with highlighting disabled.
+  await check(
+    `(async()=>{
+    const {paint,hitAt}=await import('./view/paint.mjs');
+    const {camera}=await import('./view/geometry.mjs');
+    const {defaults,copyPieceStyle}=await import('./ui/startup-defaults.mjs');
+    const style={...defaults().explorer,intact:75,loose:35,separateLoose:true,markers:false,
+      outline:0,modelShape:'blocks',shader:'flat',focus:'solid'};
+    style.looseStyle={...copyPieceStyle(style),modelShape:'solids',solidMode:'uniform',solidColor:'#008080'};
+    style.looseStyle.solids[1]='sphere';
+    const canvas=document.createElement('canvas');
+    canvas.getBoundingClientRect=()=>({width:500,height:300});
+    const items=[{owner:0,kind:'T',j:0,pos:[-1,0,0]},{owner:1,kind:null,j:1,pos:[1,0,0]}];
+    function draw(tour) {
+      const hits=paint(canvas,camera(0,0),items,[],{style,selected:0,tray:true,quality:1,tour});
+      const c=canvas.getContext('2d');
+      if(!hits.some(hit=>hit.sphere && hit.t===items[1]) || hits.some(hit=>hit.sphere && hit.t===items[0]))return false;
+      return items.every((t,i)=>{
+        const [x,y]=t.screen;
+        return hitAt(hits,x,y)?.t===t && Math.abs(c.getImageData(x,y,1,1).data[3]-[191,89][i])<=2;
+      });
+    }
+    return draw(null)&&draw({phase:'playing',highlight:true})&&draw({phase:'playing',highlight:false});
+  })()`,
+    'Demo respects whole and loose models and opacity',
+  );
+  // A steep orbit with the fold slider partly open used to clip both ends of the puzzle.
+  await check(
+    `(async()=>{
+      const {paint}=await import('./view/paint.mjs');
+      const {camera,cameras,basis,spinCamera,stickerScene}=await import('./view/geometry.mjs');
+      const {defaults}=await import('./ui/startup-defaults.mjs');
+      const {puzzle}=await import('./core/geometry.mjs');
+      const style={...defaults().explorer,modelShape:'blocks',gap:0,markers:false};
+      const width=630,height=152,fraction=0.07;
+      const canvas=document.createElement('canvas');
+      canvas.getBoundingClientRect=()=>({width,height});
+      const cam=cameras(style);
+      cam.physical=spinCamera(camera(75,0),width,height,Math.PI/2);
+      const pose={items:puzzle.boards[0].xyz.map(([x,y,z],j)=>({pos:[x-3.5,y,z],j,owner:j%20,kind:'T'}))};
+      const {items}=stickerScene(pose,fraction,cam,style);
+      const hits=paint(canvas,basis,items,[],{style,quality:1,fraction,tour:{spinning:true}});
+      return hits.length>0 && hits.every(h=>h.poly.every(([x,y])=>x>=0&&y>=0&&x<=width&&y<=height));
+    })()`,
+    'Demo spin keeps a partly unfolded puzzle in frame',
+  );
+  await resize(320, 680);
+  await click('modelsButton');
+  await set('setting-1018', 'angular');
+  if (!(await evaluate("document.getElementById('setting-1027').checked"))) await click('setting-1027');
+  await set('setting-1318', 'solids');
+  await set('setting-1012', 35);
+  await check(
+    "document.querySelector('#loose-solidChoice option') && document.querySelector('#setting-1018').value==='angular' && document.querySelector('#preferences .scroll').scrollWidth<=document.querySelector('#preferences .scroll').clientWidth+1",
+    'Separate loose model controls at 320',
+  );
+  await click('setting-1027');
+  await click('setting-1027');
+  await check("document.querySelector('#setting-1318').value==='solids'", 'Reactivate saved loose style');
+  await click('resetSettings');
+  await close('preferences');
+  const pinned = await evaluate("document.getElementById('keepView').ariaPressed==='true'");
+  if (!pinned) await click('keepView');
+  await tap('[data-tab="turns"]');
+  await evaluate('window.scrollTo(0,document.documentElement.scrollHeight)');
+  await delay(130);
+  await check(
+    `(()=>{
+    const board=document.querySelector('.scene').getBoundingClientRect();
+    const control=document.querySelector('#magnet button:enabled');
+    const rect=control.getBoundingClientRect();
+    return scrollY>0 && board.top>=0 && board.height>100 && board.bottom<rect.top && rect.bottom<=innerHeight
+      && control.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+  })()`,
+    'Keep the Explorer canvas visible while scrolling to the magnets',
+  );
+  await tap('#magnet button:enabled');
+  await check("document.getElementById('moves').textContent==='1 move'", 'Move while the Explorer is pinned');
+  await click('undo');
+  if (!pinned) await click('keepView');
+  await tap('[data-tab="pieces"]');
+  await evaluate('window.scrollTo(0,0)');
+  await resize(1440, 900);
+}
 const wait = (expression, label) =>
   waitFor(async () => {
     assert.deepEqual(errors, []);
@@ -418,6 +503,14 @@ try {
     "document.getElementById('demoPause').textContent==='Resume'&&!document.getElementById('demoBar').hidden",
     'Pause Demo during generation',
   );
+  const wasHighlighted = await evaluate("document.getElementById('demoHighlight').ariaPressed");
+  await click('demoHighlight');
+  assert.notEqual(await evaluate("document.getElementById('demoHighlight').ariaPressed"), wasHighlighted);
+  await check(
+    "document.getElementById('demoPause').textContent==='Resume'",
+    'Toggle highlighting without interrupting Demo',
+  );
+  await click('demoHighlight');
   await evaluate(`(()=>{
     document.getElementById('demoPause').click();
     document.getElementById('demoStop').click();
@@ -460,6 +553,7 @@ try {
     await close('picker');
   }
   await set('blend', 0);
+  await testPiecePresentation();
   await referenceProjection();
   if (!startup.explorer.cellLabels) await click('cellLabels');
   await testLabels();

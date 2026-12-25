@@ -31,13 +31,16 @@ Choose **Demo** in Explorer to build another packing from the current board, eve
 - **Physical** shows each 3to4++ action in order. Follow the move beside the piece name, including any fin flips, slides, outer-slice transfers, rolls and gyros. Each action takes one Demo interval and gets its own undo entry. A 4D target can finish with split pieces on the physical puzzle.
 - **4D projection** uses the full set of 48 directed cell turns. If you stop partway through unfolding, Demo uses physical moves below 50% and 4D moves from 50% onward.
 
-The highlighted piece moves to the target through legal turns. Other pieces may move along the way. At each checkpoint every piece counted as placed is on its target footprint. Once all 20 are placed, Demo takes a short break and searches again.
+The current piece moves to the target through legal turns. Other pieces may move along the way. At each checkpoint every piece counted as placed is on its target footprint. Once all 20 are placed, Demo takes a short break and searches again.
 
+- Demo uses Explorer’s whole and loose styles throughout playback. **Highlight** toggles emphasis on the current piece without dimming the others. You can also change it under **Settings → General** (118).
 - Use **Pause** to inspect a stage. Orbit and zoom use a temporary camera. Hiding the tab pauses the tour.
 - **Stop**, Escape or taking a manual turn leaves the puzzle at the last committed state. The camera, selection and locks are yours again. The clock menu’s **Demo start** entry recovers the original board and undo history during the session. **Reset** returns to the last completed target once there is one.
-- **Settings → General** controls time per turn (116, 100–2,000 ms) and camera spin (117, 0–360°/s). Zero stops the spin. Reduced motion disables spin and turn interpolation.
+- **Settings → General** controls time per turn (116, 100–2,000 ms) and camera spin (117, 0–360°/s). Demo spins around the longer axis of the puzzle canvas, horizontal in a wide view and vertical in a tall one. Resizing the canvas updates the axis. Zero stops the spin. Reduced motion disables spin and turn interpolation.
 
 ### Controls and projection
+
+In Explorer, **Keep in view** beside the expand button keeps the puzzle on screen while you scroll to the turn controls. On small screens the button shows only its icon. **Settings → General** (119) saves the same preference. On wide screens the controls already scroll separately.
 
 Tap a unit to select its piece. Drag a piece to turn a cell. Drag empty space or right-drag to orbit. Scroll or pinch to zoom. The **Turns** tab includes physical operations, gyro regrips, rolls, magnets and all 48 directed cell turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
 
@@ -80,6 +83,10 @@ Any grip can be combined with any twist in the 4D layout. Hold a side cell and t
 ### Models, palettes and outlines
 
 Use the shortcuts under **Pieces** for the active board or select **Explorer**, **Start A** or **Target B** in **Settings**. Each profile saves its own appearance.
+
+**Models** has separate opacity sliders for whole and loose pieces. Turn on **Style loose pieces separately** (1027, 2027 or 3027) to give each group its own model, size, lighting, edges, solid assignments and outline styling. The first time you enable it, the loose style copies the whole style. Switching it off keeps your choices for next time. Both groups use the same palette, camera and spacing.
+
+Four units connected in 4D form a whole piece even if a physical fold separates them. A cellbound piece lies entirely in one of the eight signed cells. **Choose packing → Placement and geometry → Across cells** with a minimum of 1 requests a packing with at least one piece that has no shared cell. These placements still follow 4D grid adjacency. A straight I needs four consecutive positions along an axis that has only three. A turn can leave a piece loose, in which case **Explode** and the inspector show its units in their current physical arrangement.
 
 To change the defaults for all three profiles, edit the fourth entry in each row of [startup-defaults.mjs](web/ui/startup-defaults.mjs). Look for `models` for the rendering style and `projection` for the 4D camera, cell spacing, sticker size, rotations and visibility. The `startView` row in `common` chooses whether new packings open in `physical` or `projection`. After rebuilding and reloading, **Reset profile** applies the new values to the selected profile and replaces its custom settings.
 

@@ -7,6 +7,7 @@ import {
   accepts,
   checkCriteria,
   categories,
+  cellbound,
   presets,
   shape,
   scores,
@@ -238,6 +239,40 @@ test('all placements have exactly one 4D shape and one composition', () => {
     assert.equal(shape(e.remap([g], e.rotations[73])[0]), k);
   }
   assert.deepEqual(totals, { B: 640, T: 384, O: 192, D: 1920, L: 816, S: 384 });
+});
+test('pieces across cells can be whole and a straight I never fits', async () => {
+  const example = [
+    [1, 0, 0, 0],
+    [1, 1, 0, 0],
+    [0, 1, 0, 0],
+    [-1, 1, 0, 0],
+  ].map(e.id);
+  assert.equal(shape(example), 'L');
+  assert.equal(cellbound(example), false);
+  assert(categories(example).includes('across'));
+  const across = {};
+  for (const g of e.all) {
+    const varying = [0, 1, 2, 3].filter((k) => g.some((j) => e.pts[j][k] !== e.pts[g[0]][k]));
+    assert(varying.length >= 2);
+    if (!cellbound(g)) {
+      const type = shape(g);
+      across[type] = (across[type] ?? 0) + 1;
+    }
+  }
+  assert.deepEqual(across, { L: 48, B: 128, D: 384 });
+  // Both examples coexist in a complete packing that fits the folded puzzle.
+  const raw = JSON.parse(
+    await readFile(new URL('../physical-packing/examples/first.json', import.meta.url), 'utf8'),
+  );
+  const { groups } = legacy(raw).pos;
+  assert(accepts(groups, { mode: 'physical', ranges: { across: [2, 2] } }));
+  assert.deepEqual(
+    groups
+      .filter((g) => !cellbound(g))
+      .map(shape)
+      .sort(),
+    ['B', 'L'],
+  );
 });
 test('unrotated projection with culling has the same 80 owners/units in 189 + 27 stickers', () => {
   const source = model(a),

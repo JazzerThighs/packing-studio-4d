@@ -1,3 +1,5 @@
+import { pieceStyle } from '../ui/startup-defaults.mjs';
+
 // Visible silhouettes are independent of the model's surface edges. The mask
 // uses the same front-to-back ownership as hit testing (last painted wins).
 // A signed projection cell is a distinct view. The tray and solver boards
@@ -149,11 +151,11 @@ export function outlinePass(
   style,
   width,
   height,
-  { mini, selected, preview, shade, emphasis: ownerOpacity = () => 1 },
+  { mini, selected, preview, shade, demoFocus = false },
 ) {
   const user = style.outlineWhole || style.outlineFragments;
-  const mesh = style.modelShape === 'angular' || style.modelShape === 'solids';
-  if (!hits.length || (!user && (!mesh || mini))) return;
+  const isMesh = (s) => s.modelShape === 'angular' || s.modelShape === 'solids';
+  if (!hits.length || (!user && (mini || (!isMesh(style) && !isMesh(pieceStyle(style, null)))))) return;
   const raster = prepareMask(ctx, width, height);
   const { mask, w, h, scale } = raster;
   const items = [null],
@@ -167,21 +169,21 @@ export function outlinePass(
     y1 = 0;
   for (const hit of hits) {
     const t = hit.t;
-    if (last !== t || (style.outlineFollowShader && enabled(t, style))) {
+    const model = pieceStyle(style, t.kind);
+    if (last !== t || (model.outlineFollowShader && enabled(t, style))) {
       last = t;
       index = items.push(t) - 1;
       const on = enabled(t, style),
-        hover = preview && preview[t.j] !== t.j;
-      const emphasis = mesh && !mini && (hover || (style.outline > 0 && t.owner === selected));
+        hover = (demoFocus && t.owner === selected) || (preview && preview[t.j] !== t.j);
+      const emphasis = isMesh(model) && !mini && (hover || (model.outline > 0 && t.owner === selected));
       let pen = null;
       if (on || emphasis) {
         const opacity =
           (t.alpha ?? 1) *
-          ownerOpacity(t.owner) *
           (on ? (t.kind ? style.outlineOpacityWhole : style.outlineOpacityFragments) / 100 : 1);
-        const width = emphasis && hover ? 2.6 : on ? style.outlineWidth : style.outline + 0.3;
-        let color = on ? style.outlineColor : hover ? '#ffea8b' : '#f4fffd';
-        if (on && style.outlineFollowShader) color = shade(color, Math.round((hit.light || 0) * 16) / 16);
+        const width = emphasis && hover ? 2.6 : on ? model.outlineWidth : model.outline + 0.3;
+        let color = on ? model.outlineColor : hover ? '#ffea8b' : '#f4fffd';
+        if (on && model.outlineFollowShader) color = shade(color, Math.round((hit.light || 0) * 16) / 16);
         if (emphasis && hover) color = '#ffea8b';
         const key = [color, width, opacity].join('/');
         if (!paths.has(key)) paths.set(key, { color, width, opacity, path: new Path2D() });
@@ -211,7 +213,7 @@ export function outlinePass(
         B = items[back];
       if (enabled(A, style) && enabled(B, style)) {
         if (merges(A, B, style)) return null;
-      } else if (A.owner === B.owner && style.merge) return null;
+      } else if (A.owner === B.owner && pieceStyle(style, A.kind).merge) return null;
     }
     return pens[front].path;
   }

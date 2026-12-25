@@ -1,28 +1,31 @@
 import { label, optionList } from './icons.mjs';
-import { names, offset } from './startup-defaults.mjs';
+import { names, offset, looseOffset, pieceStyle } from './startup-defaults.mjs';
 import { solids, solidDefaults } from '../view/solids.mjs';
 import { camera } from '../view/geometry.mjs';
 import { paint } from '../view/paint.mjs';
 
-export function solidEditor(key, settings, change) {
+export function solidEditor(key, settings, change, loose = false) {
   const root = document.createElement('section'),
-    style = settings[key];
+    profile = settings[key],
+    style = loose ? profile.looseStyle : profile,
+    firstID = offset[key] + (loose ? looseOffset : 0) + 70;
+  const id = (name) => (loose ? 'loose-' + name : name);
   root.className = 'solidEditor';
   root.innerHTML = `
     <h3>Piece models</h3>
-    <p class="settingNote">Choose a piece, then assign a model. All four units keep that model through turns and splits.</p>
+    <p class="settingNote">Choose a piece to assign a model to all four of its units.</p>
     <div class="solidGrid"></div>
-    <label><span></span><select id="solidChoice"></select></label>
+    <label><span></span><select id="${id('solidChoice')}"></select></label>
     <div class="solidActions">
-      <button type="button" id="solidAll">Use for all 20</button>
-      <button type="button" id="solidReset">Reset models</button>
+      <button type="button" id="${id('solidAll')}">Use for all 20</button>
+      <button type="button" id="${id('solidReset')}">Reset models</button>
     </div>
     <div class="solidActions">
-      <button type="button" id="solidCopy">Copy models from</button>
+      <button type="button" id="${id('solidCopy')}">Copy models from</button>
       <select aria-label="Copy models from profile"></select>
     </div>`;
   const grid = root.querySelector('.solidGrid'),
-    choice = root.querySelector('#solidChoice'),
+    choice = root.querySelector('label select'),
     source = root.querySelector('.solidActions select'),
     title = root.querySelector('label span');
   const groups = new Map();
@@ -41,7 +44,7 @@ export function solidEditor(key, settings, change) {
     const button = document.createElement('button'),
       canvas = document.createElement('canvas');
     button.type = 'button';
-    button.id = 'setting-' + (offset[key] + 70 + i);
+    button.id = 'setting-' + (firstID + i);
     button.append(canvas, label(i));
     button.onclick = () => select(i);
     grid.append(button);
@@ -49,7 +52,7 @@ export function solidEditor(key, settings, change) {
   });
   function select(i) {
     selected = i;
-    title.textContent = 'Piece ' + label(i) + ' · ID ' + (offset[key] + 70 + i);
+    title.textContent = 'Piece ' + label(i) + ' · ID ' + (firstID + i);
     choice.value = style.solids[i];
     tiles.forEach(({ button }, j) => button.setAttribute('aria-pressed', String(i === j)));
   }
@@ -58,16 +61,18 @@ export function solidEditor(key, settings, change) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (!root.isConnected || !root.offsetWidth) return;
-      const preview = { ...style, modelShape: 'solids', outlineWhole: false, outlineFragments: false };
+      const preview = {
+        ...profile,
+        ...style,
+        separateLoose: false,
+        modelShape: 'solids',
+        outlineWhole: false,
+        outlineFragments: false,
+      };
       tiles.forEach(({ button, canvas }, owner) => {
         const item = { pos: [0, 0, 0], j: 0, owner };
         button.title =
-          'Piece ' +
-          label(owner) +
-          ' · ' +
-          solids[style.solids[owner]].name +
-          ' · ID ' +
-          (offset[key] + 70 + owner);
+          'Piece ' + label(owner) + ' · ' + solids[style.solids[owner]].name + ' · ID ' + (firstID + owner);
         button.setAttribute('aria-label', button.title);
         paint(canvas, camera(), [item], [], { style: preview, mini: true, selected: owner });
       });
@@ -84,9 +89,10 @@ export function solidEditor(key, settings, change) {
     draw();
     change();
   };
-  root.querySelector('#solidAll').onclick = () => update(Array(20).fill(choice.value));
-  root.querySelector('#solidReset').onclick = () => update(solidDefaults);
-  root.querySelector('#solidCopy').onclick = () => update(settings[source.value].solids);
+  root.querySelector('#' + id('solidAll')).onclick = () => update(Array(20).fill(choice.value));
+  root.querySelector('#' + id('solidReset')).onclick = () => update(solidDefaults);
+  root.querySelector('#' + id('solidCopy')).onclick = () =>
+    update(pieceStyle(settings[source.value], loose ? null : undefined).solids);
   select(0);
   return { root, draw };
 }

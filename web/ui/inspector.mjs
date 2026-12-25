@@ -1,12 +1,12 @@
 import { $, label, optionList } from './icons.mjs';
 import { puzzle as e, physical } from '../core/geometry.mjs';
-import { shapes } from '../core/criteria.mjs';
+import { shapes, cellbound } from '../core/criteria.mjs';
 import { turns, cells, signed } from '../core/moves.mjs';
-import { camera, drag, reconstruction } from '../view/geometry.mjs';
+import { camera, drag, piecePreview } from '../view/geometry.mjs';
 import { pointerControls } from '../view/viewport.mjs';
 import { paint } from '../view/paint.mjs';
 import { motifNames } from '../view/gameboy.mjs';
-import { colorFor } from './startup-defaults.mjs';
+import { colorFor, pieceStyle } from './startup-defaults.mjs';
 
 export function inspector({ read, change, select, move, poseSet, preview, setFocus, quick, notify }) {
   let small = camera(),
@@ -135,11 +135,9 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
   function drawMini() {
     const { pose, style } = read();
     const i = selected();
-    const form = reconstruction(pose.T[i], i, pose.patterns[i]);
-    const canvas = $('mini');
-    canvas.hidden = !form;
-    if (form) paint(canvas, small, form.items, [], { style, selected: i, mini: true });
-    return form;
+    const form = piecePreview(pose, i);
+    paint($('mini'), small, form.items, [], { style, selected: i, mini: true });
+    return form.axes;
   }
   pointerControls($('mini'), {
     getHits: () => [],
@@ -156,7 +154,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
       i = selected();
     const g = pose.T[i],
       kind = pose.kinds[i],
-      form = drawMini();
+      axes = drawMini();
     owners.forEach((b, j) => {
       b.style.setProperty('--c', colorFor(style, j, pose.kinds[j]));
       b.setAttribute('aria-pressed', String(i === j));
@@ -166,7 +164,9 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
         'Piece ' +
         label(j) +
         ' · ' +
-        (style.modelShape === 'gameboy' ? motifNames[pose.patterns[j]] : shapes[pose.kinds[j]] || 'Loose') +
+        (pieceStyle(style, pose.kinds[j]).modelShape === 'gameboy'
+          ? motifNames[pose.patterns[j]]
+          : shapes[pose.kinds[j]] || 'Loose') +
         ' · ' +
         e.score(pose.T[j]).join(' / ');
     });
@@ -174,8 +174,11 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     $('selected').textContent = 'Piece ' + label(i);
     $('shape').textContent =
       style.modelShape === 'gameboy' && kind ? motifNames[pose.patterns[i]] : shapes[kind] || 'Loose in 4D';
-    $('axes').textContent = form
-      ? (form.axes.length === 2 ? 'Planar' : 'Spatial') + ' · ' + form.axes
+    $('axes').textContent = axes
+      ? (axes.length === 2 ? 'Planar' : 'Spatial') +
+        ' · ' +
+        axes +
+        (cellbound(g) ? ' · In one cell' : ' · Across cells')
       : 'Turn to reconnect';
     const split = pose.split.includes(i);
     $('integrity').textContent = split ? (kind ? 'Split in this view' : 'Disconnected') : 'Intact';
@@ -216,7 +219,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
       '\nHidden     ' +
       (missing.join(' ') || 'None');
     route = physical.route(s, i);
-    $('route').textContent = !form
+    $('route').textContent = !kind
       ? 'A turn separated these units in 4D. Regrips preserve their positions.'
       : route?.length
         ? 'Shortest regrip · ' + route.join(' → ')

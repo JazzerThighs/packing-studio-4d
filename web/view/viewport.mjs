@@ -3,7 +3,7 @@ import { turns, cells, naturalCell } from '../core/moves.mjs';
 import {
   model,
   cellGroups,
-  reconstruction,
+  piecePreview,
   camera,
   spin,
   stickerScene,
@@ -20,7 +20,7 @@ import { paint, hitAt } from './paint.mjs';
 import { CellLabels } from './cell-labels.mjs';
 import { shapes } from '../core/criteria.mjs';
 import { motifNames } from './gameboy.mjs';
-import { colorFor } from '../ui/startup-defaults.mjs';
+import { colorFor, pieceStyle } from '../ui/startup-defaults.mjs';
 import { darkText } from '../ui/oklab.mjs';
 
 function swipe(hit, dx, dy, cam, style, state, cell, tray) {
@@ -207,7 +207,10 @@ export class Viewport {
       ({ items, tray } = stickerScene(pose, blend, cam, style, motion, u));
       options.anchor = motion ? this.projectionAnchor : null;
       if (!motion && blend === 1) this.projectionAnchor = items;
-    } else items = motion ? motion(u) : pose.items;
+    } else {
+      items = motion ? motion(u) : pose.items;
+      if (tour?.spinning && motion) options.anchor = pose.items;
+    }
     const active = this.grip ?? this.labels?.active;
     const groups = (this.labels || active != null) && cellGroups(items);
     if (active != null) options.highlight = { items: groups[active], color: style.cells[active] };
@@ -233,7 +236,7 @@ export class Viewport {
       grid.replaceChildren();
       grid.className = 'layers gallery';
       const previews = [];
-      T.forEach((g, i) => {
+      T.forEach((_, i) => {
         const b = document.createElement('button'),
           mini = document.createElement('canvas'),
           name = document.createElement('span');
@@ -242,11 +245,12 @@ export class Viewport {
         name.textContent =
           String(i + 1).padStart(2, '0') +
           ' · ' +
-          (style.modelShape === 'gameboy' ? motifNames[patterns[i]] : shapes[kinds[i]] || 'Loose');
+          (pieceStyle(style, kinds[i]).modelShape === 'gameboy'
+            ? motifNames[patterns[i]]
+            : shapes[kinds[i]] || 'Loose');
         b.append(mini, name);
         grid.append(b);
-        const form = reconstruction(g, i, patterns[i]);
-        if (form) previews.push({ mini, form, i });
+        previews.push({ mini, form: piecePreview(this.pose, i), i });
       });
       // Measure after every row exists, so early thumbnails use their final size.
       for (const { mini, form, i } of previews)
@@ -280,6 +284,7 @@ export class Viewport {
           cell.className = i === selected ? 'sel' : 'dim';
           const color = colorFor(style, i, kinds[i]);
           cell.style.setProperty('--c', color);
+          cell.style.setProperty('--piece-opacity', String((kinds[i] ? style.intact : style.loose) / 100));
           cell.style.color = darkText(color) ? '#080c10' : '#fff';
           cell.title = 'XYZW (' + e.pts[j] + ') · ' + e.count[j] + 'C';
           cell.textContent = String(i + 1).padStart(2, '0');

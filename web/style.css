@@ -449,10 +449,57 @@ aside {
     display: none;
   }
 }
-#expand {
+.viewActions {
   position: absolute;
   right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#keepView {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.large #keepView {
+  display: none;
+}
+#expand {
   color: var(--muted);
+}
+@container (max-width: 740px) {
+  #keepView span {
+    display: none;
+  }
+}
+@container (max-width: 525px) {
+  #labelControls,
+  .viewActions {
+    position: static;
+  }
+  .viewActions {
+    margin-right: 4px;
+  }
+  #labelControls {
+    margin-left: 4px;
+  }
+  .viewBar > .segments {
+    margin-inline: auto;
+  }
+}
+@container (max-width: 380px) {
+  #labelControls button,
+  #keepView,
+  #expand {
+    width: 28px;
+    padding: 3px;
+  }
+  .viewActions {
+    gap: 2px;
+  }
+  .viewBar > .segments button {
+    padding-inline: 4px;
+  }
 }
 #boards {
   display: flex;
@@ -583,6 +630,10 @@ canvas:active {
 #endpoints {
   display: none;
   align-self: center;
+}
+#viewTools {
+  flex: none;
+  background: var(--stage);
 }
 #viewFoot {
   justify-content: space-between;
@@ -939,12 +990,15 @@ details[open] > summary {
   border-radius: 4px;
 }
 .plane button.dim {
-  opacity: 0.65;
+  opacity: calc(0.65 * var(--piece-opacity, 1));
 }
 .plane button.sel,
 .plane button:hover {
   outline: 2px solid var(--ink);
   outline-offset: 0;
+  opacity: var(--piece-opacity, 1);
+}
+.plane button:is(:hover, :focus-visible) {
   opacity: 1;
 }
 dialog {
@@ -1237,6 +1291,42 @@ dialog footer {
   #history {
     max-width: 180px;
   }
+  /* The stage and dock must share a scroll container. Keep only the
+     puzzle and view switches sticky so every control can scroll into reach. */
+  #workspace.keepView:not(.large) {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    --puzzle-height: clamp(154px, 48dvh, 560px);
+  }
+  .keepView:not(.large) .work {
+    display: contents;
+  }
+  .keepView:not(.large) .bar {
+    background: var(--panel);
+  }
+  .keepView:not(.large) .mainbar {
+    border-radius: var(--r) var(--r) 0 0;
+  }
+  .keepView:not(.large) #stage {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    flex: none;
+    height: var(--puzzle-height);
+    border-block: 1px solid var(--line);
+    box-shadow: 0 6px 12px #0002;
+  }
+  .keepView:not(.large) .foot {
+    border-radius: 0 0 var(--r) var(--r);
+    margin-bottom: 10px;
+  }
+  .keepView:not(.large) #dock {
+    flex: none;
+  }
+  .keepView:not(.large) :is(#viewTools, .foot, #dock) :is(button, input, select, summary) {
+    scroll-margin-top: calc(var(--puzzle-height) + 8px);
+  }
 }
 @media (max-width: 670px) {
   .top {
@@ -1307,8 +1397,10 @@ dialog footer {
   .viewBar {
     padding-top: 9px;
   }
-  #expand {
+  .viewActions {
     right: 5px;
+  }
+  #expand {
     padding: 5px;
   }
   .segments button {
@@ -1814,6 +1906,15 @@ dialog footer {
     grid-template-columns: 1fr;
     font-size: 12px;
     gap: 2px;
+  }
+  #demoHighlight span {
+    display: none;
+  }
+  #demoBar {
+    gap: 4px;
+  }
+  #demoAction {
+    overflow-wrap: anywhere;
   }
   .foot:has(#demo:not([hidden])) #moves {
     display: none;

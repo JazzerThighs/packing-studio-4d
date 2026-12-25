@@ -3,7 +3,7 @@ import { shapes, checkCriteria } from '../core/criteria.mjs';
 import { apply, inFrame, turns } from '../core/moves.mjs';
 import { physicalStep } from '../core/physical-controls.mjs';
 import { commit, demoHistory } from '../core/workspace.mjs';
-import { project, spin, basis, rad } from '../view/geometry.mjs';
+import { spinCamera, rad } from '../view/geometry.mjs';
 
 const phases = {
   search: 'Finding a family match…',
@@ -23,7 +23,18 @@ function describe(action) {
 
 // Presentation is transient. The player's camera, locks, pin, filter,
 // selected piece and focus mode never have to be replaced in storage.
-export function explorerDemo({ read, notify, prepare, refresh, draw, interrupt, playingFrame, animated }) {
+export function explorerDemo({
+  read,
+  notify,
+  prepare,
+  refresh,
+  draw,
+  interrupt,
+  playingFrame,
+  animated,
+  scheduleSave,
+  canvas,
+}) {
   let run = null,
     serial = 0;
   function controls() {
@@ -31,6 +42,7 @@ export function explorerDemo({ read, notify, prepare, refresh, draw, interrupt, 
     $('demo').hidden = !!run || read().paired;
     $('demoPause').textContent = run?.paused ? 'Resume' : 'Pause';
     if (!run) return;
+    $('demoHighlight').setAttribute('aria-pressed', String(run.settings.demoHighlight));
     const { current, completed, phase, paused } = run;
     const text =
       phase === 'playing' ? 'Piece ' + label(current.owner) + ' · ' + shapes[current.kind] : phases[phase];
@@ -71,16 +83,20 @@ export function explorerDemo({ read, notify, prepare, refresh, draw, interrupt, 
   }
   function rotate() {
     const epoch = run.epoch;
-    const speed = read().settings.demoSpin * rad;
-    if (!speed || !animated()) return;
+    const speed = run.settings.demoSpin * rad;
+    run.spinning = !!speed && animated();
+    if (!run.spinning) return;
     let previous = performance.now();
     const tick = (now) => {
       if (run?.epoch !== epoch || run.paused) return;
       const angle = (speed * Math.min(80, now - previous)) / 1000;
       previous = now;
       const camera = run.cam;
-      const key = run.physicalView ? 'physical' : 'hyper';
-      camera[key] = basis.map((v) => project(spin(v, 0, 2, angle), camera[key]));
+      const { clientWidth, clientHeight } = canvas();
+      if (clientWidth && clientHeight) {
+        if (run.w.blend < 1) camera.physical = spinCamera(camera.physical, clientWidth, clientHeight, angle);
+        if (run.w.blend > 0) camera.hyper = spinCamera(camera.hyper, clientWidth, clientHeight, angle);
+      }
       draw();
       run.spin = requestAnimationFrame(tick);
     };
@@ -210,13 +226,14 @@ export function explorerDemo({ read, notify, prepare, refresh, draw, interrupt, 
     }
   }
   function start() {
-    const { w, paired } = read();
+    const { w, paired, settings } = read();
     if (run || paired) return;
     const check = checkCriteria(w.filter.ranges);
     if (check.status !== 'not_proven_impossible') return notify('Demo · ' + check.reason);
     prepare();
     run = {
       w,
+      settings,
       board: w.boards[0],
       expected: w.boards[0].current,
       cam: structuredClone(w.cameras[0]),
@@ -230,6 +247,13 @@ export function explorerDemo({ read, notify, prepare, refresh, draw, interrupt, 
     find();
   }
   $('demo').onclick = start;
+  $('demoHighlight').onclick = () => {
+    if (!run) return;
+    run.settings.demoHighlight = !run.settings.demoHighlight;
+    controls();
+    draw();
+    scheduleSave();
+  };
   $('demoStop').onclick = () => stop();
   $('demoPause').onclick = () => (run?.paused ? resume() : pause());
   return {
@@ -238,6 +262,12 @@ export function explorerDemo({ read, notify, prepare, refresh, draw, interrupt, 
     controls,
     active: () => !!run,
     camera: () => run?.cam,
-    presentation: () => run && { owner: run.current?.owner, completed: run.completed, phase: run.phase },
+    presentation: () =>
+      run && {
+        owner: run.current?.owner,
+        highlight: run.settings.demoHighlight,
+        phase: run.phase,
+        spinning: run.spinning,
+      },
   };
 }

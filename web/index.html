@@ -82,6 +82,16 @@
             <span id="demoProgress"></span>
             <progress id="demoMeter" max="20" value="0" aria-label="Pieces placed"></progress>
           </div>
+          <button
+            type="button"
+            id="demoHighlight"
+            class="small"
+            data-icon="highlight"
+            title="Highlight the current piece"
+            aria-label="Highlight the current piece"
+          >
+            <span>Highlight</span>
+          </button>
           <button type="button" id="demoPause" class="small">Pause</button>
           <button type="button" id="demoStop" class="small">Stop</button>
         </div>
@@ -106,18 +116,30 @@
               <button id="projection" data-icon="hyper">4D projection</button>
               <button id="layers" data-icon="layers">Layers</button>
             </div>
-            <button
-              id="expand"
-              class="plain"
-              data-icon="wide"
-              title="Toggle large view"
-              aria-label="Toggle large view"
-            ></button>
+            <div class="viewActions">
+              <button
+                id="keepView"
+                data-icon="keep"
+                title="Keep puzzle in view while scrolling"
+                aria-label="Keep puzzle in view while scrolling"
+              >
+                <span>Keep in view</span>
+              </button>
+              <button
+                id="expand"
+                class="plain"
+                data-icon="wide"
+                title="Toggle large view"
+                aria-label="Toggle large view"
+              ></button>
+            </div>
           </div>
           <div id="endpoints" class="segments" hidden>
             <button id="aTab">Start A</button><button id="bTab">Target B</button>
           </div>
           <div id="boards"></div>
+        </div>
+        <div id="viewTools">
           <div id="viewFoot">
             <div class="segments" id="tools">
               <button id="turn" data-icon="turn">Turn</button
@@ -425,7 +447,8 @@
         </p>
         <p>
           Tap a unit to inspect its whole piece. Drag a piece in Turn mode to rotate a cell. Right-drag or drag
-          empty space to orbit. Use the Turns tab for exact operations. Scroll or pinch to zoom.
+          empty space to orbit. Use the Turns tab for exact operations. Scroll or pinch to zoom. In Explorer,
+          use Keep in view beside the expand button to see the puzzle while scrolling to Turns.
         </p>
         <p>
           In Explorer or on either solver board, hover over a cell label to outline all 27 units in that cell.
@@ -442,8 +465,13 @@
         <p>
           Open Models, Palette or Outlines under Pieces. Explorer, Start A and Target B each save their own
           appearance. Choose Angular (Tengen) for beveled shapes or Gameboy for raised patterns. Gameboy
-          alternates S and Z, J and L, and left and right screws in piece number order.
-          Balls &amp; Solids lets you assign a sphere or solid to each piece number. Choose any model as often as you like.
+          alternates S and Z, J and L, and left and right screws in piece number order. Balls &amp; Solids lets
+          you assign a sphere or solid to each piece number. Choose any model as often as you like.
+        </p>
+        <p>
+          Models has separate opacity sliders for whole and loose pieces. Enable Style loose pieces separately
+          to customize their models, lighting and outlines. A piece stays whole while its four units connect in
+          4D, even if it spans multiple cells. Explode shows loose units in their current physical arrangement.
         </p>
         <p>
           Select a swatch to edit its color. Keep color protects it when generating or copying a palette. Even
@@ -462,20 +490,22 @@
           can be retried with another seed. Sampling is randomized and may repeat results.
         </p>
         <p>
-          An impossible bag violates a counting rule. Passing these checks still requires a search.
-          The Now column describes the current board. Only Min and Max constrain the next packing.
+          An impossible bag violates a counting rule. Passing these checks still requires a search. The Now
+          column describes the current board. Only Min and Max constrain the next packing. Set Across cells to a
+          minimum of 1 to require a piece whose four units share no single cell.
         </p>
         <h2>Watch a packing take shape</h2>
         <p>
-          Demo finds another packing in the current family using your filters. It temporarily ignores locks
-          and the pin. Both search spaces work in either view.
+          Demo finds another packing in the current family using your filters. It temporarily ignores locks and
+          the pin. Both search spaces work in either view.
         </p>
         <p>
-          In Physical, follow each move beside the piece name, including fin adjustments and gyros.
-          A 4D packing may still have split pieces. In 4D projection, Demo turns cells directly.
-          Each checkpoint confirms every placed piece.
-          Pause to inspect, or Stop to keep the current position. Find Demo start in the clock menu.
-          General settings control Demo speed and camera spin.
+          In Physical, follow each move beside the piece name, including fin adjustments and gyros. A 4D packing
+          may still have split pieces. In 4D projection, Demo turns cells directly. Each checkpoint confirms
+          every placed piece. Pause to inspect, or Stop to keep the current position. Find Demo start in the
+          clock menu. Demo uses Explorer’s whole and loose styles. Toggle Highlight to mark the current piece.
+          General settings control Demo speed and camera spin. The camera rotates around the longer axis of the
+          puzzle viewport.
         </p>
         <h2>Solve A to B</h2>
         <p>

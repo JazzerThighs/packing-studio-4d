@@ -150,10 +150,12 @@ const solver = solverUI({ read, refresh, notify, playingFrame });
 demo = explorerDemo({
   read,
   refresh,
+  scheduleSave,
   notify,
   playingFrame,
   prepare: stop,
   animated,
+  canvas: () => views[0].main,
   draw() {
     if (!views[0].animation) views[0].draw();
   },
@@ -324,6 +326,9 @@ function syncProjection() {
   const w = work(),
     layers = !demo.active() && w.view !== 'model';
   $('labelControls').hidden = layers;
+  $('keepView').hidden = paired();
+  pressed('keepView', data.settings.keepView);
+  $('workspace').classList.toggle('keepView', !paired() && data.settings.keepView);
   pressed('cellLabels', data.settings[mode().profiles[0]].cellLabels);
   pressed('targetLabels', data.settings.target.cellLabels);
   pressed('physical', !layers && w.blend === 0);
@@ -593,6 +598,11 @@ function foldTo(dest) {
   morph = requestAnimationFrame(step);
 }
 $('physical').onclick = () => foldTo(0);
+$('keepView').onclick = () => {
+  data.settings.keepView = !data.settings.keepView;
+  syncProjection();
+  scheduleSave();
+};
 function toggleLabels(i) {
   const style = data.settings[mode().profiles[i]];
   style.cellLabels = !style.cellLabels;

@@ -78,6 +78,8 @@ export const common = [
   [107, 'playMs', 'Solver time per turn', 115, [10, 1000, 5, ' ms']],
   [116, 'demoMs', 'Demo time per turn', 100, [100, 2000, 10, ' ms']],
   [117, 'demoSpin', 'Demo camera spin', 6, [0, 360, 1, '°/s']],
+  [118, 'demoHighlight', 'Highlight the current Demo piece', true],
+  [119, 'keepView', 'Keep Explorer puzzle in view while scrolling', false],
   [108, 'sync', 'Link solver cameras', true],
   [109, 'labels', 'Match piece IDs in solver', true],
   [110, 'quality', 'Canvas resolution limit', 2, [1, 3, 0.25, 'x']],
@@ -106,6 +108,7 @@ export const appearance = [
   [10, 'edge', 'Edge color', '#101b26', 'color'],
   [11, 'intact', 'Whole piece opacity', 100, [0, 100, 1, '%']],
   [12, 'loose', 'Loose piece opacity', 100, [0, 100, 1, '%']],
+  [27, 'separateLoose', 'Style loose pieces separately', false],
   [
     13,
     'shader',
@@ -143,6 +146,26 @@ export const outlines = [
   [45, 'outlineOpacityFragments', 'Disconnected outline opacity', 85, [0, 100, 1, '%']],
   [46, 'outlineFollowShader', 'Use model shading for outlines', false],
 ];
+// Whole pieces retain their existing setting IDs. Loose pieces start with a
+// copy on first use. Spacing, the palette and the camera belong to the view.
+export const looseOffset = 300;
+export const modelFields = [
+  ...models,
+  ...appearance.filter(([, k]) => ['merge', 'outline', 'edge', 'shader', 'light'].includes(k)),
+];
+export const outlineFields = outlines.filter(([, k]) =>
+  ['outlineWidth', 'outlineColor', 'outlineFollowShader'].includes(k),
+);
+const pieceFields = [...modelFields, ...outlineFields];
+export function copyPieceStyle(style) {
+  return {
+    ...Object.fromEntries(pieceFields.map(([, key]) => [key, style[key]])),
+    solids: [...style.solids],
+  };
+}
+export function pieceStyle(style, kind) {
+  return kind === null && style.separateLoose && style.looseStyle ? style.looseStyle : style;
+}
 export const merging = [
   [47, 'wireMergeWhole', 'Merge whole pieces', false],
   [48, 'wireMergeSet', 'Merge within the same set', false],
@@ -173,7 +196,7 @@ export const offset = { explorer: 1000, start: 2000, target: 3000 };
 const values = (schema) => Object.fromEntries(schema.map(([, k, , v]) => [k, v]));
 export function defaults() {
   const result = values(common);
-  for (const key in names)
+  for (const key in names) {
     result[key] = {
       ...values(appearance),
       ...values(models),
@@ -181,11 +204,14 @@ export function defaults() {
       ...values(merging),
       ...values(generator),
       solids: [...solidDefaults],
+      looseStyle: null,
       keepColors: Array(20).fill(false),
       ...values(projection),
       colors: [...palettes.studio],
       cells: [...cellPalette],
     };
+    if (result[key].separateLoose) result[key].looseStyle = copyPieceStyle(result[key]);
+  }
   return result;
 }
 export function cleanSettings(data) {
@@ -202,6 +228,12 @@ export function cleanSettings(data) {
         object[k] = x;
     }
   }
+  function readSolids(object, ids) {
+    if (!Array.isArray(ids)) return;
+    object.solids = object.solids.map((id, i) =>
+      typeof ids[i] === 'string' && Object.hasOwn(solids, ids[i]) ? ids[i] : id,
+    );
+  }
   read(out, data, common);
   for (const key in names) {
     read(out[key], data?.[key], [
@@ -213,11 +245,14 @@ export function cleanSettings(data) {
       ...generator,
     ]);
     if (!out[key].wireMergeSet) out[key].wireMergeAcross = false;
-    const ids = data?.[key]?.solids;
-    if (Array.isArray(ids))
-      out[key].solids = out[key].solids.map((id, i) =>
-        typeof ids[i] === 'string' && Object.hasOwn(solids, ids[i]) ? ids[i] : id,
-      );
+    readSolids(out[key], data?.[key]?.solids);
+    const loose = data?.[key]?.looseStyle;
+    if (out[key].separateLoose || (loose && typeof loose === 'object' && !Array.isArray(loose))) {
+      const settings = copyPieceStyle(out[key]);
+      read(settings, loose, pieceFields);
+      readSolids(settings, loose?.solids);
+      out[key].looseStyle = settings;
+    }
     out[key].keepColors = out[key].keepColors.map((_, i) => data?.[key]?.keepColors?.[i] === true);
     for (const k of ['colors', 'cells'])
       out[key][k] = out[key][k].map((v, i) => {
@@ -228,9 +263,10 @@ export function cleanSettings(data) {
   return out;
 }
 export function colorFor(style, owner, kind) {
-  if (style.modelShape === 'solids') {
-    if (style.solidMode === 'uniform') return style.solidColor;
-    if (style.solidMode === 'gray')
+  const model = pieceStyle(style, kind);
+  if (model.modelShape === 'solids') {
+    if (model.solidMode === 'uniform') return model.solidColor;
+    if (model.solidMode === 'gray')
       return (
         '#' +
         Math.round(70 + owner * 9)

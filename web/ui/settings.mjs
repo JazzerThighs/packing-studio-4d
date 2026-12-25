@@ -12,6 +12,10 @@ import {
   common,
   names,
   offset,
+  looseOffset,
+  copyPieceStyle,
+  modelFields,
+  outlineFields,
   defaults,
 } from './startup-defaults.mjs';
 import { signed } from '../core/moves.mjs';
@@ -21,21 +25,22 @@ export function settingsUI({ get, change, resetCamera }) {
     find = $('find'),
     controls = $('controls');
   optionList(profile, { general: 'General', ...names });
-  function make(row, key, quick = false) {
+  function make(row, key, quick = false, loose = false) {
     const [id, k, label, , limits] = row;
-    const object = key === 'general' ? get() : get()[key],
+    const object = key === 'general' ? get() : loose ? get()[key].looseStyle : get()[key],
       value = object[k];
     const wrapper = document.createElement('div');
     wrapper.className = 'setting';
-    const sid = (offset[key] || 0) + id;
-    const description = 'ID ' + sid + ' · ' + key + '.' + k;
+    const sid = (offset[key] || 0) + id + (loose ? looseOffset : 0);
+    const description = 'ID ' + sid + ' · ' + key + (loose ? '.looseStyle.' : '.') + k;
     const name = document.createElement('label');
     const input = document.createElement(
       limits && typeof limits === 'object' && !Array.isArray(limits) ? 'select' : 'input',
     );
     input.id = (quick ? 'quick-' : 'setting-') + sid;
     name.htmlFor = input.id;
-    name.textContent = label;
+    name.textContent =
+      quick && k === 'modelShape' && get()[key].separateLoose ? (loose ? 'Loose model' : 'Whole model') : label;
     const help = document.createElement('button');
     help.type = 'button';
     help.textContent = '(?)';
@@ -70,11 +75,12 @@ export function settingsUI({ get, change, resetCamera }) {
       const v =
         input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
       if (k === 'wireMergeSet' && !v) object.wireMergeAcross = false;
+      if (k === 'separateLoose' && v) object.looseStyle ??= copyPieceStyle(object);
       object[k] = v;
       if (valueLabel) valueLabel.textContent = format(v);
       if (['yaw', 'pitch', 'hyaw', 'hpitch', 'zoom'].includes(k)) resetCamera(key);
-      change(quick);
-      if (k === 'palette') build();
+      change(quick && k !== 'separateLoose');
+      if (!quick && (k === 'palette' || k === 'separateLoose')) build();
       dependencies();
     };
     wrapper.append(input, info);
@@ -82,23 +88,37 @@ export function settingsUI({ get, change, resetCamera }) {
   }
 
   const navigation = $('appearanceTabs');
-  let page = 'Models',
-    editor;
-  const sections = [
-    ['Models', models],
-    [
-      'Appearance',
-      appearance.filter(([, k]) => !['palette', 'colorBy', 'edge', 'outline', 'merge', 'gap'].includes(k)),
-    ],
-    ['Palette', appearance.filter(([, k]) => ['palette', 'colorBy'].includes(k))],
-    ['Outlines', outlines],
-    ['Merging overlapping outlines', merging],
-    ['4D projection', projection],
-  ];
+  let page = 'Models';
+  const editors = new Map();
+  const opacity = appearance.filter(([, k]) => ['intact', 'loose', 'separateLoose'].includes(k));
+  const palette = appearance.filter(([, k]) => ['palette', 'colorBy'].includes(k));
+  const shared = appearance.filter(
+    (row) => !opacity.includes(row) && !modelFields.includes(row) && !palette.includes(row),
+  );
+  function sections(key) {
+    if (key === 'general') return [['General', common]];
+    const separate = get()[key].separateLoose;
+    return [
+      ['Piece opacity', opacity],
+      [separate ? 'Whole pieces' : 'Models', modelFields],
+      ...(separate ? [['Loose pieces', modelFields, true]] : []),
+      ['Appearance', shared],
+      ['Palette', palette],
+      ['Outlines', outlines.filter((row) => !separate || !outlineFields.includes(row))],
+      ...(separate
+        ? [
+            ['Whole outlines', outlineFields],
+            ['Loose outlines', outlineFields, true],
+          ]
+        : []),
+      ['Merging overlapping outlines', merging],
+      ['4D projection', projection],
+    ];
+  }
   const tabs = {
-    Models: ['Models', 'Appearance'],
+    Models: ['Piece opacity', 'Models', 'Whole pieces', 'Loose pieces', 'Appearance'],
     Palette: ['Palette'],
-    Outlines: ['Outlines', 'Merging overlapping outlines'],
+    Outlines: ['Outlines', 'Whole outlines', 'Loose outlines', 'Merging overlapping outlines'],
     '4D': ['4D projection'],
   };
   for (const title of Object.keys(tabs)) {
@@ -115,9 +135,18 @@ export function settingsUI({ get, change, resetCamera }) {
   function dependencies() {
     const key = profile.value;
     if (key === 'general') return;
-    const obj = get()[key];
+    const style = get()[key];
+    modelDependencies(style, key, false);
+    if (style.separateLoose) modelDependencies(style.looseStyle, key, true);
+    const mergeAcross = $('setting-' + (offset[key] + 49));
+    if (mergeAcross) {
+      mergeAcross.disabled = !style.wireMergeSet;
+      mergeAcross.checked = style.wireMergeAcross;
+    }
+  }
+  function modelDependencies(obj, key, loose) {
     function control(id) {
-      return $('setting-' + (offset[key] + id));
+      return $('setting-' + (offset[key] + id + (loose ? looseOffset : 0)));
     }
     for (const id of [20, 21, 22]) {
       const el = control(id);
@@ -129,6 +158,7 @@ export function settingsUI({ get, change, resetCamera }) {
       if (el) el.closest('.setting').hidden = !showSolids;
     }
     if (control(25)) control(25).disabled = obj.solidMode !== 'uniform';
+    const editor = editors.get(loose);
     if (editor) {
       editor.root.hidden = !showSolids;
       if (showSolids) editor.draw();
@@ -138,10 +168,6 @@ export function settingsUI({ get, change, resetCamera }) {
     if (control(7)) {
       control(7).disabled = ['gameboy', 'solids'].includes(obj.modelShape);
       control(7).checked = obj.merge && !control(7).disabled;
-    }
-    if (control(49)) {
-      control(49).disabled = !obj.wireMergeSet;
-      control(49).checked = obj.wireMergeAcross;
     }
     if (control(10))
       control(10).closest('.setting').hidden =
@@ -153,18 +179,14 @@ export function settingsUI({ get, change, resetCamera }) {
     navigation.hidden = key === 'general';
     for (const b of navigation.children)
       b.setAttribute('aria-pressed', String(!term && b.textContent === page));
-    editor = null;
+    editors.clear();
     controls.replaceChildren();
-    const schema = key === 'general' ? [['General', common]] : sections;
-    for (const [heading, fields] of schema) {
+    for (const [heading, fields, loose = false] of sections(key)) {
       if (key !== 'general' && !term && !tabs[page].includes(heading)) continue;
-      const group =
-        heading === 'Models'
-          ? [...fields, ...appearance.filter(([, k]) => ['edge', 'outline', 'merge', 'gap'].includes(k))]
-          : fields;
+      const baseID = (offset[key] || 0) + (loose ? looseOffset : 0);
       const matches = ([id, k, label, , choices]) =>
         [
-          String(id + (offset[key] || 0)),
+          String(id + baseID),
           k,
           label,
           heading,
@@ -173,7 +195,7 @@ export function settingsUI({ get, change, resetCamera }) {
           .join(' ')
           .toLowerCase()
           .includes(term);
-      const rows = group.filter(matches);
+      const rows = fields.filter(matches);
       const paletteHit =
         heading === 'Palette' &&
         (generator.some(matches) ||
@@ -185,23 +207,29 @@ export function settingsUI({ get, change, resetCamera }) {
             .flat()
             .some((n) => String(n).includes(term)));
       const solidHit =
-        heading === 'Models' &&
+        fields === modelFields &&
         (!term ||
           'balls & solids piece models'.includes(term) ||
           Object.values(solids).some(({ name, group }) => (name + ' ' + group).toLowerCase().includes(term)) ||
-          Array.from({ length: 20 }, (_, i) => String(offset[key] + 70 + i)).some((id) => id.includes(term)));
+          Array.from({ length: 20 }, (_, i) => String(baseID + 70 + i)).some((id) => id.includes(term)));
       if (!rows.length && !paletteHit && !solidHit) continue;
       const h = document.createElement('h2');
       h.textContent = heading;
-      controls.append(h, ...(heading === 'Palette' ? fields : rows).map((r) => make(r, key)));
+      controls.append(h);
       function note(text) {
         const p = document.createElement('p');
         p.className = 'settingNote';
         p.textContent = text;
         controls.append(p);
       }
+      if (heading === 'Piece opacity')
+        note(
+          'Whole pieces have four units connected in 4D, even when they span cells or look split in Physical. A turn can make a piece loose.',
+        );
+      controls.append(...(heading === 'Palette' ? fields : rows).map((r) => make(r, key, false, loose)));
       if (solidHit) {
-        editor = solidEditor(key, get(), change);
+        const editor = solidEditor(key, get(), change, loose);
+        editors.set(loose, editor);
         controls.append(editor.root);
       }
       if (heading === 'Palette') {
@@ -280,10 +308,12 @@ export function settingsUI({ get, change, resetCamera }) {
     open,
     quick(key) {
       $('quick').replaceChildren(
-        ...[...models, ...appearance, ...projection]
+        ...opacity.map((row) => make(row, key, true)),
+        make(models[0], key, true),
+        ...(get()[key].separateLoose ? [make(models[0], key, true, true)] : []),
+        ...[...appearance, ...projection]
           .filter(([, k]) =>
             [
-              'modelShape',
               'colorBy',
               'cellLabels',
               'gap',

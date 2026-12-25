@@ -48,6 +48,11 @@ export function shape(g) {
   const size = points.filter((p) => p[short] === points[0][short]).length;
   return size === 2 ? 'S' : 'L';
 }
+// A shared cell must be on the boundary. A coordinate fixed at zero is a
+// middle slice and does not give the four units a common signed cell.
+export function cellbound(g) {
+  return [0, 1, 2, 3].some((k) => e.pts[g[0]][k] && g.every((i) => e.pts[i][k] === e.pts[g[0]][k]));
+}
 export function categories(g) {
   const kind = shape(g);
   // Turns can break a group without changing its inventory.
@@ -57,11 +62,10 @@ export function categories(g) {
       ...(g.some((i) => e.count[i] === 1) ? ['center'] : []),
       ...(g.some((i) => e.count[i] === 4) ? ['corner'] : []),
     ];
-  const inside = [0, 1, 2, 3].some((k) => e.pts[g[0]][k] && g.every((i) => e.pts[i][k] === e.pts[g[0]][k]));
   const items = [
     kind,
     kind === 'B' || kind === 'D' ? 'spatial' : 'planar',
-    inside ? 'bound' : 'across',
+    cellbound(g) ? 'bound' : 'across',
     scoreKey(g),
   ];
   if (g.some((i) => e.count[i] === 1)) items.push('center');
