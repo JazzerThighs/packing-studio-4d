@@ -390,6 +390,67 @@ async function referenceProjection(firstSetting = 1030) {
   }
   await close('preferences');
 }
+async function testFrameRetention() {
+  // Drive the viewport clock explicitly. The assertions must hold even if
+  // the browser would normally finish a turn between two CDP requests.
+  const result = await evaluate(`(async()=>{
+    const {Viewport}=await import('./view/viewport.mjs');
+    const {shapeExample}=await import('./core/workspace.mjs');
+    const {apply}=await import('./core/moves.mjs');
+    const {defaults}=await import('./ui/startup-defaults.mjs');
+    const {cameras}=await import('./view/geometry.mjs');
+    const root=document.getElementById('viewport').content.firstElementChild.cloneNode(true);
+    root.style.cssText='position:fixed;top:0;left:0;width:620px;height:440px';
+    document.body.append(root);
+    const style={...defaults().explorer,modelShape:'angular',focus:'solid',intact:100,
+      loose:0,outlineFragments:false,cellLabels:false,tray:true};
+    const view={state:shapeExample(),style,cam:cameras(style),quality:1,blend:0,view:'model',selected:1};
+    const v=new Viewport(root,()=>view,{});
+    v.observer.disconnect();
+    const count=()=>new Set(v.hits.map(h=>h.t.owner)).size;
+    const turn=action=>{
+      const old=view.state;
+      view.state=apply(old,action);
+      v.refresh(old,action,100);
+    };
+    try {
+      v.refresh();
+      const before=count();
+      turn('Outer-ZY');
+      turn('Outer-YZ');
+      v.draw(0);
+      v.draw(50);
+      const mid=count(), image=v.main.toDataURL();
+      v.draw();
+      const held=image===v.main.toDataURL();
+      v.draw(100);
+      const landing=count();
+      v.draw(116);
+      const settled=count();
+      for(const now of [130,180,230,246])v.draw(now);
+      const back=count(), idle=!v.animation;
+      view.blend=1;
+      v.refresh();
+      const last=v.main.toDataURL(), hits=v.hits, outer=v.outer;
+      // The main canvas has a new size, but the tray has no usable layout yet.
+      root.style.width='530px';
+      v.tray.getBoundingClientRect=()=>({width:0,height:0});
+      v.draw();
+      const retained=last===v.main.toDataURL() && v.hits===hits && v.outer===outer;
+      delete v.tray.getBoundingClientRect;
+      v.draw();
+      const replaced=last!==v.main.toDataURL() && v.hits!==hits && v.outer!==outer && !v.retry;
+      return {before,mid,held,landing,settled,back,idle,retained,replaced};
+    }finally{v.stop();v.observer.disconnect();root.remove()}
+  })()`);
+  assert.equal(result.before, 20);
+  assert.equal(result.mid, result.before);
+  assert(result.held && result.landing === result.before, 'A redraw must hold the moving source');
+  assert(result.settled > 0 && result.settled < result.before, 'Loose opacity applies on landing');
+  assert(result.idle && result.back === result.before, 'Rapid inverse turns play and settle in order');
+  assert(result.retained && result.replaced, 'Main, tray and picking must advance together');
+  console.log('PASS: retained puzzle frames, rapid turns and delayed tray layout');
+}
 async function testPiecePresentation() {
   // Sample the interior of each model with Demo off, on, and with highlighting disabled.
   await check(
@@ -618,6 +679,7 @@ try {
   );
   await delay(200);
   await screenshot('home');
+  await testFrameRetention();
   await evaluate(`(()=>{
     document.getElementById('demo').click();
     document.getElementById('demoPause').click();

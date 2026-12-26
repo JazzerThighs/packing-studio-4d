@@ -113,6 +113,14 @@ Each run owns a temporary camera and focus, a worker, a timer and a generation I
 
 ## Appearance
 
+### Frame presentation and turns
+
+The viewport keeps its last complete image on the visible canvas. It prepares the next scene, any folded or projected surface blend, and the +W inset on reusable canvases. Once both drawings are ready it copies them to the screen and publishes their hit regions together. A missing layout size defers the frame until resize. A drawing error leaves the previous image in place and offers a retry.
+
+History records moves immediately. The viewport plays consecutive turns in order, using the original piece models, motifs and opacity through the end of each motion. It then displays the settled geometry with any new joins and whole or loose classifications. A turn through W exchanges stickers in the fixed +W inset with a crossfade. Other projected turns rotate the affected units in the inset alongside the main view.
+
+Camera and pointer changes share one pending animation frame. Demo and solver playback wait for both the configured interval and the displayed turn to finish. Pause, undo and navigation discard pending animation work. Disabling animations or requesting reduced motion still uses the same staged drawing path.
+
 ### Tengen physical joins
 
 All 4,336 placements were checked on all 16 physical layouts. This covers every rotated placement because the set of placements is closed under rotation. Every 3D face contact in these layouts is a genuine 4D edge. Folding can still change angles or hide an edge of a cycle. Among physically connected sets, the following counts measure changes between the selected shape and the raw 3D arrangement. The unit is one placement on one layout.

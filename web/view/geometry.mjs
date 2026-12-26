@@ -1,4 +1,4 @@
-import { puzzle as e, manifest } from '../core/geometry.mjs';
+import { puzzle as e, physical, manifest } from '../core/geometry.mjs';
 import { finSetup, physicalStep } from '../core/physical-controls.mjs';
 import { cellName, cells, turns } from '../core/moves.mjs';
 import { motifs } from './gameboy.mjs';
@@ -62,6 +62,11 @@ export function cellGroups(items) {
   return groups;
 }
 
+function physicalPoint(board, j) {
+  const [x, y, z] = board.xyz[j];
+  return [x - 3.5, y, z];
+}
+
 export function model(s, shapeRule = defaultShapeRule) {
   const board = e.boards[s.board],
     T = e.remap(s.groups, e.rotations[s.rotation]),
@@ -87,12 +92,11 @@ export function model(s, shapeRule = defaultShapeRule) {
     if (!board.valid.has(e.key(g))) split.push(owner);
     const fragments = physicalFragments(g, board, forms[owner].points);
     g.forEach((j, unit) => {
-      const [x, y, z] = board.xyz[j];
       items.push({
         j,
         unit,
         owner,
-        pos: [x - 3.5, y, z],
+        pos: physicalPoint(board, j),
         kind: kinds[owner],
         pattern: patterns[owner],
         fragment: fragments[unit],
@@ -188,6 +192,9 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
   const items = [],
     tray = [],
     pieces = [];
+  // A turn through W exchanges stickers with another cell. The fixed +W
+  // inset can dissolve between those two sets while the main view turns.
+  const incoming = motion && (motion.i === 3 || motion.j === 3) ? [] : null;
   const settled = dock(t) === 1;
   const spacing = 1 + style.gap / 150;
   for (const item of source.items) {
@@ -201,6 +208,10 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
             ? !!(motion.layers & (1 << (1 - p[motion.axis] * motion.side)))
             : p[motion.axis] === motion.side));
     const rotate = (v) => (active ? spin(v, motion.i, motion.j, motion.angle * progress) : v);
+    if (incoming) {
+      const q = active ? spin(p, motion.i, motion.j, motion.angle).map(Math.round) : p;
+      if (q[3] === 1) incoming.push({ ...item, facet: 3, cell: 'Outer', pos: q.slice(0, 3) });
+    }
     let rank = 0;
     for (const a of dims)
       if (p[a]) {
@@ -209,8 +220,19 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
         const normal = orient(rotate(dims.map((k) => +(k === a) * p[a])), style);
         const local = [0, 1, 2].map((k) => (k === a ? 3 : k));
         const visible = style.cull ? 1 - smooth((normal[3] - 0.36) / 0.14) : 1;
-        if (a === 3 && p[a] > 0)
-          tray.push({ ...item, facet: a, cell, motionPart: active ? 'turn' : '', pos: p.slice(0, 3) });
+        if (a === 3 && p[a] > 0) {
+          // The +W inset has its own XYZ camera. Rotate both the centers and
+          // their local axes, keeping joined surfaces in the source lattice.
+          const lattice = p.slice(0, 3);
+          const tile = { ...item, facet: a, cell, pos: lattice };
+          if (active && motion.i !== 3 && motion.j !== 3) {
+            tile.lattice = lattice;
+            tile.pos = rotate(lattice);
+            tile.basis = basis.map(rotate);
+            tile.motionPart = 'turn';
+          }
+          tray.push(tile);
+        }
         const first = rank++ === 0;
         if (settled && visible < 0.001) continue;
         // Camera and puzzle rotations are linear before perspective division.
@@ -278,7 +300,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
     unfold(pieces, t, cam, style);
     return { items: items.filter((tile) => tile.alpha >= 0.001), tray };
   }
-  return { items, tray };
+  return { items, tray, incoming };
 }
 
 // Keep rigid parts together during regrips. The move table supplies the
@@ -290,17 +312,17 @@ function carrySlices(from, to) {
   return (u) => {
     const lift = smooth(4 * Math.min(u, 1 - u));
     const travel = smooth(2 * u - 0.5);
-    return to.items.map((item, i) => {
-      const a = from.items[i].pos,
-        pos = mixPoint(a, item.pos, travel);
+    return from.items.map((item, i) => {
+      const a = item.pos,
+        pos = mixPoint(a, to.items[i].pos, travel);
       pos[1] += ((carried[i] ? 4.2 : 0) - drop) * lift;
       return { ...item, pos, lattice: a, motionPart: carried[i] ? 'slice' : 'body' };
     });
   };
 }
 
-function finMotion(a, item, flip) {
-  const b = item.pos;
+function finMotion(item, b, flip) {
+  const a = item.pos;
   // A flip hinges each corner around the outside of the fin. A slide
   // swings each complete strip over to the next magnetic position.
   const axis = Math.abs(a[1]) === 2 ? 1 : 2;
@@ -318,8 +340,8 @@ function finMotion(a, item, flip) {
 
 // For a prepared Y or Z gyro, the three-layer and five-layer sections
 // counter-rotate. Seat the four edge strips around the corners afterwards.
-function sideGyro(a, item, side, cell) {
-  const b = item.pos;
+function sideGyro(item, b, side, cell) {
+  const a = item.pos;
   const axis = cell === 'Up' || cell === 'Down' ? 1 : 2;
   const part = a[0] * side < -1 ? -1 : 1;
   const center = [side * (part < 0 ? -2.5 : 1.5), 0, 0];
@@ -342,9 +364,10 @@ function sideGyro(a, item, side, cell) {
 
 // The long side of a half turn swings about the inner slice. The outer
 // strip and any off-center fin then travel back to their mounting points.
-function halfTurn(a, item, pivot, axes, normal, sign, direction) {
+function halfTurn(item, b, pivot, axes, normal, sign, direction) {
+  const a = item.pos;
   const local = sub3(a, pivot);
-  const shift = item.pos[0] - (pivot[0] - local[0]);
+  const shift = b[0] - (pivot[0] - local[0]);
   return (u) => {
     const angle = Math.PI * smooth(u / 0.6);
     const pos = add3(pivot, spin(local, ...axes, angle * direction));
@@ -375,6 +398,14 @@ export function physicalPivot(board, cell) {
 }
 
 export function physicalMotion(old, from, to, action) {
+  // A solver or projection control may request the same turn by its 4D
+  // index. Use the physical arc whenever the displayed permutation agrees.
+  if (typeof action === 'number') {
+    const match = Object.keys(physical.states[old.board]).find((name) =>
+      from.items.every((t, i) => physical.maps[name][t.j] === to.items[i].j),
+    );
+    if (match) action = match;
+  }
   const direction = action?.direction ?? 1;
   const command = action;
   action = action?.physical ?? action;
@@ -382,12 +413,46 @@ export function physicalMotion(old, from, to, action) {
   const { outer } = manifest.raw_configurations[old.board];
   if (action === 'Transfer' || action === 'Gyro-Left' || action === 'Gyro-Right') return carrySlices(from, to);
   const setup = finSetup(old.board, action);
-  if (dir === '180' && setup?.[0] === 'Flip' && to.board !== from.board) {
-    const aligned = physicalStep(old, 'Flip');
-    const middle = model(aligned, from.shapeRule);
-    const flip = physicalMotion(old, from, middle, 'Flip');
-    const turn = physicalMotion(aligned, middle, to, command);
-    return (u) => (u < 0.3 ? flip(u / 0.3) : turn((u - 0.3) / 0.7));
+  if (setup?.length) {
+    // Align the fins before a half-turn or side gyro. Direct table commands
+    // keep the original scaffold, so reverse the setup on the landing slots.
+    // Prepared grips already include the new scaffold in their result.
+    const prepare = [],
+      restore = [];
+    let aligned = old,
+      entry = from,
+      exit = to;
+    for (const step of setup) {
+      const next = physicalStep(aligned, step);
+      const board = e.boards[next.board];
+      const onBoard = (slots) => ({
+        board,
+        items: from.items.map((item, i) => ({ ...item, pos: physicalPoint(board, slots.items[i].j) })),
+      });
+      const start = onBoard(from);
+      prepare.push(physicalMotion(aligned, entry, start, step));
+      if (from.board === to.board) {
+        const end = onBoard(to);
+        const inverse = { SlideLeft: 'SlideRight', SlideRight: 'SlideLeft' }[step] ?? step;
+        restore.unshift(physicalMotion(next, end, exit, inverse));
+        exit = end;
+      }
+      aligned = next;
+      entry = start;
+    }
+    const turn = physicalMotion(aligned, entry, exit, command);
+    const pad = restore.length ? 0.25 : 0.3;
+    const end = restore.length ? 1 - pad : 1;
+    function sequence(parts, u) {
+      const t = u * parts.length;
+      const i = Math.min(Math.floor(t), parts.length - 1);
+      return parts[i](t - i);
+    }
+    return (u) => {
+      if (u < pad) return sequence(prepare, u / pad);
+      if (restore.length && u > end) return sequence(restore, (u - end) / pad);
+      return turn((u - pad) / (end - pad));
+    };
   }
   const ready = setup?.length === 0;
   const half = dir === '180' && ready ? cells.indexOf(cell) : -1;
@@ -400,19 +465,26 @@ export function physicalMotion(old, from, to, action) {
         ? dir.split('').map((a) => 'XYZ'.indexOf(a))
         : null;
   const pivot = physicalPivot(old.board, cell);
-  const arcs = to.items.map((item, i) => {
-    const a = from.items[i].pos,
-      b = item.pos;
-    if (cell === 'Gyro' && ready) return sideGyro(a, item, outer, dir);
+  // Only borrow positions from the destination. A joined piece can become
+  // loose (or change motif, opacity or model) on landing, including units
+  // that never move. Keep every unit in its source style until then.
+  const index = cells.indexOf(cell);
+  const arcs = from.items.map((item, i) => {
+    const a = item.pos,
+      b = to.items[i].pos;
+    if (cell === 'Gyro' && ready) return sideGyro(item, b, outer, dir);
     if (half >= 0) {
       const normal = half >> 1,
         sign = half % 2 ? 1 : -1;
-      if (e.pts[from.items[i].j][normal] === sign)
-        return halfTurn(a, item, pivot, axes, normal, sign, direction);
+      if (e.pts[item.j][normal] === sign) return halfTurn(item, b, pivot, axes, normal, sign, direction);
     }
-    if (String(a) === String(b)) return () => item;
+    // A cubie on the rotation axis stays in place but turns with its
+    // neighbors. Splitting it off breaks the merged mesh during the turn.
+    const rotates =
+      axes && (cell === 'Roll' || (index >= 0 && e.pts[item.j][index >> 1] === (index % 2 ? 1 : -1)));
+    if (!rotates && a.every((v, k) => v === b[k])) return () => ({ ...item });
     if (action === 'Flip' || action === 'SlideLeft' || action === 'SlideRight')
-      return finMotion(a, item, action === 'Flip');
+      return finMotion(item, b, action === 'Flip');
     if (axes) {
       const local = sub3(a, pivot);
       for (const angle of dir === '180' ? [Math.PI] : [Math.PI / 2, -Math.PI / 2]) {

@@ -46,6 +46,7 @@ export function solverUI({ read, refresh, notify, playingFrame }) {
     $('stepNext').disabled = index === path.length;
   }
   function stop(reset = true) {
+    if (!reset && timer && program.index === program.path.length) alignEnd();
     clearTimeout(timer);
     timer = 0;
     if (reset) program = null;
@@ -87,23 +88,33 @@ export function solverUI({ read, refresh, notify, playingFrame }) {
     const pos = b.current;
     commit(b, apply(pos, id), turns[inFrame(id, pos.rotation)].name);
   }
-  function tick() {
+  function schedule(delay, frame) {
+    const id = setTimeout(async () => {
+      if (frame) await frame;
+      // Pause, seek or a new solution may have superseded this frame.
+      if (timer === id) tick();
+    }, delay);
+    timer = id;
+  }
+  async function tick() {
     const { w, settings } = read(),
       b = w.boards[0],
       old = b.current;
     const id = program.path[program.index++];
     step(b, id);
     progress();
+    const delay = settings.playMs;
+    const frame = playingFrame(old, id, delay);
     if (program.index === program.path.length) {
+      const pending = timer;
+      if (frame) await frame;
+      if (timer !== pending) return;
       stop(false);
-      alignEnd();
       refresh();
       notify('Verified path complete · ' + program.path.length + ' turns');
       return;
     }
-    const delay = settings.playMs;
-    playingFrame(old, id, delay);
-    timer = setTimeout(tick, delay);
+    schedule(delay, frame);
   }
   function start() {
     const { w, settings } = read(),
@@ -130,7 +141,7 @@ export function solverUI({ read, refresh, notify, playingFrame }) {
         };
       }
       w.active = 0;
-      timer = setTimeout(tick, settings.playMs);
+      schedule(settings.playMs);
       refresh();
     } catch (err) {
       notify(err.message);

@@ -173,6 +173,75 @@ test('physical units, repeated 4D stickers, the +W tray and reconstructions shar
   }
 });
 
+test('turns keep source models through landing and rotate cubies on the cell axis', () => {
+  const start = shapeExample();
+  const source = model(start);
+  for (const action of ['Outer-ZY', 'Left-XZ', 'Roll-YZ', 'Up-180', 'Gyro-Up', 'Transfer']) {
+    for (const next of [apply(start, action), preparedTurn(start, action)]) {
+      const target = model(next);
+      const motion = physicalMotion(start, source, target, action);
+      for (const u of [0, 0.2, 0.5, 0.85, 1]) {
+        const frame = motion(u);
+        for (const [i, item] of frame.entries()) {
+          const original = source.items[i];
+          for (const key of ['j', 'kind', 'pattern', 'fragment', 'owner', 'unit'])
+            assert.equal(item[key], original[key], action + ' changed ' + key);
+          assert(!String(item.motionPart).startsWith('lift/'), action);
+          if (u === 0 || u === 1)
+            assert(Math.hypot(...sub3(item.pos, (u ? target : source).items[i].pos)) < 1e-7, action);
+        }
+        if (action === 'Outer-ZY' || action === 'Left-XZ') {
+          const cell = cells.indexOf(action.split('-')[0]);
+          const group = cellGroups(frame)[cell];
+          assert.equal(group.length, 27);
+          assert(group.every((item) => item.basis && item.motionPart === group[0].motionPart));
+        }
+      }
+    }
+  }
+});
+
+test('multi-step gyros restore the fins at the landing slots without position jumps', () => {
+  // These layouts require a flip followed by a slide or outer transfer.
+  for (const board of [0, 8]) {
+    const source = { ...shapeExample(), board };
+    const before = model(source);
+    const motion = physicalMotion(source, before, model(apply(source, 'Gyro-Up')), 'Gyro-Up');
+    let last = before.items;
+    for (let i = 1; i <= 256; i++) {
+      const frame = motion(i / 256);
+      assert(
+        frame.every((t, j) => Math.hypot(...sub3(t.pos, last[j].pos)) < 1),
+        'Jump at frame ' + i,
+      );
+      last = frame;
+    }
+  }
+});
+
+test('the +W inset follows every projected turn, including exchanges through W', () => {
+  const state = shapeExample();
+  const source = model(state);
+  const style = defaults().explorer;
+  const cam = cameras(style);
+  for (const turn of turns) {
+    const { tray, incoming } = stickerScene(source, 1, cam, style, turn, 1);
+    const actual = incoming ?? tray;
+    const expected = stickerScene(model(apply(state, turn.id)), 1, cam, style).tray;
+    assert.equal(actual.length, 27);
+    for (const [i, item] of actual.entries()) {
+      assert.equal(item.owner, expected[i].owner);
+      assert.equal(item.unit, expected[i].unit);
+      assert(Math.hypot(...sub3(item.pos, expected[i].pos)) < 1e-7, turn.name);
+    }
+    if (turn.cell === cells.indexOf('Outer')) {
+      const halfway = stickerScene(source, 1, cam, style, turn, 0.5).tray;
+      assert.equal(halfway.filter((t) => Math.hypot(...sub3(t.pos, t.lattice)) > 1e-7).length, 24);
+      assert(halfway.every((t) => t.basis));
+    }
+  }
+});
+
 test('block surfaces remove only the covered area and separate motion, owner and cell', () => {
   const items = [
     [0, 0, 0],

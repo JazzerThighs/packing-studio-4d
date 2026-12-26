@@ -40,7 +40,33 @@ function shade(hex, light) {
   const value = (channel(rgb >> 16) << 16) | (channel(rgb >> 8) << 8) | channel(rgb);
   return '#' + value.toString(16).padStart(6, '0');
 }
-export function paint(
+// A visible canvas is the cache of its last complete frame. Never clear or
+// resize it while building meshes. 'copy' replaces transparent pixels too.
+export function present(canvas, buffer) {
+  const ctx = canvas.getContext('2d');
+  if (canvas.width !== buffer.width) canvas.width = buffer.width;
+  if (canvas.height !== buffer.height) canvas.height = buffer.height;
+  ctx.save();
+  ctx.resetTransform();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'copy';
+  ctx.drawImage(buffer, 0, 0);
+  ctx.restore();
+}
+
+// The smaller previews can share one scratch canvas. The puzzle viewport
+// stages the main scene and +W separately, then presents them together.
+let previewBuffer;
+export function paint(canvas, cam, items, links, options) {
+  const rect = options.rect ?? canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return [];
+  previewBuffer ??= document.createElement('canvas');
+  const hits = paintFrame(previewBuffer, cam, items, links, { ...options, rect });
+  present(canvas, previewBuffer);
+  return hits;
+}
+
+export function paintFrame(
   canvas,
   cam,
   items,
@@ -60,20 +86,21 @@ export function paint(
     guide = null,
     choice = null,
     tour = null,
-    rect = canvas.getBoundingClientRect(),
+    rect,
   },
 ) {
   const w = rect.width,
     h = rect.height;
-  if (!w || !h) return [];
   const ratio = Math.min(quality, window.devicePixelRatio || 1);
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(h * ratio);
   }
   let c = canvas.getContext('2d');
+  if (!c || c.isContextLost?.()) throw Error('Canvas unavailable');
+  c.resetTransform();
+  c.clearRect(0, 0, canvas.width, canvas.height);
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
-  c.clearRect(0, 0, w, h);
   const spacing = mini || tray ? 1 : 1 + style.gap / 150;
   // Allow for the full sweep in the short dimension instead of changing
   // magnification as a protruding unit turns towards or away from the viewer.

@@ -547,6 +547,13 @@ canvas:active {
   flex: 1;
   height: 0;
 }
+.retryFrame {
+  position: absolute;
+  z-index: 3;
+  bottom: 12px;
+  max-width: 96%;
+  background: var(--panel);
+}
 .cellLabels {
   position: absolute;
   inset: 0;

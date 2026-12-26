@@ -129,7 +129,7 @@ const panel = inspector({
   move,
   preview(map) {
     views[0].preview = map;
-    views[0].draw();
+    views[0].invalidate();
   },
   setFocus: (value) => {
     demo.stop(false);
@@ -146,9 +146,10 @@ const panel = inspector({
   },
 });
 function playingFrame(old, id, duration) {
-  views[0].refresh(old, id, animated() && duration >= 60 ? duration * 0.8 : 0);
+  const ready = views[0].refresh(old, id, animated() && duration >= 60 ? duration * 0.8 : 0);
   status();
   scheduleSave();
+  return ready;
 }
 const solver = solverUI({ read, refresh, notify, playingFrame });
 demo = explorerDemo({
@@ -189,13 +190,14 @@ const choose = picker({
   },
   generate,
 });
-function stop() {
+function stop({ keepTurns = false } = {}) {
+  const continueManual = keepTurns && !solver.playing() && !demo.active();
   demo.stop(false);
   solver.stop();
   cancelAnimationFrame(morph);
   morph = 0;
   for (const view of views) {
-    view.stop();
+    if (!continueManual) view.stop();
     view.preview = null;
   }
 }
@@ -221,10 +223,11 @@ function visibleCameras() {
 function zoom(factor, i = work().active) {
   const w = work();
   visibleCameras().forEach((cam, j) => {
-    if (j === i || data.settings.sync) cam.zoom = Math.min(300, Math.max(30, cam.zoom * factor));
+    if (j !== i && !data.settings.sync) return;
+    cam.zoom = Math.min(300, Math.max(30, cam.zoom * factor));
+    views[j].invalidate();
   });
   $('zoom').textContent = Math.round(visibleCameras()[w.active].zoom) + '%';
-  draw();
   scheduleSave();
 }
 function orbit(i, x, y) {
@@ -234,8 +237,8 @@ function orbit(i, x, y) {
     if (j !== i && !data.settings.sync) return;
     if (w.blend < 1) cam.physical = drag(cam.physical, x * k, y * k);
     if (w.blend > 0) cam.hyper = drag(cam.hyper, x * k, y * k);
+    views[j].invalidate();
   });
-  draw();
   scheduleSave();
 }
 function select(i, cell, source = work().active) {
@@ -292,7 +295,7 @@ function mount(i) {
 }
 views.push(mount(0), mount(1));
 function executeTurn({ next, name, action, cell }) {
-  stop();
+  stop({ keepTurns: true });
   const w = work(),
     b = w.boards[0],
     old = b.current;
@@ -453,6 +456,9 @@ function refresh(old = null, action = null, skipQuick = false) {
     button.setAttribute('aria-pressed', String(i === w.active));
     v.root.querySelector('.scene').setAttribute('aria-label', m.labels[i] + ' puzzle');
     v.root.classList.toggle('inactive', i !== w.active);
+    // A manual move changes only Start A. Target B keeps its own cached
+    // image and ResizeObserver, even if the active board changed.
+    if (old && i === 1 && v.state === w.boards[i].current && !v.retry) continue;
     v.refresh(i === 0 ? old : null, action, animated() ? prefs.turnMs : 0);
   }
   status();
@@ -465,7 +471,7 @@ function move(action, original = false) {
     notify('Try an off-axis unit or use the Turns tab.');
     return;
   }
-  stop();
+  stop({ keepTurns: true });
   const w = work(),
     b = w.boards[0],
     old = b.current;

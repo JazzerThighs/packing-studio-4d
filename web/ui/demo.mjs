@@ -69,10 +69,12 @@ export function explorerDemo({
     stop();
     notify(message);
   }
-  function later(next, delay) {
+  function later(next, delay, frame) {
     const epoch = run.epoch;
     run.next = next;
-    run.timer = setTimeout(() => {
+    run.timer = setTimeout(async () => {
+      // A slow frame may outlast the speed setting. Do not skip its landing.
+      if (frame) await frame;
       if (run?.epoch !== epoch || run.paused) return;
       if (run.w !== read().w || run.board !== run.w.boards[0] || run.board.current !== run.expected) {
         stop();
@@ -198,8 +200,7 @@ export function explorerDemo({
       s.expected = b.current;
       s.action = s.physicalView ? describe(action) : name;
       $('demoAction').textContent = s.action;
-      playingFrame(old, action, delay);
-      later(step, delay);
+      later(step, delay, playingFrame(old, action, delay));
       return;
     }
     if (s.filter.shapeRule === 'unfoldable') {
