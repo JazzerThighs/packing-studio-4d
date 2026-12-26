@@ -1,4 +1,5 @@
 import { physical } from './core/geometry.mjs';
+import { preparedTurn } from './core/physical-controls.mjs';
 import { turns, cells, turnFromDisplay } from './core/moves.mjs';
 import {
   modes,
@@ -22,7 +23,7 @@ import {
   commit,
   travel,
 } from './core/workspace.mjs';
-import { cameras, drag, smooth } from './view/geometry.mjs';
+import { cameras, drag } from './view/geometry.mjs';
 import { Viewport } from './view/viewport.mjs';
 import { $, icon, optionList, download, mountIcons } from './ui/icons.mjs';
 import { defaults } from './ui/startup-defaults.mjs';
@@ -266,7 +267,6 @@ function mount(i) {
         view: tour ? 'model' : w.view,
         selected: tour ? tour.owner : w.selected,
         tour,
-        cell: w.cell,
         quality: data.settings.quality,
         style: data.settings[mode().profiles[i]],
         canTurn: i === 0 && data.settings.gesture === 'turn' && !solver.playing() && !morph,
@@ -276,11 +276,31 @@ function mount(i) {
       select: (owner, cell) => select(owner, cell, i),
       drag: (x, y) => orbit(i, x, y),
       zoom: (factor) => zoom(factor, i),
-      turn: move,
+      turn(choice) {
+        if (!choice) {
+          notify('Start farther from the center and drag around the cell.');
+          return;
+        }
+        const { action, cell, direction } = choice;
+        if (typeof action === 'number') return move(action);
+        const next = preparedTurn(work().boards[0].current, action);
+        if (next)
+          executeTurn({ next, name: action, cell: cells[cell], action: { physical: action, direction } });
+      },
     },
   );
 }
 views.push(mount(0), mount(1));
+function executeTurn({ next, name, action, cell }) {
+  stop();
+  const w = work(),
+    b = w.boards[0],
+    old = b.current;
+  w.active = 0;
+  if (cell) w.cell = cell;
+  commit(b, next, name);
+  refresh(old, action);
+}
 let gripHint = '';
 const keys = keyboard({
   read() {
@@ -289,16 +309,7 @@ const keys = keyboard({
     return state;
   },
   notify,
-  execute({ next, name, action, cell }) {
-    stop();
-    const w = work(),
-      b = w.boards[0],
-      old = b.current;
-    w.active = 0;
-    if (cell) w.cell = cell;
-    commit(b, next, name);
-    refresh(old, action);
-  },
+  execute: executeTurn,
   preview(cell, title) {
     gripHint = title;
     views[0].grip = cell;
@@ -371,7 +382,7 @@ function syncProjection() {
           ? 'XY planes by Z and W · Select any unit to inspect its set'
           : 'Physical X slices · +Y up and +Z right'
       : (data.settings.gesture === 'turn'
-          ? 'Drag a piece to turn · Right-drag to orbit'
+          ? 'Drag a cell to turn · Right-drag to orbit'
           : 'Drag to orbit · Scroll or pinch to zoom') + ' · Tap to inspect');
 }
 function status() {
@@ -602,7 +613,8 @@ function foldTo(dest) {
     duration = Math.max(120, Math.abs(dest - from) * data.settings.foldMs);
   function step(now) {
     const t = (now - start) / duration;
-    w.blend = from + (dest - from) * smooth(t);
+    // The cut, flight and docking stages each ease their own motion.
+    w.blend = from + (dest - from) * Math.min(1, Math.max(0, t));
     if (t >= 1) {
       w.blend = dest;
       morph = 0;

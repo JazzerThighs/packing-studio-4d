@@ -25,3 +25,11 @@ export function physicalStep(state, action) {
     throw Error('Physical move unavailable in this fin layout: ' + action);
   return physical.step(state, action);
 }
+
+// Mouse and keyboard commands include any necessary fin preparation in
+// the same undo entry. Demo still executes the primitive steps separately.
+export function preparedTurn(state, action) {
+  const setup = finSetup(state.board, action);
+  if (!setup) return null;
+  return physicalStep(setup.reduce(physicalStep, state), action);
+}

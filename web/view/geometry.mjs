@@ -1,9 +1,10 @@
 import { puzzle as e, manifest } from '../core/geometry.mjs';
-import { finSetup } from '../core/physical-controls.mjs';
+import { finSetup, physicalStep } from '../core/physical-controls.mjs';
 import { cellName, cells, turns } from '../core/moves.mjs';
 import { motifs } from './gameboy.mjs';
 import { pieceGeometry, defaultShapeRule, distance2 } from '../core/shapes.mjs';
 import { physicalFragments } from './physical-joins.mjs';
+import { dock, unfold } from './unfold.mjs';
 import { pieceStyle } from '../ui/startup-defaults.mjs';
 
 export const add3 = (p, q) => p.map((v, i) => v + q[i]),
@@ -181,17 +182,17 @@ export function inferMotion(before, after) {
         }
   return null;
 }
-// Separate each unit into one sticker per incident signed cell, continuously
-// interpolating all eight vertices from the folded representation.
+// Calculate the exact projection first. A partial fold uses the same sticker
+// identities and destinations, with one independent frame per signed cell.
 export function stickerScene(source, t, cam, style, motion = null, progress = 0) {
   const items = [],
-    tray = [];
-  const spacing = 1 + style.gap / 150,
-    spread = smooth((t - 0.08) / 0.85),
-    peel = smooth(t / 0.29);
-  const zoomOut = 1 - 0.17 * Math.sin(t * Math.PI);
+    tray = [],
+    pieces = [];
+  const settled = dock(t) === 1;
+  const spacing = 1 + style.gap / 150;
   for (const item of source.items) {
     const model = pieceStyle(style, item.kind);
+    const base = settled ? null : project(mul3(item.pos, spacing), cam.physical);
     const p = e.pts[item.j],
       active =
         motion &&
@@ -211,11 +212,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
         if (a === 3 && p[a] > 0)
           tray.push({ ...item, facet: a, cell, motionPart: active ? 'turn' : '', pos: p.slice(0, 3) });
         const first = rank++ === 0;
-        const alpha = (first ? 1 : smooth(t / 0.24)) * (1 - (1 - visible) * smooth((t - 0.18) / 0.42));
-        if (alpha < 0.001) continue;
-        const base = project(mul3(item.pos, spacing), cam.physical);
-        const offset = mul3(project(normal.slice(0, 3), cam.hyper), 0.66 * Math.sin(Math.PI * t));
-        const radius = mix(0.473, style.size / 200, peel);
+        if (settled && visible < 0.001) continue;
         // Camera and puzzle rotations are linear before perspective division.
         // Compute them once per sticker, including its local basis. In particular,
         // a relief vertex never needs a new 4D rotation or trigonometry.
@@ -240,9 +237,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
           const factor = style.distance / Math.max(0.1, style.distance - denom);
           const out = [];
           for (let i = 0; i < 3; i++) {
-            const end = (origin[i] + x[i] * u + y[i] * v + z[i] * w) * factor;
-            const begin = base[i] + cam.physical[0][i] * u + cam.physical[1][i] * v + cam.physical[2][i] * w;
-            out.push((mix(begin, end, spread) + offset[i]) * zoomOut);
+            out.push((origin[i] + x[i] * u + y[i] * v + z[i] * w) * factor);
           }
           return out;
         }
@@ -255,18 +250,33 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
           pos: vertex([0, 0, 0]),
           vertex,
           cellVertex: fixed ? (delta) => vertex(delta, movingAxes) : vertex,
-          settled: spread === 1,
+          settled,
           // Perspective denominator relative to the sticker center.
           perspectiveAxis:
             model.modelShape === 'solids'
-              ? axes.map((row) => (row[3] * spread) / (style.distance - origin[3]))
+              ? axes.map((row) => row[3] / Math.max(0.1, style.distance - origin[3]))
               : undefined,
-          alpha,
-          radius,
+          alpha: visible,
+          radius: style.size / 200,
           first,
         };
         items.push(tile);
+        if (!settled)
+          pieces.push({
+            tile,
+            base,
+            axes,
+            origin,
+            model: model.modelShape,
+            index: 2 * a + Number(p[a] > 0),
+            normal: [...project(normal.slice(0, 3), cam.hyper), normal[3]],
+            visible,
+          });
       }
+  }
+  if (!settled) {
+    unfold(pieces, t, cam, style);
+    return { items: items.filter((tile) => tile.alpha >= 0.001), tray };
   }
   return { items, tray };
 }
@@ -332,32 +342,54 @@ function sideGyro(a, item, side, cell) {
 
 // The long side of a half turn swings about the inner slice. The outer
 // strip and any off-center fin then travel back to their mounting points.
-function halfTurn(a, item, pivot, axes, normal, sign) {
+function halfTurn(a, item, pivot, axes, normal, sign, direction) {
   const local = sub3(a, pivot);
   const shift = item.pos[0] - (pivot[0] - local[0]);
   return (u) => {
     const angle = Math.PI * smooth(u / 0.6);
-    const pos = add3(pivot, spin(local, ...axes, angle));
+    const pos = add3(pivot, spin(local, ...axes, angle * direction));
     const seat = smooth((u - 0.6) / 0.4);
     pos[0] += shift * seat;
     pos[normal] += sign * (0.65 * Math.sin(angle) + Math.abs(shift) * 0.25 * Math.sin(Math.PI * seat));
     return {
       ...item,
       pos,
-      basis: basis.map((v) => spin(v, ...axes, angle)),
+      basis: basis.map((v) => spin(v, ...axes, angle * direction)),
       lattice: a,
       motionPart: 'half/' + shift,
     };
   };
 }
 
+// Both pointing and animation use the displayed scaffold, including after
+// the outer slice changes sides. A half turn swings about the inner slice.
+export function physicalPivot(board, cell) {
+  const { outer } = manifest.raw_configurations[board];
+  const x = -outer / 2;
+  if (cell === 'Outer') return [outer * 3.5, 0, 0];
+  if (cell === 'Left' || cell === 'Right') return [x + (cell === 'Left' ? -2 : 2), 0, 0];
+  const index = cells.indexOf(cell);
+  const pivot = [x, 0, 0];
+  if (index >= 2 && index < 6) pivot[index >> 1] = index % 2 ? 1 : -1;
+  return pivot;
+}
+
 export function physicalMotion(old, from, to, action) {
+  const direction = action?.direction ?? 1;
+  const command = action;
+  action = action?.physical ?? action;
   const [cell, dir] = String(action).split('-');
   const { outer } = manifest.raw_configurations[old.board];
   if (action === 'Transfer' || action === 'Gyro-Left' || action === 'Gyro-Right') return carrySlices(from, to);
-  // A manual keyboard shortcut may include a preparatory move in the same
-  // frame. Animate the rigid sections only when the fins are already aligned.
-  const ready = finSetup(old.board, action)?.length === 0;
+  const setup = finSetup(old.board, action);
+  if (dir === '180' && setup?.[0] === 'Flip' && to.board !== from.board) {
+    const aligned = physicalStep(old, 'Flip');
+    const middle = model(aligned, from.shapeRule);
+    const flip = physicalMotion(old, from, middle, 'Flip');
+    const turn = physicalMotion(aligned, middle, to, command);
+    return (u) => (u < 0.3 ? flip(u / 0.3) : turn((u - 0.3) / 0.7));
+  }
+  const ready = setup?.length === 0;
   const half = dir === '180' && ready ? cells.indexOf(cell) : -1;
   const axes =
     dir === '180'
@@ -367,7 +399,7 @@ export function physicalMotion(old, from, to, action) {
       : dir && /^[XYZ]{2}$/.test(dir)
         ? dir.split('').map((a) => 'XYZ'.indexOf(a))
         : null;
-  const pivot = [-outer / 2 + (cell === 'Right' ? 2 : cell === 'Left' ? -2 : 0), 0, 0];
+  const pivot = physicalPivot(old.board, cell);
   const arcs = to.items.map((item, i) => {
     const a = from.items[i].pos,
       b = item.pos;
@@ -375,7 +407,8 @@ export function physicalMotion(old, from, to, action) {
     if (half >= 0) {
       const normal = half >> 1,
         sign = half % 2 ? 1 : -1;
-      if (e.pts[from.items[i].j][normal] === sign) return halfTurn(a, item, pivot, axes, normal, sign);
+      if (e.pts[from.items[i].j][normal] === sign)
+        return halfTurn(a, item, pivot, axes, normal, sign, direction);
     }
     if (String(a) === String(b)) return () => item;
     if (action === 'Flip' || action === 'SlideLeft' || action === 'SlideRight')

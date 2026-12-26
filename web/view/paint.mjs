@@ -7,6 +7,8 @@ import { blockSurfaces } from './surfaces.mjs';
 import { composite } from './composite.mjs';
 import { relief } from './gameboy.mjs';
 import { cellOutline, outlinePass, enabled } from './outlines.mjs';
+import { departure, dock } from './unfold.mjs';
+import { drawRings } from './turn-guides.mjs';
 import { colorFor, pieceStyle } from '../ui/startup-defaults.mjs';
 
 // Mesh each style independently, then use one depth order for painting,
@@ -55,11 +57,13 @@ export function paint(
     preview = null,
     anchor = null,
     highlight = null,
+    guide = null,
+    choice = null,
     tour = null,
+    rect = canvas.getBoundingClientRect(),
   },
 ) {
-  const rect = canvas.getBoundingClientRect(),
-    w = rect.width,
+  const w = rect.width,
     h = rect.height;
   if (!w || !h) return [];
   const ratio = Math.min(quality, window.devicePixelRatio || 1);
@@ -85,14 +89,18 @@ export function paint(
     );
   const fit = (pad, margin) => Math.min(w / (2 * extent(0) + pad), h / (2 * extent(1) + pad)) * margin;
   const folded = Math.min(w / 9.35, h / 7.45) / (1 + 0.77 * (spacing - 1));
-  const projected = Math.min(w, h) / (2 * style.spread + 2.6);
   function viewScale() {
     if (mini) return fit(1.75, 0.86);
     if (tray) return Math.min(w, h) / 5.3;
-    // Only the fully folded view adds spacing after projection.
-    const limit = fraction > 0.55 || spinning ? fit(2, 0.94) / (fraction ? 1 : spacing) : projected;
-    const size = mix(mix(folded, projected, smooth(fraction)), limit, smooth((fraction - 0.55) / 0.45));
-    return ((spinning ? Math.min(size, limit) : size) * zoom) / 100;
+    if (!fraction && !spinning) return (folded * zoom) / 100;
+    // Keep the physical grid stationary through the cut. Pull back once
+    // for the whole flight so a departing cell cannot pump the camera.
+    const limit = fit(2, 0.94) / (fraction ? 1 : spacing);
+    const pullBack = departure(fraction);
+    const travel = Math.min(w, h) / 11.8;
+    const size = mix(mix(folded, travel, pullBack), limit, dock(fraction));
+    const fitWeight = spinning ? 1 : smooth((fraction - 0.25) / 0.12);
+    return (mix(size, Math.min(size, limit), fitWeight) * zoom) / 100;
   }
   const scale = viewScale();
   const screen = (p) => [w / 2 + p[0] * scale, h / 2 - p[1] * scale, p[2]];
@@ -119,15 +127,17 @@ export function paint(
   for (const t of items) {
     t.center = t.vertex ? t.pos : mul3(t.pos, spacing);
     t.screen = coords(t.center);
+    t.screenScale = scale;
     if (!points.has(t.j)) points.set(t.j, t);
     if (t.cell) copies.set(t.j + '|' + t.cell, t);
   }
   const sorted = items.slice().sort((a, b) => a.screen[2] - b.screen[2]);
-  if (!mini && !tray && !fraction) {
+  if (!mini && !tray && fraction < 0.5) {
     const shadow = c.createRadialGradient(w / 2, h * 0.84, 0, w / 2, h * 0.84, Math.max(1, w * 0.43));
     shadow.addColorStop(0, '#03071266');
     shadow.addColorStop(1, '#040a1300');
     c.save();
+    c.globalAlpha = 1 - smooth(fraction / 0.5);
     c.translate(0, h * 0.84);
     c.scale(1, 0.13);
     c.translate(0, -h * 0.84);
@@ -434,13 +444,17 @@ export function paint(
     }
   }
   outlinePass(c, hits, style, w, h, { mini, selected, preview, shade, demoFocus });
-  if (!moving)
+  // Long physical bond arcs would join unrelated copies during flight.
+  const linkOpacity = 1 - smooth((fraction - 0.16) / 0.13) + dock(fraction);
+  c.globalAlpha = linkOpacity;
+  if (!moving && linkOpacity > 0)
     for (const [a, b, owner] of links) {
       if (style.links === 'none' || (owner !== selected && (style.links !== 'all' || focus === 'solo')))
         continue;
       if (!points.has(a) || !points.has(b)) continue;
-      let p = points.get(a).screen,
-        q = points.get(b).screen;
+      const anchorPoint = (t) => (t.parent && fraction < 0.5 ? screen(t.parent) : t.screen);
+      let p = anchorPoint(points.get(a)),
+        q = anchorPoint(points.get(b));
       if (fraction > 0.5) {
         let front = -Infinity;
         for (const name of cells) {
@@ -452,7 +466,7 @@ export function paint(
             front = p[2] + q[2];
           }
         }
-        if (front === -Infinity && fraction === 1) continue;
+        if (front === -Infinity) continue;
       }
       const vertical = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]);
       const cross = vertical ? 0 : 1;
@@ -474,13 +488,32 @@ export function paint(
       c.stroke();
       c.setLineDash([]);
     }
-  if (!moving && style.markers && !mini)
-    for (const t of sorted)
-      if (t.owner === selected) {
-        if (t.vertex && !t.first && fraction < 0.38) continue;
-        c.globalAlpha = t.alpha ?? 1;
-        const [x, y] = t.screen,
-          rad = Math.max(5, Math.min(fraction > 0.5 ? 8 : 11, scale * 0.23));
+  if (!moving && style.markers && !mini) {
+    // Only the selected cubies get leader lines. Mark the common source
+    // once, then carry its letter on each copy without hiding the sticker.
+    const originOpacity = 1 - smooth((fraction - 0.35) / 0.12);
+    if (fraction > 0.25 && originOpacity > 0)
+      for (const t of sorted) {
+        if (t.owner !== selected || !t.parent || !t.move) continue;
+        c.globalAlpha = originOpacity * 0.65 * smooth(t.move / 0.14) * (1 - smooth((t.move - 0.42) / 0.52));
+        const [x, y] = screen(t.parent);
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(t.screen[0], t.screen[1]);
+        c.lineWidth = 2.8;
+        c.strokeStyle = '#08111c';
+        c.stroke();
+        c.lineWidth = 1.15;
+        c.strokeStyle = '#f1fff7';
+        c.stroke();
+      }
+    const landed = dock(fraction);
+    const room = focus === 'solo' ? 1 : smooth((scale - 21) / 15);
+    const letters = mix(room, 1, landed);
+    function mark(t, [x, y], opacity, badge = 1) {
+      const rad = Math.max(5, Math.min(fraction > 0.5 ? 8 : 11, scale * 0.23));
+      if (badge > 0) {
+        c.globalAlpha = opacity * badge;
         c.fillStyle = '#0b1929';
         c.beginPath();
         c.arc(x, y, rad, 0, Math.PI * 2);
@@ -488,12 +521,30 @@ export function paint(
         c.strokeStyle = '#f1fff7';
         c.lineWidth = 1;
         c.stroke();
-        c.fillStyle = 'white';
-        c.font = 'bold ' + Math.round(rad * 1.34) + 'px system-ui';
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        c.fillText('ABCD'[t.unit], x, y + 0.5);
       }
+      c.globalAlpha = opacity;
+      const size = mix(Math.max(7, Math.min(11, scale * 0.19)), rad * 1.34, badge);
+      c.font = 'bold ' + Math.round(size) + 'px system-ui';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      if (badge < 1) {
+        c.strokeStyle = '#0b1929';
+        c.lineWidth = 2.4 * (1 - badge);
+        c.strokeText('ABCD'[t.unit], x, y + 0.5);
+      }
+      c.fillStyle = 'white';
+      c.fillText('ABCD'[t.unit], x, y + 0.5);
+    }
+    for (const t of sorted) {
+      if (t.owner !== selected) continue;
+      if (!t.parent) mark(t, t.screen, t.alpha ?? 1);
+      else {
+        if (t.first && originOpacity) mark(t, screen(t.parent), originOpacity);
+        const opacity = t.alpha * letters * smooth((t.move - 0.4) / 0.5);
+        if (opacity) mark(t, t.screen, opacity, landed);
+      }
+    }
+  }
   c.globalAlpha = 1;
   if (highlight) {
     // Use the full lattice step, independent of bevels, sticker shrink,
@@ -509,6 +560,7 @@ export function paint(
     });
     cellOutline(c, boxes, highlight.color, w, h);
   }
+  if (guide) drawRings(c, screen, guide, choice, w, h);
   return hits;
 }
 export function hitAt(hits, x, y) {

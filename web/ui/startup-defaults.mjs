@@ -103,6 +103,8 @@ export const appearance = [
   [5, 'links', 'Hidden physical bonds', 'selected', { none: 'Off', selected: 'Selected', all: 'All pieces' }],
   [6, 'markers', 'Mark units A-D', true],
   [23, 'cellLabels', 'Floating cell labels', true],
+  [51, 'hoverOutline', 'Outline highlighted cell', true],
+  [52, 'hoverRings', 'Show available turn rings', true],
   [7, 'merge', 'Merge touching units at zero gap', true],
   [8, 'gap', 'Physical gap', 0, [0, 120, 1, '']],
   [9, 'outline', 'Block and selection edge width', 1.5, [0, 5, 0.25, ' px']],

@@ -11,15 +11,21 @@ import {
   projection,
 } from '../dist/ui/startup-defaults.mjs';
 import { closest, lab, maximize, studioWheel, swatch, wheel } from '../dist/ui/oklab.mjs';
-import { fresh, restore } from '../dist/core/workspace.mjs';
-import { puzzle } from '../dist/core/geometry.mjs';
+import { fresh, restore, shapeExample } from '../dist/core/workspace.mjs';
+import { puzzle, physical } from '../dist/core/geometry.mjs';
+import { preparedTurn } from '../dist/core/physical-controls.mjs';
 import { cells, turns, apply } from '../dist/core/moves.mjs';
 import {
+  basis,
   cellGroups,
   model,
   cameras,
+  mul3,
+  project,
+  sub3,
   reconstruction,
   piecePreview,
+  physicalMotion,
   stickerScene,
   spinCamera,
   camera,
@@ -30,6 +36,7 @@ import { blockSurfaces } from '../dist/view/surfaces.mjs';
 import { tengenMeshes } from '../dist/view/angular.mjs';
 import { enabled, merges } from '../dist/view/outlines.mjs';
 import { hitAt } from '../dist/view/paint.mjs';
+import { pointingCell, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
 
 test('all 32 identity models are closed, outward and normalized, with polar duals', () => {
   const expected = {
@@ -395,6 +402,308 @@ test('cell labels use the 27 displayed units of each signed cell, including shar
     cellGroups(scene.tray).map((group) => group.length),
     [0, 0, 0, 0, 0, 0, 0, 27],
   );
+});
+
+const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+
+test('unfolding divides the 80 fixed physical slots into 216 stickers, including the fins', () => {
+  const style = { ...defaults().explorer, gap: 30 };
+  const position = shapeExample();
+  const views = [camera(90, 0), camera(0, 90), camera(0, 0), camera(31, 28)];
+  for (const board of puzzle.boards.keys()) {
+    const pose = model({ ...position, board });
+    const cam = { ...cameras(style), physical: views[board % views.length] };
+    for (const t of [0.08, 0.17, 0.24]) {
+      const { items } = stickerScene(pose, t, cam, style);
+      assert.equal(items.length, 216);
+      const groups = Map.groupBy(items, (tile) => tile.j);
+      for (const unit of pose.items) {
+        const siblings = groups.get(unit.j);
+        assert.equal(new Set(siblings.map((tile) => tile.cell)).size, puzzle.count[unit.j]);
+        const center = project(mul3(unit.pos, 1 + style.gap / 150), cam.physical);
+        for (const tile of siblings) {
+          assert.equal(tile.owner, unit.owner);
+          assert.equal(tile.unit, unit.unit);
+          assert.deepEqual(tile.parent, center);
+          // The whole box, not just its center, must fit inside the original cubie.
+          for (let k = 0; k < 8; k++) {
+            const corner = tile.vertex([k & 1 ? 0.5 : -0.5, k & 2 ? 0.5 : -0.5, k & 4 ? 0.5 : -0.5]);
+            const delta = sub3(corner, center);
+            assert(cam.physical.every((axis) => Math.abs(dot(delta, axis)) <= 0.50000001));
+          }
+        }
+        if (t === 0.24) {
+          for (const [k, x] of center.entries()) {
+            const mean = siblings.reduce((sum, tile) => sum + tile.pos[k], 0) / siblings.length;
+            assert(Math.abs(mean - x) < 1e-9);
+          }
+          for (const a of siblings)
+            for (const b of siblings) {
+              if (a !== b) assert(Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]) > 0.28);
+            }
+        }
+      }
+    }
+  }
+});
+
+test('unfolding keeps the flying stickers rigid and docks into the exact configured projection', () => {
+  const pose = model(shapeExample());
+  for (const settings of [
+    { modelShape: 'angular', cull: true },
+    { modelShape: 'gameboy', hyaw: 180, hpitch: 0, xw: 90, cull: false },
+    {
+      modelShape: 'solids',
+      hyaw: 211,
+      hpitch: -30,
+      xw: 47,
+      yw: 28,
+      zw: -40,
+      distance: 7,
+      spread: 6,
+      cull: false,
+    },
+  ]) {
+    const style = { ...defaults().target, ...settings };
+    const cam = cameras(style);
+    for (const t of [0.25, 0.36, 0.5, 0.66, 0.78]) {
+      for (const tile of stickerScene(pose, t, cam, style).items) {
+        const axes = basis.map((u) => sub3(tile.vertex(u), tile.pos));
+        const size = Math.hypot(...axes[0]);
+        assert(size > 0.25 && size < 0.6);
+        for (const [k, axis] of axes.entries()) {
+          assert(Math.abs(Math.hypot(...axis) - size) < 1e-8);
+          assert(Math.abs(dot(axis, axes[(k + 1) % 3])) < 1e-8);
+        }
+      }
+    }
+    const approach = stickerScene(pose, 0.95 - 1e-7, cam, style).items;
+    const end = stickerScene(pose, 1, cam, style).items;
+    assert.equal(approach.length, end.length);
+    for (const [i, tile] of end.entries()) {
+      const prev = approach[i];
+      assert.equal(prev.j, tile.j);
+      assert.equal(prev.cell, tile.cell);
+      for (const delta of [
+        [0, 0, 0],
+        [0.5, -0.5, 0.5],
+        [-0.5, 0.5, -0.5],
+      ]) {
+        assert(Math.hypot(...sub3(tile.vertex(delta), prev.vertex(delta))) < 1e-6);
+      }
+    }
+  }
+});
+
+test('unfolding keeps each sticker on its own straight path through crossings', () => {
+  const pose = model(shapeExample());
+  const style = { ...defaults().explorer, cull: false };
+  for (const physical of [camera(31, 28), camera(90, 0)]) {
+    const cam = { ...cameras(style), physical };
+    const sample = (t) => stickerScene(pose, t, cam, style).items;
+    const start = sample(0.25);
+    const end = sample(0.78);
+    let previous = start;
+    for (const t of [0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.78]) {
+      const items = sample(t);
+      assert.equal(items.length, 216);
+      for (const [i, tile] of items.entries()) {
+        assert(tile.move >= previous[i].move && tile.move <= 1);
+        const expected = start[i].pos.map((x, k) => x + (end[i].pos[k] - x) * tile.move);
+        assert(Math.hypot(...sub3(tile.pos, expected)) < 1e-9, `${tile.j} ${tile.cell} at ${t}`);
+      }
+      previous = items;
+    }
+  }
+});
+
+test('unfolding separates projected centers at halfway and retraces the same path when scrubbed', () => {
+  const pose = model(shapeExample());
+  const style = {
+    ...defaults().explorer,
+    gap: 0,
+    xw: 0,
+    yw: 0,
+    zw: 0,
+    distance: 10,
+    spread: 4.2,
+    tray: true,
+    cull: true,
+  };
+  const cam = { physical: camera(31, 28), hyper: camera(40, 32) };
+  const sample = (t) => stickerScene(pose, t, cam, style).items.map((tile) => tile.pos);
+  const mid = sample(0.5);
+  assert.equal(mid.length, 216);
+  for (const [i, a] of mid.entries())
+    for (const b of mid.slice(0, i)) {
+      assert(Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.15);
+    }
+  assert.equal(sample(1).length, 189);
+  assert.deepEqual(sample(0.5), mid);
+});
+
+test('unfolding shows all three depth layers before docking, even with a level camera', () => {
+  const pose = model(shapeExample());
+  const style = { ...defaults().explorer, xw: 0, yw: 0, zw: 0, cull: false };
+  for (const hyper of [camera(0, 0), camera(22, 0), camera(90, 90)]) {
+    const cam = { ...cameras(style), hyper };
+    const groups = cellGroups(stickerScene(pose, 0.78, cam, style).items);
+    for (const group of groups) {
+      assert.equal(group.length, 27);
+      for (const [i, a] of group.entries())
+        for (const b of group.slice(0, i)) {
+          const [x, y] = sub3(a.pos, b.pos);
+          assert(Math.hypot(x, y) > 0.4);
+        }
+    }
+  }
+});
+
+test('pointer guides default on and follow each view independently of the labels', () => {
+  const settings = cleanSettings({
+    explorer: { cellLabels: false, hoverRings: false },
+    start: { hoverOutline: false },
+  });
+  assert.equal(settings.explorer.hoverOutline, true);
+  assert.equal(settings.explorer.hoverRings, false);
+  assert.equal(settings.start.hoverOutline, false);
+  assert.equal(settings.start.hoverRings, true);
+  assert.equal(settings.target.hoverOutline, true);
+  assert.deepEqual(cleanSettings(settings), settings);
+});
+
+test('physical pointer grips follow the actual fin strips and all legal turn planes on every layout', () => {
+  const style = defaults().explorer,
+    example = shapeExample();
+  for (const [board, layout] of puzzle.boards.entries()) {
+    const state = { ...example, board, rotation: board };
+    const cam = cameras(style);
+    const pose = model(state);
+    for (const t of pose.items) {
+      const cell = pointingCell(state, t, 'physical');
+      const [, y, z] = layout.xyz[t.j];
+      if (Math.abs(y) === 2) assert.equal(cells[cell], y > 0 ? 'Up' : 'Down');
+      if (Math.abs(z) === 2) assert.equal(cells[cell], z > 0 ? 'Front' : 'Back');
+      assert.equal(puzzle.pts[t.j][cell >> 1], cell % 2 ? 1 : -1);
+      for (const [k, n] of puzzle.pts[t.j].entries()) {
+        const pin = k * 2 + Number(n > 0);
+        assert.equal(pointingCell(state, t, 'physical', pin), n ? pin : cell);
+      }
+    }
+    for (const [cell, name] of cells.entries()) {
+      const frame = turnFrame({ state, cam, style }, cell, 'physical');
+      const available = Object.keys(physical.states[board]).filter((a) => a.startsWith(name + '-'));
+      const offered = new Set(frame.rings.flatMap((r) => [r.positive, r.negative]));
+      assert.deepEqual(offered, new Set(available));
+      for (const ring of frame.rings) {
+        for (const direction of [-1, 1]) {
+          const action = direction > 0 ? ring.positive : ring.negative;
+          const next = preparedTurn(state, action);
+          if (ring.half) {
+            const to = model(next);
+            const move = physicalMotion(state, pose, to, { physical: action, direction });
+            for (const [t, expected] of [
+              [0, pose],
+              [1, to],
+            ]) {
+              for (const [k, item] of move(t).entries())
+                assert(Math.hypot(...sub3(item.pos, expected.items[k].pos)) < 1e-7);
+            }
+          } else {
+            // A 90-degree turn must send every unit to its table destination.
+            for (const item of cellGroups(pose.items)[cell]) {
+              const p = sub3(item.pos, frame.pivot);
+              const { i, j } = ring;
+              [p[i], p[j]] = [-direction * p[j], direction * p[i]];
+              const [x, y, z] = layout.xyz[physical.maps[action][item.j]];
+              assert.deepEqual(
+                p.map((v, k) => v + frame.pivot[k]),
+                [x - 3.5, y, z],
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('pointer drags follow the local tangent through camera rolls, opposite views and the +W tray', () => {
+  const state = shapeExample(),
+    style = { ...defaults().explorer, xw: 23, yw: -30, zw: 12, gap: 25 };
+  for (const cameraBasis of [camera(31, 28), spinCamera(camera(-152, 24), 640, 420, 1.2)]) {
+    const cam = { physical: cameraBasis, hyper: cameraBasis };
+    for (const [cell] of cells.entries())
+      for (const space of ['physical', 'projection', 'tray']) {
+        if (space === 'tray' && cell !== 7) continue;
+        const frame = turnFrame({ state, style, cam }, cell, space);
+        const p = [0.87, 0.68, 1.26];
+        if (space === 'projection')
+          assert.deepEqual(
+            new Set(frame.rings.flatMap((r) => [r.positive, r.negative])),
+            new Set(turns.filter((t) => t.cell === cell).map((t) => t.id)),
+          );
+        assert.equal(dragChoice(frame, p, 3, 2), null);
+        assert.equal(dragChoice(frame, [0, 0, 0], 40, 20), null);
+        for (const ring of frame.rings) {
+          const { i, j } = ring;
+          const q = p.slice();
+          q[i] -= p[j] * 1e-5;
+          q[j] += p[i] * 1e-5;
+          const [x, y] = sub3(frame.point(q), frame.point(p));
+          const forward = dragChoice(frame, p, x * 1e7, -y * 1e7);
+          const reverse = dragChoice(frame, p, -x * 1e7, y * 1e7);
+          assert.equal(forward?.action, ring.positive, space + ' ' + ring.positive);
+          assert.equal(reverse?.action, ring.negative, space + ' ' + ring.negative);
+          assert.equal(forward.direction, 1);
+          assert.equal(reverse.direction, -1);
+        }
+      }
+  }
+});
+
+test('pointer contact returns to the same local point on each projected cell after a 4D orbit', () => {
+  const state = shapeExample();
+  const style = { ...defaults().target, xw: 25, yw: -71, zw: 48, cull: false, distance: 10, spread: 4.2 };
+  const cam = cameras(style);
+  const screen = ([x, y, z]) => [350 + 40 * x, 240 - 40 * y, z];
+  const delta = [0.3, 0.17, 0.08];
+  for (const t of stickerScene(model(state), 1, cam, style).items) {
+    const frame = turnFrame({ state, style, cam }, cells.indexOf(t.cell), 'projection');
+    t.screen = screen(t.pos);
+    t.screenScale = 40;
+    const poly = [
+      [0.3, -0.4, -0.3],
+      [0.3, 0.4, -0.3],
+      [0.3, 0.4, 0.3],
+      [0.3, -0.4, 0.3],
+    ].map((p) => screen(t.vertex(p)));
+    const [x, y] = screen(t.vertex(delta));
+    const local = grabPoint(frame, { t, poly }, x, y);
+    const expected = t.lattice.map((v, k) => v + delta[k]);
+    assert(Math.hypot(...sub3(local, expected)) < 1e-7);
+  }
+});
+
+test('a physical grab uses the contacted surface even at the center of a cubie', () => {
+  const style = defaults().explorer,
+    state = shapeExample(),
+    cam = { physical: camera(0, 0) };
+  const frame = turnFrame({ state, cam, style }, 1, 'physical');
+  const hit = {
+    t: { screen: [100, 100, 0], screenScale: 80, pos: frame.pivot },
+    poly: [
+      [60, 60, 0.5],
+      [140, 60, 0.5],
+      [140, 140, 0.5],
+      [60, 140, 0.5],
+    ],
+  };
+  const spot = grabPoint(frame, hit, 100, 100);
+  assert(spot[2] > 0);
+  assert.equal(dragChoice(frame, spot, 35, 0).action, 'Right-ZX');
+  assert.equal(dragChoice(frame, spot, 0, -35).action, 'Right-ZY');
+  assert.equal(dragChoice(frame, spot, -35, 0).action, 'Right-XZ');
 });
 
 test('floating cell label visibility is independent for Explorer, Start A and Target B', () => {

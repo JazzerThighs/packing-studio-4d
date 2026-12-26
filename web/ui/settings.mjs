@@ -102,7 +102,7 @@ export function settingsUI({ get, change, resetCamera }) {
       ['Piece opacity', opacity],
       [separate ? 'Whole pieces' : 'Models', modelFields],
       ...(separate ? [['Loose pieces', modelFields, true]] : []),
-      ['Appearance', shared],
+      ['Appearance', shared.filter(([, k]) => key !== 'target' || k !== 'hoverRings')],
       ['Palette', palette],
       ['Outlines', outlines.filter((row) => !separate || !outlineFields.includes(row))],
       ...(separate
@@ -313,10 +313,13 @@ export function settingsUI({ get, change, resetCamera }) {
         make(models[0], key, true),
         ...(get()[key].separateLoose ? [make(models[0], key, true, true)] : []),
         ...[...appearance, ...projection]
+          .filter(([, k]) => key !== 'target' || k !== 'hoverRings')
           .filter(([, k]) =>
             [
               'colorBy',
               'cellLabels',
+              'hoverOutline',
+              'hoverRings',
               'gap',
               'distance',
               'spread',

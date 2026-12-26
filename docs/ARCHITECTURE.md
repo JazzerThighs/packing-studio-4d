@@ -144,6 +144,20 @@ Add the profile offset to these local setting IDs. Models use 18–22 and 24–2
 - `web/view/surfaces.mjs` partitions a lattice by piece, signed cell and rigid motion. Blocks retain the exposed parts of unequal contacting faces. Tengen meshes share the same component rules. `composite.mjs` shades translucent units on a reusable canvas, clips sibling coverage to its frontmost owner and applies opacity once. Picking and explicit outlines retain per-unit polygons.
 - `web/view/solids.mjs` defines stable model IDs and the 20 defaults. It reflects vertices in three mirrors, retains even reflections for the snub forms and builds the Catalan duals from supporting planes. A shared icosphere supplies wire geometry. Filled spheres use a sampled projected rim. The editor, previews, tray and both main renderers resolve the model by owner ID.
 
+## Pointer controls
+
+[turn-guides.mjs](../web/view/turn-guides.mjs) uses the displayed physical section or projected sticker to choose a cell. A pinned label or keyboard grip can select a shared physical cell. On press, the viewport captures the cell, camera frame and point on the painted face. The drag score compares the pointer displacement with the projected tangent at that point. The winning direction drives both the ring preview and the command on release. Physical pivots are shared with the move animation, and projected turns use the same signed local axes as the keyboard.
+
+Guides are canvas overlays outside the picking list. The cell outline (profile setting 51) and turn rings (52) are independent of floating labels. Read-only views omit the turn rings. A physical half-turn can request a preparatory fin flip. The pointer and keyboard commit the prepared state in one undo entry, while Demo continues to step through each primitive.
+
+## Physical to 4D transition
+
+The physical and projected views share one position model. [geometry.mjs](../web/view/geometry.mjs) calculates each sticker's signed cell, unit, final position and local basis. [unfold.mjs](../web/view/unfold.mjs) evaluates the intermediate geometry directly from the slider and cameras. Playing in reverse and scrubbing use the same paths. The transition never makes a puzzle move.
+
+- **0–25%**. Keep the physical camera scale and cubie centers fixed. Cut each slot across its most visible face into one, two, three or four regions. Try up to 24 assignments to put each sticker on the side closest to its destination. Shrink the regions into small cubes centered as a group on their original unit.
+- **25–78%**. Space the eight destination lattices in the viewing plane. Opposite cells leave in staggered pairs. Each sticker follows a straight segment from its slot to its destination, rotating and scaling uniformly. When two paths cross on screen, depth determines which sticker is visible. The +W tray fades in as near-cell culling takes effect.
+- **78–100%**. Apply the configured 4D perspective using one projective transform per sticker so its flat faces remain planar. Once the stickers reach the final coordinates, blend in the joined surfaces. The initial split and final join blend canvas layers with premultiplied alpha to preserve the chosen transparency.
+
 ## Rendering limits
 
-The physical and projected views share one position model. The renderer interpolates sticker vertices between representations. The transition is a visualization. Legal moves are separate permutations. At nonzero visual XW, YW or ZW angles the near-cell culling rule may hide a different group of stickers. The +W tray remains fixed to the signed +W cell. Canvas uses depth sorting, so transparent or intersecting objects can have ordering artifacts. Use Isolate, Explode or the layer maps to inspect hidden units.
+Spacing reduces occlusion during travel. Stickers can still line up along a viewing ray, especially at the final perspective. At nonzero visual XW, YW or ZW angles the near-cell culling rule may hide a different group of stickers. The +W tray remains fixed to the signed +W cell. Canvas uses depth sorting, so transparent or intersecting objects can have ordering artifacts. Use Isolate, Explode or the layer maps to inspect hidden units.

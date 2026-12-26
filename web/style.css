@@ -1501,10 +1501,10 @@ dialog footer {
     bottom: 0;
   }
   .viewport:has(.tray:not([hidden])) {
-    padding-bottom: 22px;
+    padding-bottom: calc(22px * var(--tray-reveal, 1));
   }
   .viewport:has(.tray:not([hidden])) .scene {
-    width: 94%;
+    width: calc(100% - 6% * var(--tray-reveal, 1));
   }
   .tray span {
     font-size: 10px;

@@ -1,88 +1,64 @@
-import { puzzle as e, physical } from '../core/geometry.mjs';
-import { turns, cells, naturalCell } from '../core/moves.mjs';
+import { puzzle as e } from '../core/geometry.mjs';
+import { cells } from '../core/moves.mjs';
 import {
   model,
   cellGroups,
   piecePreview,
   camera,
-  spin,
   stickerScene,
-  stickerPoint,
   inferMotion,
   physicalMotion,
-  project,
-  perspective,
-  sub3,
   basis,
   smooth,
 } from './geometry.mjs';
 import { paint, hitAt } from './paint.mjs';
+import { pointingCell, turnFrame, grabPoint, dragChoice } from './turn-guides.mjs';
 import { CellLabels } from './cell-labels.mjs';
+import { dock, joinStickers, physicalSkin, trayOpacity } from './unfold.mjs';
 import { shapes } from '../core/criteria.mjs';
 import { motifNames } from './gameboy.mjs';
 import { colorFor, pieceStyle } from '../ui/startup-defaults.mjs';
 import { darkText } from '../ui/oklab.mjs';
 
-function swipe(hit, dx, dy, cam, style, state, cell, tray) {
-  const { j, facet } = hit.t,
-    p = e.pts[j],
-    board = e.boards[state.board];
-  let best = -Infinity,
-    choice;
-  const tryMove = (action, d, weight = 0) => {
-    const dot = (d[0] * dx - d[1] * dy) / Math.max(0.001, Math.hypot(dx, dy) * Math.hypot(d[0], d[1])) + weight;
-    if (dot > best) {
-      best = dot;
-      choice = action;
-    }
-  };
-  if (facet !== undefined) {
-    const center = stickerPoint(p, facet, style);
-    const point = tray ? (v) => v.slice(0, 3) : (v) => perspective(v, style);
-    for (const t of turns) {
-      if (t.axis !== facet || t.side !== p[facet] || t.map[j] === j) continue;
-      const end = point(spin(center, t.i, t.j, t.angle * 0.05));
-      tryMove(t.id, project(sub3(end, point(center)), cam.hyper));
-    }
-  } else {
-    for (const [action, map] of Object.entries(physical.maps)) {
-      const name = action.split('-')[0];
-      if (!cells.includes(name) || map[j] === j || !(action in physical.states[state.board])) continue;
-      const d = project(sub3(board.xyz[map[j]], board.xyz[j]), cam.physical);
-      tryMove(action, d, name === cell ? 2.5 : name === naturalCell(state, j) ? 1.1 : 0);
-    }
-  }
-  return choice;
-}
-
-export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom, canTurn }) {
+// Capture the cell and contact point on press. Moving across another face
+// while dragging must not change the grip or compete with an orbit or pinch.
+export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom, onGrab, onHover }) {
   const pointers = new Map();
   const dist = () => {
     const [p, q] = [...pointers.values()];
     return Math.hypot(p.x - q.x, p.y - q.y);
   };
+  function pick(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const x = ev.clientX - rect.left,
+      y = ev.clientY - rect.top;
+    return { hit: hitAt(getHits(), x, y), x, y };
+  }
   canvas.oncontextmenu = (ev) => ev.preventDefault();
   canvas.onpointerdown = (ev) => {
     canvas.setPointerCapture(ev.pointerId);
-    const rect = canvas.getBoundingClientRect(),
-      x = ev.clientX,
-      y = ev.clientY;
-    const hit = hitAt(getHits(), x - rect.left, y - rect.top);
-    pointers.set(ev.pointerId, { x, y, x0: x, y0: y, hit, turn: hit && canTurn() && ev.button === 0 });
+    const { hit, x, y } = pick(ev);
+    const grab = hit && !pointers.size && ev.button === 0 ? onGrab?.(hit, x, y) : null;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, hit, grab });
     if (pointers.size > 1) for (const p of pointers.values()) p.pinch = true;
+    onHover?.(grab ? hit : null, grab);
   };
   canvas.onpointermove = (ev) => {
     const p = pointers.get(ev.pointerId);
-    if (!p) return;
+    if (!p) {
+      if (!pointers.size && !ev.buttons && ev.pointerType !== 'touch') onHover?.(pick(ev).hit);
+      return;
+    }
     const x = ev.clientX,
       y = ev.clientY,
       dx = x - p.x,
-      dy = y - p.y,
-      was = pointers.size === 2 ? dist() : 0;
+      dy = y - p.y;
+    const was = pointers.size === 2 ? dist() : 0;
     p.x = x;
     p.y = y;
     if (was) onZoom?.(dist() / was);
-    else if (!p.turn && !p.pinch) onDrag(dx, dy);
+    else if (!p.pinch && !p.grab) onDrag(dx, dy);
+    else if (!p.pinch) onHover?.(p.hit, p.grab, dragChoice(p.grab.frame, p.grab.local, x - p.x0, y - p.y0));
   };
   canvas.onpointerup = (ev) => {
     const p = pointers.get(ev.pointerId);
@@ -90,15 +66,42 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom
     if (!p || p.pinch || !p.hit) return;
     const dx = ev.clientX - p.x0,
       dy = ev.clientY - p.y0;
+    onHover?.(null);
     if (Math.hypot(dx, dy) < 7) onTap(p.hit);
-    else if (p.turn) onTurn(p.hit, dx, dy);
+    else if (p.grab) onTurn(p.grab, dragChoice(p.grab.frame, p.grab.local, dx, dy));
   };
-  canvas.onpointercancel = canvas.onlostpointercapture = (ev) => pointers.delete(ev.pointerId);
+  canvas.onpointerleave = () => {
+    if (!pointers.size) onHover?.(null);
+  };
+  canvas.onpointercancel = canvas.onlostpointercapture = (ev) => {
+    if (pointers.delete(ev.pointerId)) onHover?.(null);
+  };
   if (onZoom)
     canvas.onwheel = (ev) => {
       ev.preventDefault();
+      onHover?.(null);
       onZoom(Math.exp(-ev.deltaY * 0.001));
     };
+}
+
+// At the two resting poses a single surface may cover several stickers.
+// Dissolve the seams only while the lattice is still. Blend premultiplied
+// colors so a transparent piece never gets darker from two coats of paint.
+let skin;
+function blendSkin(canvas, amount, cam, items, links, options) {
+  skin ??= document.createElement('canvas');
+  const hits = paint(skin, cam, items, links, { ...options, rect: canvas.getBoundingClientRect() });
+  const c = canvas.getContext('2d');
+  c.save();
+  c.resetTransform();
+  c.globalAlpha = amount;
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = '#000';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.globalCompositeOperation = 'lighter';
+  c.drawImage(skin, 0, 0);
+  c.restore();
+  return hits;
 }
 
 export class Viewport {
@@ -113,15 +116,52 @@ export class Viewport {
     this.outer = [];
     for (const canvas of [this.main, this.tray]) {
       const tray = canvas === this.tray;
+      const space = (view) => (tray ? 'tray' : view.blend < 0.5 ? 'physical' : 'projection');
+      const cellAt = (hit, view) => pointingCell(view.state, hit.t, space(view), this.grip ?? this.labels?.pin);
       pointerControls(canvas, {
         getHits: () => (tray ? this.outer : this.hits),
-        onTap: ({ t }) => handlers.select(t.owner, t.cell || naturalCell(read().state, t.j)),
+        onTap: (hit) => handlers.select(hit.t.owner, cells[cellAt(hit, read())]),
         onDrag: (x, y) => handlers.drag(x, y),
         onZoom: handlers.zoom,
-        canTurn: () => read().canTurn && !this.animation,
-        onTurn: (hit, dx, dy) => {
-          const { cam, style, state, cell } = read();
-          handlers.turn(swipe(hit, dx, dy, cam, style, state, cell, tray));
+        onGrab: (hit, x, y) => {
+          const view = read();
+          if (!view.canTurn || view.tour || this.animation) return null;
+          const cell = cellAt(hit, view);
+          if (this.grip != null && this.grip !== cell) return null;
+          const frame = turnFrame(view, cell, space(view));
+          return { frame, local: grabPoint(frame, hit, x, y), pose: this.pose, blend: view.blend };
+        },
+        onHover: (hit, grab, choice) => {
+          const view = read();
+          if (
+            this.animation ||
+            view.tour ||
+            this.main.hidden ||
+            (grab && (grab.pose !== this.pose || grab.blend !== view.blend))
+          )
+            return;
+          const cell = grab?.frame.cell ?? (hit ? cellAt(hit, view) : null);
+          this.dragCell = grab?.frame.cell;
+          if (
+            this.hover === cell &&
+            this.choice?.action === choice?.action &&
+            this.choice?.direction === choice?.direction
+          )
+            return;
+          this.hover = cell;
+          this.choice = choice;
+          this.draw();
+        },
+        onTurn: (grab, choice) => {
+          const view = read();
+          if (
+            grab.pose === this.pose &&
+            grab.blend === view.blend &&
+            view.canTurn &&
+            !view.tour &&
+            !this.animation
+          )
+            handlers.turn(choice);
         },
       });
     }
@@ -134,6 +174,9 @@ export class Viewport {
   stop() {
     cancelAnimationFrame(this.animation);
     this.animation = 0;
+    this.hover = null;
+    this.dragCell = null;
+    this.choice = null;
   }
   removeLabels() {
     this.labels?.layer.remove();
@@ -184,7 +227,8 @@ export class Viewport {
       this.removeLabels();
       return;
     }
-    const { cam, style, blend, selected, quality, tour } = this.read();
+    const view = this.read();
+    const { cam, style, blend, selected, quality, tour } = view;
     const options = {
       style,
       selected,
@@ -196,7 +240,11 @@ export class Viewport {
       fraction: blend,
     };
     const outer = this.tray.parentElement;
-    outer.hidden = !style.tray || blend !== 1;
+    const trayAlpha = trayOpacity(blend);
+    outer.hidden = !style.tray || !trayAlpha;
+    outer.style.opacity = String(trayAlpha);
+    outer.style.pointerEvents = trayAlpha < 0.5 ? 'none' : '';
+    this.root.style.setProperty('--tray-reveal', String(trayAlpha));
     if (style.cellLabels) {
       this.labels ??= new CellLabels(this.root, () => {
         if (!this.animation) this.draw();
@@ -211,16 +259,54 @@ export class Viewport {
       items = motion ? motion(u) : pose.items;
       if (tour?.spinning && motion) options.anchor = pose.items;
     }
-    const active = this.grip ?? this.labels?.active;
+    const active = this.dragCell ?? this.grip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
     const groups = (this.labels || active != null) && cellGroups(items);
-    if (active != null) options.highlight = { items: groups[active], color: style.cells[active] };
+    const outline = active != null && style.hoverOutline;
+    const rings =
+      active != null && style.hoverRings && view.canTurn && !tour && !motion && (blend === 0 || blend === 1);
+    if (outline) options.highlight = { items: groups[active], color: style.cells[active] };
+    if (rings && groups[active].length)
+      options.guide = turnFrame(view, active, blend ? 'projection' : 'physical');
+    options.choice = this.choice;
     this.hits = paint(this.main, blend > 0 ? basis : cam.physical, items, pose.links, options);
+    if (blend > 0 && physicalSkin(blend) > 0) {
+      const amount = physicalSkin(blend);
+      const highlight = !outline ? null : { items: cellGroups(pose.items)[active], color: style.cells[active] };
+      const hits = blendSkin(this.main, amount, cam.physical, pose.items, pose.links, {
+        ...options,
+        fraction: 0,
+        highlight,
+      });
+      if (amount > 0.5) this.hits = hits;
+    } else if (
+      blend < 1 &&
+      dock(blend) === 1 &&
+      items.some((t) => {
+        const profile = pieceStyle(style, t.kind);
+        return (
+          (profile.modelShape === 'angular' && profile.merge) ||
+          (profile.modelShape === 'blocks' && style.size === 100 && profile.cubieScale === 100)
+        );
+      })
+    ) {
+      const amount = 1 - joinStickers(blend);
+      const hits = blendSkin(
+        this.main,
+        amount,
+        basis,
+        items.map((t) => ({ ...t, settled: false })),
+        pose.links,
+        options,
+      );
+      if (amount > 0.5) this.hits = hits;
+    }
     if (!outer.hidden) {
       this.outer = paint(this.tray, cam.hyper, tray, [], {
         ...options,
         fraction: 0,
         tray: true,
-        highlight: cells[active] === 'Outer' ? { items: tray, color: style.cells[active] } : null,
+        highlight: outline && cells[active] === 'Outer' ? { items: tray, color: style.cells[active] } : null,
+        guide: rings && cells[active] === 'Outer' ? turnFrame(view, active, 'tray') : null,
       });
     }
     this.labels?.position(this.main, groups, outer.hidden ? null : outer, style.cells, active);

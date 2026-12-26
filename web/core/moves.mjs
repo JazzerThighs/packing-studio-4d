@@ -31,8 +31,28 @@ export const turns = Object.values(e.moves).flatMap((map, index) => {
   }));
 });
 export function naturalCell(s, j) {
+  // Corner fins keep their original slot names after Flip. The protruding
+  // coordinate tells us which strip the user actually sees under the mouse.
+  const [, y, z] = e.boards[s.board].xyz[j];
+  if (Math.abs(y) === 2) return cellName(1, y);
+  if (Math.abs(z) === 2) return cellName(2, z);
   const slot = manifest.raw_configurations[s.board].slots[e.boards[s.board].order.indexOf(j)].split('[')[0];
   return { top: 'Up', bottom: 'Down' }[slot] ?? slot[0].toUpperCase() + slot.slice(1);
+}
+// The local XYZ frame of a projected cell replaces its normal with signed W.
+export function localPlane(cell, plane) {
+  const index = cells.indexOf(cell);
+  const normal = index >> 1;
+  let [i, j] = [...plane].map((c) => axes.indexOf(c));
+  if (i === normal || j === normal) {
+    if (i === normal) i = 3;
+    else j = 3;
+    if (!(index & 1)) [i, j] = [j, i];
+  }
+  const angle = i < j ? Math.PI / 2 : -Math.PI / 2;
+  return turns.find(
+    (t) => t.cell === index && t.i === Math.min(i, j) && t.j === Math.max(i, j) && t.angle === angle,
+  );
 }
 export const remapBy = (map, frame) => frame.map((j) => frame.indexOf(map[j]));
 export const originalTurn = (s, id) => remapBy(turns[id].map, e.rotations[s.rotation]);

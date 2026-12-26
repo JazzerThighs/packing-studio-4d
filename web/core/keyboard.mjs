@@ -1,6 +1,6 @@
 import { puzzle } from './geometry.mjs';
-import { finSetup, physicalStep } from './physical-controls.mjs';
-import { cells, turns, turnFromDisplay, apply } from './moves.mjs';
+import { preparedTurn } from './physical-controls.mjs';
+import { cells, turns, turnFromDisplay, apply, localPlane } from './moves.mjs';
 
 // The two simulators share these physical QWERTY positions. A pair names
 // the two local axes of an oriented quarter turn, in source → destination order.
@@ -82,21 +82,8 @@ export function heldGrip(layout, held, flipped = false) {
   return { cell, layers, ambiguous: layout !== 'physical' && axes.size > 1 };
 }
 
-// Hyperspeedcube uses local XYZ on every cell. On an X, Y or Z cell its
-// normal axis is replaced with signed W, exactly as for projected stickers.
 export function localTurn(cell, code) {
-  const index = cells.indexOf(cell);
-  const normal = index >> 1;
-  let [i, j] = [...twistKeys[code]].map((c) => 'XYZ'.indexOf(c));
-  if (i === normal || j === normal) {
-    if (i === normal) i = 3;
-    else j = 3;
-    if (!(index & 1)) [i, j] = [j, i];
-  }
-  const angle = i < j ? Math.PI / 2 : -Math.PI / 2;
-  return turns.find(
-    (t) => t.cell === index && t.i === Math.min(i, j) && t.j === Math.max(i, j) && t.angle === angle,
-  );
+  return localPlane(cell, twistKeys[code]);
 }
 
 export function turnLayers(state, turn, layers) {
@@ -146,16 +133,15 @@ function physicalTurn(state, cell, code, flipped) {
     action = (cell ?? 'Roll') + '-' + (half ? '180' : dir);
   }
   if (!action) return;
-  const setup = finSetup(state.board, action);
-  if (!setup)
+  const next = preparedTurn(state, action);
+  if (!next)
     return {
       error:
         cell && dir
           ? 'That turn is unavailable on the physical puzzle. Switch to 4D projection for all six directions.'
           : 'This move is unavailable in the current layout.',
     };
-  const ready = setup.reduce(physicalStep, state);
-  return { next: physicalStep(ready, action), name: action, action, cell };
+  return { next, name: action, action, cell };
 }
 
 export function keyboardMove(state, layout, grip, code, flipped = false) {
