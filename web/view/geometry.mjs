@@ -203,7 +203,8 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
     const p = e.pts[item.j],
       active =
         motion &&
-        (!motion.movingOnly || item.layer === 'active' || item.layer === 'released') &&
+        (!motion.movingOnly || item.layer === 'active' || item.layer === 'released' ||
+          (motion.turnGrid && item.layer === 'grid')) &&
         (motion.axis < 0 ||
           (motion.layers
             ? !!(motion.layers & (1 << (1 - p[motion.axis] * motion.side)))
@@ -363,6 +364,22 @@ function sideGyro(item, b, side, cell) {
   };
 }
 
+export const finPrepTime = 0.3;
+const swingTime = 0.6;
+export const halfLift = (angle) => 0.65 * Math.sin(angle);
+
+// Translate a hand-controlled angle to the same animation clock used by
+// physicalMotion. A small lead-in flips the fins if needed. Seating the
+// outside strip is the last part of the snap, after the pointer is up.
+export function halfTurnPhase(degrees, flip) {
+  if (!degrees) return { degrees: 0, u: 0 };
+  const prep = flip ? finPrepTime : 0;
+  if (flip && degrees < 6) return { degrees: 0, u: prep * degrees / 6 };
+  if (flip && degrees < 12) degrees = (degrees - 6) * 2;
+  const inverseSmooth = 0.5 - Math.sin(Math.asin(1 - degrees / 90) / 3);
+  return { degrees, u: prep + (1 - prep) * swingTime * inverseSmooth };
+}
+
 // The long side of a half turn swings about the inner slice. The outer
 // strip and any off-center fin then travel back to their mounting points.
 function halfTurn(item, b, pivot, axes, normal, sign, direction) {
@@ -370,11 +387,11 @@ function halfTurn(item, b, pivot, axes, normal, sign, direction) {
   const local = sub3(a, pivot);
   const shift = b[0] - (pivot[0] - local[0]);
   return (u) => {
-    const angle = Math.PI * smooth(u / 0.6);
+    const angle = Math.PI * smooth(u / swingTime);
     const pos = add3(pivot, spin(local, ...axes, angle * direction));
-    const seat = smooth((u - 0.6) / 0.4);
+    const seat = smooth((u - swingTime) / (1 - swingTime));
     pos[0] += shift * seat;
-    pos[normal] += sign * (0.65 * Math.sin(angle) + Math.abs(shift) * 0.25 * Math.sin(Math.PI * seat));
+    pos[normal] += sign * (halfLift(angle) + Math.abs(shift) * 0.25 * Math.sin(Math.PI * seat));
     return {
       ...item,
       pos,
@@ -442,7 +459,7 @@ export function physicalMotion(old, from, to, action) {
       entry = start;
     }
     const turn = physicalMotion(aligned, entry, exit, command);
-    const pad = restore.length ? 0.25 : 0.3;
+    const pad = restore.length ? 0.25 : finPrepTime;
     const end = restore.length ? 1 - pad : 1;
     function sequence(parts, u) {
       const t = u * parts.length;

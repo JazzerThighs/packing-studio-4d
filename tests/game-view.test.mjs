@@ -5,8 +5,9 @@ import { gameInput, gameTurns } from '../dist/core/game/turns.mjs';
 import { gameCommand, newGame } from '../dist/core/game/commands.mjs';
 import { queueIds, resolvedLetter } from '../dist/core/game/catalog.mjs';
 import { previewItems } from '../dist/view/game-map.mjs';
-import { gameScene, gameMotion, displayedField } from '../dist/view/game-scene.mjs';
+import { gameScene, gameMotion, displayedField, resolutionStages } from '../dist/view/game-scene.mjs';
 import { marksFor, physicalGameScale } from '../dist/view/game-grid.mjs';
+import { dragMotion } from '../dist/view/turn-drag.mjs';
 import { camera, cameras, physicalPoint, project, stickerScene } from '../dist/view/geometry.mjs';
 import { colorFor, gameCommon, gameDefaults, gameNames, gamePoolId, gameRuleIds, offset } from '../dist/ui/startup-defaults.mjs';
 import { maximize, wheel } from '../dist/ui/oklab.mjs';
@@ -90,6 +91,28 @@ function physicalLanding(state, pose, action) {
   }
   return landing;
 }
+test('scrubbing a sparse field rotates the Active scaffold and moving owners without moving Stack', () => {
+  const source = gameScene(fixture);
+  const before = structuredClone(fixture);
+  const view = { state: fixture, game: { motion: gameMotion } };
+  const changes = (from, to, layer) => from.some((t, i) =>
+    t.layer === layer && Math.hypot(...t.pos.map((v, k) => v - to[i].pos[k])) > 1e-6);
+  const layers = ['grid', 'active', 'released', 'stack'];
+  for (const blend of [0, 1]) {
+    const seen = new Set();
+    const start = blend ? stickerScene(source, 1, cam, projection).items : source.items;
+    for (const action of blend ? gameTurns.slice(0, 48).map((t) => t.id) :
+      ['Left-XY', 'Right-YZ', 'Inner-YZ', 'Outer-ZY']) {
+      const motion = dragMotion({ ...view, blend }, source, { action, direction: 1 });
+      const partial = blend ? stickerScene(source, 1, cam, projection, motion, 0.4).items : motion(0.4);
+      assert.ok(changes(start, partial, 'grid'));
+      for (const layer of layers) if (changes(start, partial, layer)) seen.add(layer);
+    }
+    assert.deepEqual(seen, new Set(['grid', 'active', 'released']));
+  }
+  assert.deepEqual(fixture, before);
+});
+
 test('all 120 permutations land on matching Physical, projected and outer tray slots in a rotated frame', () => {
   const pose = gameScene(fixture);
   for (const { id } of gameTurns) {
@@ -162,6 +185,25 @@ test('the last turn retains the old Active units until the new I mesh is ready',
   assert.equal(stack.length, 4);
   for (const tile of stack) assert.ok(units.some((t) => t.pos.every((v, i) => Math.abs(v - tile.pos[i]) < 1e-7)));
   assert.deepEqual(pose, gameScene(state));
+});
+
+test('resolution playback keeps the landing and release poses independent of the next deal', () => {
+  let session = newGame({ pool: [10], seed: 307 });
+  for (const action of [108, 98, 18, 74, 18, 81, 62, 7, 43, 93, 1, 57, 7, 1, 105, 77, 59, 48,
+    0, 0, 76, 66, 1, 2, 94, 8, 6, 13, 21, 76]) session = gameCommand(session, { type: 'turn', action });
+  const before = structuredClone(session.state);
+  const next = gameCommand(session, { type: 'turn', action: 1 });
+  const stages = resolutionStages(session.state, next.events);
+  assert.deepEqual(stages.map((s) => s.type), ['clear', 'gravity', 'release']);
+  const [full, landed, freed] = stages.map((s) => gameScene(s.state));
+  assert.equal(visible(full.items, 'stack').length, 28);
+  assert.equal(stages[0].positions.size, 27);
+  assert.deepEqual(visible(landed.items, 'stack').map((t) => t.source), [59]);
+  assert.deepEqual(visible(freed.items, 'released').map((t) => t.source), [59]);
+  assert.deepEqual(stages[2].state.released, next.state.released);
+  assert.equal(visible(freed.items, 'active').length, 0);
+  assert(next.state.active.length);
+  assert.deepEqual(before, session.state);
 });
 
 test('game profile ranges, camera controls, bag and setup IDs are independent', () => {

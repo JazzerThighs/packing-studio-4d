@@ -134,7 +134,7 @@ export function gameMap(root) {
       }
     }
   }
-  return ({ state, axis, side, wide, choices, focus, preview }, profiles) => {
+  return ({ state, axis, side, wide, choices, focus, preview, blocked }, profiles) => {
     if (plane !== profiles.mapPlane) setPlane(profiles.mapPlane);
     root.style.setProperty('--map-scale', profiles.mapSize / 100);
     root.style.setProperty('--overlap', profiles.overlap + 'px');
@@ -160,9 +160,10 @@ export function gameMap(root) {
       }
       if (loose) {
         cls.push('released');
+        if (blocked?.has(loose.groupId)) cls.push('blocked');
         if (owner) cls.push('collision');
         slot.style.setProperty('--released', colorFor(profiles.released, Math.max(0, gameLetters.indexOf(loose.letter)), null, puzzle.count[i]));
-        info.push('Released ' + loose.id);
+        info.push('Released R' + loose.groupId + ' · Placement ' + loose.id);
       }
       if (active) {
         cls.push('moving');
@@ -175,11 +176,14 @@ export function gameMap(root) {
         slot.style.removeProperty('--active');
         if (ghosts.has(i)) cls.push('ghost');
       }
-      if (targets.has(i)) cls.push('target');
+      if (targets.has(i)) {
+        cls.push('target');
+        if (state.fallback) cls.push('ghost');
+      }
       if (lit.has(i)) cls.push(choices.every((row) => row.positions.includes(i)) ? 'shared' : 'alternative');
       slot.className = cls.join(' ');
       slot.title = info.join(' · ');
-      slot.textContent = active ? puzzle.count[i] + 'C' : loose?.letter ?? owner?.letter ?? '';
+      slot.textContent = active ? puzzle.count[i] + 'C' : loose ? 'R' + loose.groupId : owner?.letter ?? '';
     }
   };
 }

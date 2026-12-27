@@ -1018,6 +1018,61 @@ body:not(.noDots) .gameStage::before {
 }
 
 /* New game and appearance editors. */
+.gameOptions {
+  display: grid;
+  gap: 10px;
+}
+.gameOptions .check {
+  min-height: 28px;
+  gap: 6px;
+}
+.gameOptions label:has(:disabled) {
+  opacity: 0.55;
+}
+#gameSizes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#gameRuleError, #gameMessage.blocked, #gameReleased b {
+  color: var(--warn);
+}
+.gameOptions p {
+  margin: 0;
+  font-size: 13px;
+}
+.slot.blocked {
+  outline: 2px solid var(--warn);
+  outline-offset: -2px;
+}
+.gameStats:has(#gameReleased:not([hidden])) :is(.gameOverlap, .gamePieces) {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .gameStats .gameOverlap {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .gameStats:has(#gameReleased:not([hidden])) {
+    grid-column: 1 / -1;
+    justify-content: space-evenly;
+  }
+  .gameStatus:has(#gameReleased:not([hidden])) .gameInventory {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}
+@media (max-width: 390px) {
+  .gameStatus {
+    column-gap: 1px;
+  }
+  .gameStats span {
+    gap: 2px;
+  }
+  #gameCounts span {
+    gap: 1px;
+  }
+}
 #gamePool {
   display: grid;
   gap: 7px;

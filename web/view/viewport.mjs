@@ -12,7 +12,8 @@ import {
   smooth,
 } from './geometry.mjs';
 import { paint, paintFrame, present, hitAt } from './paint.mjs';
-import { pointingCell, turnFrame, grabPoint, dragChoice } from './turn-guides.mjs';
+import { pointingCell, pointingFace, turnFrame, grabPoint } from './turn-guides.mjs';
+import { dragTurn, dragMotion } from './turn-drag.mjs';
 import { CellLabels } from './cell-labels.mjs';
 import { dock, joinStickers, physicalSkin, trayOpacity } from './unfold.mjs';
 import { shapes } from '../core/criteria.mjs';
@@ -22,7 +23,7 @@ import { darkText } from '../ui/oklab.mjs';
 
 // Capture the cell and contact point on press. Moving across another face
 // while dragging must not change the grip or compete with an orbit or pinch.
-export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom, onGrab, onHover }) {
+export function pointerControls(canvas, { getHits, onTap, onDrag, onScrub, onEnd, onZoom, onGrab, onHover }) {
   const pointers = new Map();
   const dist = () => {
     const [p, q] = [...pointers.values()];
@@ -32,56 +33,100 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom
     const rect = canvas.getBoundingClientRect();
     const x = ev.clientX - rect.left,
       y = ev.clientY - rect.top;
-    return { hit: hitAt(getHits(), x, y), x, y };
+    return { hit: hitAt(getHits(), x, y), x, y, rect };
+  }
+  function resized(p) {
+    const rect = canvas.getBoundingClientRect();
+    return ['left', 'top', 'width', 'height'].some((k) => Math.abs(rect[k] - p.rect[k]) >= 0.5);
+  }
+  function escape(ev) {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    cancel();
+  }
+  function finish(p, cancelled) {
+    if (!p.grab) return;
+    window.removeEventListener('blur', cancel);
+    window.removeEventListener('keydown', escape, true);
+    const grab = p.grab;
+    p.grab = null;
+    onEnd(grab, cancelled, p.moved);
+  }
+  function cancel() {
+    for (const [id, p] of pointers) {
+      pointers.delete(id);
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      finish(p, true);
+    }
+  }
+  function scrub(p, x, y) {
+    const dx = x - p.x0, dy = y - p.y0;
+    p.moved ||= Math.hypot(dx, dy) >= (p.grab?.frame.style.deadZone ?? 7);
+    if (p.grab && p.moved) onScrub(p.grab, dx, dy);
   }
   canvas.oncontextmenu = (ev) => ev.preventDefault();
   canvas.onpointerdown = (ev) => {
-    canvas.setPointerCapture(ev.pointerId);
-    const { hit, x, y } = pick(ev);
+    try { canvas.setPointerCapture(ev.pointerId); } catch { return; }
+    const { hit, x, y, rect } = pick(ev);
     const grab = hit && !pointers.size ? onGrab?.(hit, x, y, ev.button, ev.pointerType) : null;
-    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, hit, grab });
-    if (pointers.size > 1) for (const p of pointers.values()) p.pinch = true;
-    onHover?.(grab ? hit : null, grab);
+    if (grab) {
+      window.addEventListener('blur', cancel);
+      window.addEventListener('keydown', escape, true);
+    }
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, hit, grab, rect });
+    if (pointers.size > 1) for (const p of pointers.values()) {
+      p.pinch = true;
+      finish(p, true);
+    }
+    onHover?.(grab ? hit : null, x, y);
   };
   canvas.onpointermove = (ev) => {
     const p = pointers.get(ev.pointerId);
     if (!p) {
-      if (!pointers.size && !ev.buttons && ev.pointerType !== 'touch') onHover?.(pick(ev).hit);
+      if (!pointers.size && !ev.buttons && ev.pointerType !== 'touch') {
+        const { hit, x, y } = pick(ev);
+        onHover?.(hit, x, y);
+      }
       return;
     }
-    const x = ev.clientX,
-      y = ev.clientY,
-      dx = x - p.x,
-      dy = y - p.y;
+    const x = ev.clientX, y = ev.clientY;
     const was = pointers.size === 2 ? dist() : 0;
+    if (!p.pinch) {
+      scrub(p, x, y);
+      if (!p.grab) onDrag(x - p.x, y - p.y);
+    }
     p.x = x;
     p.y = y;
     if (was) onZoom?.(dist() / was);
-    else if (!p.pinch && !p.grab) onDrag(dx, dy);
-    else if (!p.pinch) onHover?.(p.hit, p.grab, dragChoice(p.grab.frame, p.grab.local, x - p.x0, y - p.y0));
   };
   canvas.onpointerup = (ev) => {
     const p = pointers.get(ev.pointerId);
     pointers.delete(ev.pointerId);
     if (!p || p.pinch || !p.hit) return;
-    const dx = ev.clientX - p.x0,
-      dy = ev.clientY - p.y0;
+    const cancelled = resized(p);
+    if (!cancelled) scrub(p, ev.clientX, ev.clientY);
+    finish(p, cancelled);
     onHover?.(null);
-    if (Math.hypot(dx, dy) < (p.grab?.frame.style?.deadZone ?? 7)) onTap(p.hit);
-    else if (p.grab) onTurn(p.grab, dragChoice(p.grab.frame, p.grab.local, dx, dy));
+    if (!cancelled && !p.moved) onTap(p.hit);
   };
   canvas.onpointerleave = () => {
     if (!pointers.size) onHover?.(null);
   };
   canvas.onpointercancel = canvas.onlostpointercapture = (ev) => {
-    if (pointers.delete(ev.pointerId)) onHover?.(null);
+    const p = pointers.get(ev.pointerId);
+    if (!p) return;
+    pointers.delete(ev.pointerId);
+    finish(p, true);
+    onHover?.(null);
   };
   if (onZoom)
     canvas.onwheel = (ev) => {
       ev.preventDefault();
+      if (pointers.size) cancel();
       onHover?.(null);
       onZoom(Math.exp(-ev.deltaY * 0.001));
     };
+  return cancel;
 }
 
 // At the two resting poses a single surface may cover several stickers.
@@ -117,16 +162,17 @@ export class Viewport {
     this.turns = [];
     this.buffer = document.createElement('canvas');
     this.trayBuffer = document.createElement('canvas');
+    this.cancelPointers = [];
     for (const canvas of [this.main, this.tray]) {
       canvas.addEventListener('contextrestored', () => this.invalidate());
       const tray = canvas === this.tray;
       const space = (view) => (tray ? 'tray' : view.blend < 0.5 ? 'physical' : 'projection');
       const cellAt = (hit, view) => pointingCell(view.state, hit.t, space(view), this.grip ?? this.labels?.pin);
-      pointerControls(canvas, {
-        getHits: () => (this.retry || this.animation ? [] : tray ? this.outer : this.hits),
+      this.cancelPointers.push(pointerControls(canvas, {
+        getHits: () => (this.retry || this.animation || this.grab || this.drag ? [] : tray ? this.outer : this.hits),
         onTap: (hit) => handlers.select(hit.t.owner, cells[cellAt(hit, read())], hit.t),
-        onDrag: (x, y) => handlers.drag(x, y),
-        onZoom: handlers.zoom,
+        onDrag: (x, y) => { if (!this.grab) handlers.drag(x, y); },
+        onZoom: (factor) => { if (!this.grab) handlers.zoom(factor); },
         onGrab: (hit, x, y, button, pointerType) => {
           const view = read();
           if (!view.canTurn || view.tour || this.animation) return null;
@@ -134,42 +180,39 @@ export class Viewport {
           if (button === 0 ? binding === 'right' : button !== 2 || !['both', 'right'].includes(binding)) return null;
           const cell = cellAt(hit, view);
           if (this.grip != null && this.grip !== cell) return null;
-          const frame = turnFrame(view, cell, space(view));
-          return { frame, local: grabPoint(frame, hit, x, y), pose: this.pose, blend: view.blend };
+          const face = pointingFace(view, cell, space(view), hit, x, y);
+          const frame = turnFrame(view, cell, space(view), face);
+          const grab = {
+            frame, local: grabPoint(frame, hit, x, y), scale: hit.t.screenScale,
+            controls: view.controls, pose: this.pose, blend: view.blend,
+          };
+          this.grab = grab;
+          return grab;
         },
-        onHover: (hit, grab, choice) => {
+        onHover: (hit, x, y) => {
           const view = read();
-          if (
-            this.animation ||
-            view.tour ||
-            this.main.hidden ||
-            (grab && (grab.pose !== this.pose || grab.blend !== view.blend))
-          )
-            return;
-          const cell = grab?.frame.cell ?? (hit ? cellAt(hit, view) : null);
-          this.dragCell = grab?.frame.cell;
-          if (
-            this.hover === cell &&
-            this.choice?.action === choice?.action &&
-            this.choice?.direction === choice?.direction
-          )
-            return;
+          if (this.animation || this.drag || view.tour || this.main.hidden) return;
+          const cell = this.grab?.frame.cell ?? (hit ? cellAt(hit, view) : null);
+          const face = this.grab ? this.grab.frame.face :
+            hit && view.canTurn && view.style.hoverRings ? pointingFace(view, cell, space(view), hit, x, y) : null;
+          if (this.hover === cell && this.hoverFace === face) return;
           this.hover = cell;
-          this.choice = choice;
+          this.hoverFace = face;
           this.invalidate();
         },
-        onTurn: (grab, choice) => {
-          const view = read();
-          if (
-            grab.pose === this.pose &&
-            grab.blend === view.blend &&
-            view.canTurn &&
-            !view.tour &&
-            !this.animation
-          )
-            handlers.turn(choice);
+        onScrub: (grab, dx, dy) => {
+          if (this.grab !== grab) return;
+          const choice = dragTurn(grab, dx, dy);
+          if (!choice) return;
+          this.follow(choice);
+          // A preparatory fin flip affects both split fields. Stack never twists.
+          if (choice.setup) {
+            grab.peer ??= handlers.companion?.();
+            grab.peer?.follow(choice);
+          }
         },
-      });
+        onEnd: (grab, cancelled, moved) => this.release(grab, cancelled, moved),
+      }));
     }
     this.observer = new ResizeObserver((entries) => {
       for (const { target, contentRect } of entries)
@@ -182,6 +225,59 @@ export class Viewport {
   get animation() {
     return this.turns.length > 0;
   }
+  follow(choice) {
+    // The split Stack may still be finishing the previous, longer snap.
+    if (this.animation) this.stop();
+    const last = this.drag?.choice;
+    if (!last || last.action !== choice.action || last.direction !== choice.direction) {
+      const motion = dragMotion(this.read(), this.pose, choice, !!this.grab);
+      if (!motion) return;
+      this.drag = { motion, source: this.pose };
+    }
+    this.drag.choice = choice;
+    this.invalidate();
+  }
+  release(grab, cancelled, moved) {
+    if (this.grab !== grab) return;
+    this.grab = null;
+    this.hover = this.hoverFace = null;
+    const view = this.read();
+    const group = grab.peer ? [this, grab.peer] : [this];
+    const choice = this.drag?.choice;
+    if (!cancelled && moved && !this.retry && grab.pose === this.pose &&
+        grab.blend === view.blend && view.canTurn && !view.tour && !this.animation) {
+      // The normal command pipeline owns history, locks and scoring. Its
+      // synchronous refresh takes over the motion at the released angle.
+      if (!choice) this.handlers.turn(null);
+      else if (choice.ready) {
+        for (const v of group) if (v.drag) v.drag.accepted = true;
+        this.handlers.turn(choice);
+      }
+    }
+    // A short drag, cancelled pointer or rejected command still owns its
+    // preview. Wind it back without ever entering the command pipeline.
+    for (const v of group) {
+      const drag = v.drag;
+      if (!drag) {
+        if (!v.animation) v.invalidate();
+        continue;
+      }
+      v.drag = null;
+      const { animate, turnMs } = view.controls;
+      if (drag.choice.u && animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        v.enqueue(v.pose, drag.motion, view.blend, turnMs, [], drag.choice.u, 0);
+      } else v.draw();
+    }
+  }
+  enqueue(source, motion, blend, duration, stages, start = 0, end = 1) {
+    const moveMs = duration * Math.abs(end - start);
+    return new Promise((done) => {
+      this.turns.push({ source, target: this.pose, motion, blend, duration, moveMs, start, end,
+        elapsed: 0, done, stages: stages.slice() });
+      this.root.setAttribute('aria-busy', 'true');
+      this.invalidate();
+    });
+  }
   // Pointer, layout and camera updates share a single animation frame. While
   // turning, only that frame can advance or repaint the visible puzzle.
   invalidate() {
@@ -192,20 +288,24 @@ export class Viewport {
     });
   }
   stop() {
+    if (this.grab?.peer) {
+      this.grab.peer.drag = null;
+      this.grab.peer.invalidate();
+    }
+    this.drag = this.grab = null;
+    for (const cancel of this.cancelPointers) cancel();
     if (this.pending != null) cancelAnimationFrame(this.pending);
     this.pending = null;
     for (const turn of this.turns) turn.done();
     this.turns.length = 0;
     this.root.removeAttribute('aria-busy');
-    this.hover = null;
-    this.dragCell = null;
-    this.choice = null;
+    this.hover = this.hoverFace = null;
   }
   removeLabels() {
     this.labels?.layer.remove();
     this.labels = null;
   }
-  refresh(old, action, duration) {
+  refresh(old, action, duration, stages = []) {
     const { state, blend, view, shapeRule, game } = this.read();
     // State changes replace the board position. Reuse its unpainted geometry
     // for camera/selection changes and as the source of the next turn.
@@ -227,20 +327,17 @@ export class Viewport {
     }
     if (old && duration && (blend === 0 || blend === 1) && this.root.offsetWidth) {
       const source = from || (game ? game.makeScene(old) : model(old, shapeRule));
-      const motion = game ? game.motion(old, source, action, blend) : blend
+      const drag = this.drag?.accepted && this.drag.source === source ? this.drag : null;
+      const motion = drag ? drag.motion : game ? action != null && game.motion(old, source, action, blend) : blend
         ? action?.layers
           ? action
           : inferMotion(source, this.pose)
         : physicalMotion(old, source, this.pose, action);
-      if (motion) {
+      if (motion || stages.length) {
         if (!from || this.retry || this.turns[0]?.blend !== blend) this.stop();
         // The undo log and inspector reflect accepted input immediately.
         // A second keypress must not replace the turn currently on screen.
-        return new Promise((done) => {
-          this.turns.push({ source, target: this.pose, motion, blend, duration, elapsed: 0, done });
-          this.root.setAttribute('aria-busy', 'true');
-          this.invalidate();
-        });
+        return this.enqueue(source, motion, blend, duration, stages, drag?.choice.u);
       }
     }
     this.stop();
@@ -260,14 +357,31 @@ export class Viewport {
     if (this.pending != null) cancelAnimationFrame(this.pending);
     this.pending = null;
     try {
-      if (turn && turn.elapsed < turn.duration) {
+      if (this.drag?.choice.u) {
+        const { source, motion, choice } = this.drag;
+        if (!this.render(view, source, motion, choice.u)) return;
+      } else if (turn?.motion && turn.elapsed < turn.moveMs) {
         // Start the clock on the first drawable frame. Catch up on bursts
         // of input, but always show motion even after a slow mesh build.
         const dt = now - (turn.last ?? now);
         turn.last = now;
-        const elapsed = turn.elapsed + Math.min(turn.duration / 2, dt * Math.min(4, this.turns.length));
-        if (!this.render(view, turn.source, turn.motion, smooth(elapsed / turn.duration))) return;
+        const elapsed = turn.elapsed + Math.min(turn.moveMs / 2, dt * Math.min(4, this.turns.length));
+        const u = turn.start + (turn.end - turn.start) * smooth(elapsed / turn.moveMs);
+        if (!this.render(view, turn.source, turn.motion, u)) return;
         turn.elapsed = elapsed;
+      } else if (turn?.stages.length) {
+        // Keep clear, fall and release cues in the same interruptible queue
+        // as the turn. Undo and view changes drop all unpublished phases.
+        const phase = turn.stages[0];
+        turn.phasePose ??= view.game.makeScene(phase.state);
+        const dt = now - (turn.phaseStart ??= now);
+        const progress = Math.min(1, dt * Math.min(4, this.turns.length) / turn.duration);
+        const game = { ...view.game, phase, progress, canTurn: false };
+        if (!this.render({ ...view, game, canTurn: false }, turn.phasePose)) return;
+        if (progress >= 1) {
+          turn.stages.shift();
+          turn.phaseStart = turn.phasePose = null;
+        }
       } else {
         // Hold the completed moving mesh at t=1 until the settled mesh,
         // tray and picking data have all been prepared on the next frame.
@@ -340,16 +454,18 @@ export class Viewport {
       items = motion ? motion(u) : pose.items.map((t) => ({ ...t }));
       if (tour?.spinning && motion) options.anchor = pose.items;
     }
-    const active = this.dragCell ?? this.grip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
+    const active = this.grab?.frame.cell ?? this.grip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
+    const face = this.grab ? this.grab.frame.face : active === this.hover ? this.hoverFace : null;
     const groupCells = (list) => cellGroups(view.game ? list.filter((item) => item.layer === 'grid') : list);
     const groups = (this.labels || active != null) && groupCells(items);
     const outline = active != null && style.hoverOutline;
     const rings =
-      active != null && style.hoverRings && view.canTurn && !tour && !motion && (blend === 0 || blend === 1);
+      active != null && style.hoverRings && view.canTurn && !tour && (!motion || this.grab) &&
+      (blend === 0 || blend === 1);
     if (outline) options.highlight = { items: groups[active], color: style.cells[active] };
     if (rings && groups[active].length)
-      options.guide = turnFrame(view, active, blend ? 'projection' : 'physical');
-    options.choice = this.choice;
+      options.guide = turnFrame(view, active, blend ? 'projection' : 'physical', face);
+    options.choice = this.drag?.choice;
     let hits = paintFrame(this.buffer, blend > 0 ? basis : cam.physical, items, pose.links, options);
     if (blend > 0 && physicalSkin(blend) > 0) {
       const amount = physicalSkin(blend);
@@ -391,7 +507,7 @@ export class Viewport {
         fraction: 0,
         tray: true,
         highlight: outline && cells[active] === 'Outer' ? { items: tray, color: style.cells[active] } : null,
-        guide: rings && cells[active] === 'Outer' ? turnFrame(view, active, 'tray') : null,
+        guide: rings && cells[active] === 'Outer' ? turnFrame(view, active, 'tray', face) : null,
       };
       outerHits = paintFrame(this.trayBuffer, cam.hyper, tray, [], trayOptions);
       if (incoming && u > 0) {

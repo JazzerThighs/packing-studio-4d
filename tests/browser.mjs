@@ -191,17 +191,14 @@ async function dragPiece(selector, label) {
       buttons: 1,
       clickCount: 1,
     });
-    await call('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x: x + 35,
-      y: y + 14,
-      button: 'left',
-      buttons: 1,
+    const travel = Math.round(Math.min(bounds.width, bounds.height) * (selector.includes('tray') ? 0.33 : 0.22));
+    for (const dx of [10, travel]) await call('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: x + dx, y: y + Math.round(dx * 0.4), button: 'left', buttons: 1,
     });
     await call('Input.dispatchMouseEvent', {
       type: 'mouseReleased',
-      x: x + 35,
-      y: y + 14,
+      x: x + travel,
+      y: y + Math.round(travel * 0.4),
       button: 'left',
       buttons: 0,
       clickCount: 1,
@@ -237,7 +234,9 @@ async function labelPoint(name) {
   })()`);
 }
 async function labelsFit(selector = '.cellLabels') {
-  await check(
+  // Switching mobile tabs can resize the board again after its first
+  // paint. Wait for ResizeObserver to publish all eight hit targets.
+  await wait(
     `(() => {
     const group=document.querySelector('${selector}');
     const board=group.getBoundingClientRect();
@@ -686,6 +685,54 @@ async function checkGameHud(label) {
         [...el.querySelectorAll('canvas')].every(shown));
   })()`, label);
 }
+// Compare the actual canvases after the next paint, including the untouched
+// board in split Game and Solver. A toggle must be reversible pixel for pixel.
+async function checkBulkToggle(id, selector, other = '') {
+  const scenes = [selector, other].filter(Boolean);
+  const frames = () => evaluate(`new Promise(resolve => requestAnimationFrame(() =>
+    requestAnimationFrame(() => resolve(${JSON.stringify(scenes)}.map(s => document.querySelector(s).toDataURL())))))`);
+  const before = await frames();
+  await click(id);
+  const after = await frames();
+  assert(before[0] !== after[0], id + ' changes the physical bulk');
+  if (other) assert(before[1] === after[1], id + ' leaves the other field alone');
+  await click(id);
+  const restored = await frames();
+  assert(before.every((frame, i) => frame === restored[i]), id + ' restores the original view');
+}
+async function testGameBulkGrid() {
+  const field = (name) => '#gameBoards [data-field=' + name + '] .scene';
+  await click('gameSettings');
+  await click('setting-7009');
+  await set('find', 'bulk');
+  await checkBulkToggle('setting-7058', field('combined'));
+  await click('setting-7054');
+  await check("document.querySelector('#setting-7055').disabled && document.querySelector('#setting-7059').disabled",
+    'Game master switch disables just the bulk settings');
+  await click('setting-7054');
+  await set('find', '');
+  await click('setting-7009');
+  await close('preferences');
+  await click('gameSplit');
+  await click('gameSettings');
+  await checkBulkToggle('setting-7059', field('active'), field('stack'));
+  await checkBulkToggle('setting-7060', field('stack'), field('active'));
+  await close('preferences');
+  await click('gameSplit');
+  console.log('PASS: physical bulk with the slot grid off and independent split fields');
+}
+async function testSolverBulkGrid() {
+  const start = '#boards .viewport:first-child .scene', target = '#boards .viewport:last-child .scene';
+  await click('modelsButton');
+  await set('profile', 'start', 'change');
+  await tap('#appearanceTabs button:nth-child(3)');
+  await checkBulkToggle('setting-2054', start, target);
+  await set('profile', 'target', 'change');
+  await checkBulkToggle('setting-3054', target, start);
+  await close('preferences');
+  console.log('PASS: independent physical bulk on Start A and Target B');
+}
+
 async function testGameHud() {
   const queue = () => evaluate("document.querySelector('.gameQueue').textContent");
   const before = await queue();
@@ -727,6 +774,141 @@ async function testGameHud() {
   assert.equal(await queue(), before, 'HUD changes preserve the current deal, Hold and score');
 }
 
+// Hover three different faces of the same Right cell, then drag across
+// another face. Count the visible guides on the published game canvas.
+async function testFaceTurns() {
+  const rect = await evaluate("document.querySelector('#gameBoards .scene').getBoundingClientRect().toJSON()");
+  const hover = (u, v) => call('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: Math.round(rect.x + rect.width * u), y: Math.round(rect.y + rect.height * v),
+  });
+  const guides = () => evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const c = document.querySelector('#gameBoards .scene');
+    const {data} = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    const colors = [0xff9579, 0x64ebbd, 0x70c4ff, 0xffe083, 0x80f2ba];
+    const counts = colors.map(() => 0);
+    for (let i = 0; i < data.length; i += 4) {
+      const index = colors.indexOf((data[i] << 16) | (data[i+1] << 8) | data[i+2]);
+      if (index >= 0) counts[index]++;
+    }
+    resolve(['X','Y','Z','held','held'].filter((_, i) => counts[i] > 30).join(''));
+  })))`);
+  for (const [u, v, axes] of [[0.823, 0.622, 'YZ'], [0.705, 0.415, 'XZ'], [0.636, 0.65, 'XY']]) {
+    await hover(u, v);
+    assert.equal(await guides(), axes, 'Hover exposes both axes parallel to the face');
+  }
+  const mouse = (type, dx, dy) => call('Input.dispatchMouseEvent', {
+    type, x: Math.round(rect.x + rect.width * 0.636) + dx, y: Math.round(rect.y + rect.height * 0.65) + dy,
+    button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1,
+  });
+  await mouse('mousePressed', 0, 0);
+  await mouse('mouseMoved', 20, 0);
+  assert.equal(await guides(), 'held');
+  await mouse('mouseMoved', 0, -82);
+  assert.equal(await guides(), 'held');
+  await mouse('mouseReleased', 0, 0);
+  await click('gameSettings');
+  await click('setting-7122');
+  await close('preferences');
+  await hover(0.645, 0.65);
+  assert.equal(await guides(), 'XYZ', 'Disabling the face limit restores all three axes');
+  await click('gameSettings');
+  await click('setting-7122');
+  await close('preferences');
+  console.log('PASS: Right cell face selection, locked ring and three-axis override');
+}
+
+// With both guides off, a changed canvas while held must be the actual cell.
+async function testLiveTurns(positions) {
+  const scene = '#gameBoards .scene', tray = '#gameBoards .tray canvas';
+  const rest = "!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')";
+  const original = await positions('moving');
+  const frames = (selector) => evaluate(`new Promise(resolve => requestAnimationFrame(() =>
+    requestAnimationFrame(() => resolve(document.querySelector('${selector}').toDataURL()))))`);
+  async function pressAt(selector, u, v) {
+    const r = await evaluate(`document.querySelector('${selector}').getBoundingClientRect().toJSON()`);
+    const x = Math.round(r.x + r.width * u), y = Math.round(r.y + r.height * v);
+    const mouse = (type, dy = 0) => call('Input.dispatchMouseEvent', {
+      type, x: x - Math.round(dy * 0.21), y: y + dy,
+      button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1,
+    });
+    await mouse('mousePressed');
+    return { move: (dy) => mouse('mouseMoved', dy), release: (dy) => mouse('mouseReleased', dy) };
+  }
+  await click('gameSettings');
+  for (const id of [7051, 7052]) await click('setting-' + id);
+  await check("document.querySelector('#setting-7120').value==='28' && document.querySelector('#setting-7121').value==='28'",
+    'Both snap angles default to 28 degrees');
+  await close('preferences');
+  const physical = await frames(scene);
+  const grab = () => pressAt(scene, 0.225, 0.27);
+  let pointer = await grab();
+  await pointer.move(38);
+  const small = await frames(scene);
+  assert(small !== physical, 'A short drag moves the actual physical cell');
+  await pointer.move(95);
+  const large = await frames(scene);
+  assert(large !== small && large !== physical, 'Held angle follows the cursor');
+  await pointer.move(38);
+  assert(await frames(scene) === small, 'Pulling back restores precisely the same partial turn');
+  assert.deepEqual(await positions('moving'), original);
+  await pointer.release(38);
+  await wait(rest, 'Below-threshold drag settles back');
+  assert(await frames(scene) === physical, 'Below-threshold release leaves the original mesh');
+  await check("document.querySelector('#gameUndo').disabled", 'Rollback has no history');
+  pointer = await grab();
+  await pointer.move(95);
+  await chord('Escape');
+  await pointer.release(95);
+  await wait(rest, 'Escape cancels the captured turn');
+  assert.deepEqual(await positions('moving'), original);
+  await click('gameSettings');
+  await set('setting-7120', 85);
+  await close('preferences');
+  pointer = await grab();
+  await pointer.move(95);
+  await pointer.release(95);
+  await wait(rest, 'Configured higher snap angle rejects the same drag');
+  assert.deepEqual(await positions('moving'), original);
+  await click('gameSettings');
+  await set('setting-7120', 28);
+  await close('preferences');
+  pointer = await grab();
+  await pointer.move(95);
+  assert(await frames(scene) === large, 'Snap setting leaves drag sensitivity unchanged');
+  // Sample the first published canvas after release. The partial pose must
+  // be handed directly to the animation, with no frame of the start pose.
+  await evaluate(`(() => {
+    const c=document.querySelector('#gameBoards .scene'), ctx=c.getContext('2d'), draw=ctx.drawImage;
+    ctx.drawImage=function(...args) {
+      draw.apply(this,args);
+      delete ctx.drawImage;
+      window.firstSnap=c.toDataURL();
+    };
+  })()`);
+  await pointer.release(95);
+  assert.deepEqual(await positions('moving'), [13, 31, 45, 75]);
+  await wait(rest, 'Above-threshold drag lands on the intended permutation');
+  assert(await evaluate('window.firstSnap') === large, 'Snap continues from the last preview');
+  await evaluate('delete window.firstSnap');
+  await click('gameUndo');
+  await set('gameBlend', 1000);
+  for (const [selector, u, v] of [[scene, 0.5, 0.21], [tray, 0.25, 0.33]]) {
+    const before = await frames(selector);
+    pointer = await pressAt(selector, u, v);
+    await pointer.move(24);
+    assert(await frames(selector) !== before, 'Projected cell or +W inset follows a held pointer');
+    await pointer.move(0);
+    await pointer.release(0);
+    assert(await frames(selector) === before, 'Returning to the starting point restores every sticker');
+    assert.deepEqual(await positions('moving'), original);
+  }
+  await set('gameBlend', 0);
+  await click('gameSettings');
+  for (const id of [7051, 7052]) await click('setting-' + id);
+  await close('preferences');
+  console.log('PASS: live physical, projection and +W drag, return, cancellation, threshold setting and snap');
+}
+
 // The I practice deal has one movable +W unit. The same physical drag,
 // keyboard grip and inset touch can be checked against a known footprint.
 async function testGameViews(positions) {
@@ -742,8 +924,10 @@ async function testGameViews(positions) {
   await check(`${drawn(scene)} && ${drawn('#gameCurrent canvas')} &&
     document.querySelectorAll('#gameNext canvas').length===5`, 'Physical and queue meshes have pixels');
   await labelsFit('#gameBoards .cellLabels');
-  // Released units are supplied as a fixture until the release rules
-  // arrive. Use actual meshes and hit regions, including a shared slot.
+  await testFaceTurns();
+  await testLiveTurns(positions);
+  // Isolate mesh and pick ownership at an overlapping position. The live
+  // release, clear and reconstruction sequence runs in testGameResolution.
   await check(`(async()=>{
     const {gameScene}=await import('./view/game-scene.mjs');
     const {newGame}=await import('./core/game/commands.mjs');
@@ -762,9 +946,11 @@ async function testGameViews(positions) {
     const game={settings,field:'combined',marks:marksFor({state,choices:[]}),axis:3,side:1};
     for(const fraction of [0,0.45,1]){
       const items=fraction ? stickerScene(pose,fraction,cam,style).items : pose.items.map(t=>({...t}));
-      const hits=paint(canvas,fraction?basis:cam.physical,items,pose.links,{
-        style,game,fraction,selected:null,rect:{width:480,height:360}
+      const draw=bulkGrid=>paint(canvas,fraction?basis:cam.physical,items.map(t=>({...t})),pose.links,{
+        style:{...style,bulkGrid},game,fraction,selected:null,rect:{width:480,height:360}
       });
+      const hits=draw(true), before=canvas.toDataURL();
+      if (draw(false).length!==hits.length || (canvas.toDataURL()!==before)!==(fraction===0)) return false;
       const owners=new Set(hits.filter(h=>h.t.source===31).map(h=>h.t.layer));
       if(!owners.has('stack') || !owners.has('active') || !hits.some(h=>h.t.owner==='released/29'))return false;
     }
@@ -830,12 +1016,12 @@ async function testGameViews(positions) {
     const x = Math.round(r.x + u * r.width), y = Math.round(r.y + v * r.height);
     if (touch) {
       await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await call('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 8, y: y + 38 }] });
+      await call('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 14, y: y + 66 }] });
       await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else {
       await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 8, y: y + 38, button: 'left', buttons: 1 });
-      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x - 8, y: y + 38, button: 'left', clickCount: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 20, y: y + 95, button: 'left', buttons: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x - 20, y: y + 95, button: 'left', clickCount: 1 });
     }
   }
   await dragOn(scene, 0.225, 0.27);
@@ -925,6 +1111,118 @@ async function testGameViews(positions) {
   assert.deepEqual(await positions('moving'), original);
   console.log('PASS: game meshes, folds, grips, mouse, touch, +W, split fields, settings and interrupted frames');
 }
+async function testGameResolution(positions, turn) {
+  await click('gameSettings');
+  await set('find', '8135');
+  await tap('#controls button');
+  await check(`document.querySelector('#gameReleaseRules').open &&
+    document.activeElement.dataset.ruleId === '8135'`, 'Rule search opens folded release options');
+  await close('gameSetup');
+  await click('gameNew');
+  await click('gamePractice');
+  await tap('#gameClearRules summary');
+  await tap('#gameReleaseRules summary');
+  await click('gameOuterFull');
+  await click('gameMiddleClear');
+  await check(`document.querySelector('#gameStart').disabled && document.querySelector('#gameSliceGravity').disabled &&
+    !document.querySelector('#gameRuleError').hidden`, 'At least one effective clear is required');
+  await click('gameOuterFull');
+  await click('gameMiddleClear');
+  await click('gameGravity');
+  await check("document.querySelector('#gameGravityDirection').disabled", 'Gravity dependencies');
+  await click('gameGravity');
+  for (let i = 1; i <= 4; i++) await click('gameSize' + i);
+  await check("document.querySelector('#gameStart').disabled", 'Cannot enable release without any sizes');
+  await click('gameSize4');
+  await click('gameConnected');
+  await set('gameReleaseTiming', 'all', 'change');
+  await check(`document.querySelector('#gameReleaseMethod').disabled && document.querySelector('#gameOriginalShape').disabled &&
+    document.querySelector('#gameQueueShapes').disabled && document.querySelector('#gameQueueShapes').checked`,
+    'Release all and scattered settlement retain inactive preferences');
+  await click('gameConnected');
+  await set('gameReleaseTiming', 'piece', 'change');
+  await resize(320, 740);
+  await evaluate("document.querySelector('#gameReleaseRules').scrollIntoView()");
+  await check(`document.querySelector('#gameSetup .scroll').scrollWidth <= document.querySelector('#gameSetup .scroll').clientWidth &&
+    !document.querySelector('#gameStart').disabled`, 'Open rule sections fit at 320 px');
+  await screenshot('releaseSetup');
+  await click('gameStart');
+  await turn(2, 1, 5);
+  await turn(2, 2, 6);
+  await turn(4, 3, 5);
+  await checkGameHud('A released I leaves the queue accessible at 320 px');
+  const piece = [31, 57, 66, 75];
+  assert.deepEqual(await positions('fixed'), []);
+  assert.deepEqual(await positions('released'), piece);
+  await check(`document.querySelector('#gameReleaseCount').textContent === '1' &&
+    document.querySelector('#gameReleased').title.includes('R1') &&
+    document.querySelector('#gameScore').textContent === '100'`, 'One release after placement');
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'released I in Physical');
+  await screenshot('releasedCompact');
+  await resize(1440, 900);
+  await click('gameHold');
+  assert.deepEqual(await positions('released'), piece);
+  await click('gameUndo');
+  await turn(3, 1, 3);
+  await check(`document.querySelector('#gameMessage.blocked')?.textContent.includes('R1') &&
+    document.querySelectorAll('#gameMap .slot.blocked').length === 4`, 'Split I identifies the blocking group');
+  await click('gameSplit');
+  await set('gameBlend', 1000);
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'split released group in projection');
+  await screenshot('releasedSplit');
+  await click('gameUndo');
+  assert.deepEqual(await positions('released'), piece);
+  await check("!document.querySelector('#gameMessage.blocked')", 'Undo restores a valid released shape');
+  await click('gameSplit');
+  await set('gameBlend', 0);
+
+  // Seven hooks fill +W. The fifth leaves one unit at 33, which slides to 59,
+  // releases, then rejoins the Stack at 77 with the eighth placement.
+  await click('gameNew');
+  await click('gamePractice');
+  await set('gameRule', 'extrinsic', 'change');
+  await click('gameNone');
+  await tap('#gamePool input[value="10"]');
+  await click('gameStart');
+  await click('gameLayers');
+  async function turns(ids) {
+    for (const id of ids) {
+      const local = id >= 72 ? id - 72 : id;
+      const middle = local >= 48;
+      const axis = middle ? Math.floor((local - 48) / 6) : Math.floor(local / 12);
+      const layer = middle ? 2 : local % 12 < 6 ? 1 : 3;
+      await tap('#gameAxis button:nth-child(' + (axis + 1) + ')');
+      await tap('#gameLayer button:nth-child(' + layer + ')');
+      if (await evaluate("document.querySelector('#gameWide').checked") !== (id >= 72)) await click('gameWide');
+      await tap('#gamePlanes button[data-turn="' + id + '"]');
+    }
+  }
+  await turns([108, 98, 18, 74, 18, 81, 62, 7, 43, 93, 1, 57, 7, 1, 105, 77, 59, 48,
+    0, 0, 76, 66, 1, 2, 94, 8, 6, 13, 21, 76]);
+  assert.equal((await positions('fixed')).length, 24);
+  await click('gameProjection');
+  await set('gameBlend', 1000);
+  await turns([1]);
+  assert.deepEqual(await positions('fixed'), []);
+  assert.deepEqual(await positions('released'), [59]);
+  await check(`document.querySelector('#gameClears').textContent === '1' &&
+    document.querySelector('#gameScore').textContent === '1200' &&
+    document.querySelector('#gameRules').textContent.includes('+W') &&
+    document.querySelector('#gameMessage').textContent.includes('1 released')`, 'One clear, fall and release');
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'clear and gravity playback in 4D');
+  await screenshot('gameCleared4D');
+  await click('gamePhysical');
+  await set('gameBlend', 0);
+  await turns([0, 110, 66, 15]);
+  assert.deepEqual(await positions('released'), []);
+  assert.deepEqual(await positions('fixed'), [0, 1, 2, 3, 77]);
+  await check(`document.querySelector('#gameScore').textContent === '1300' &&
+    document.querySelector('#gameReleased').hidden && document.querySelector('#gameCapacity').textContent === '5/80'`,
+    'Rebuild and new lock settle together without scoring the fragment twice');
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'rebuilt Stack drawn');
+  console.log('PASS: Game clear, gravity, release, split, undo and reconstruction in both views');
+}
+
 async function testGame() {
   await wait("document.querySelectorAll('#gameMap .slot').length === 80", 'sparse game on the Pages route');
   await check(
@@ -937,6 +1235,7 @@ async function testGame() {
   );
   const active = await positions('moving');
   await testGameHud();
+  await testGameBulkGrid();
   await chord('KeyH');
   await check("document.querySelector('#gameHold').disabled", 'Hold is used');
   await press('KeyZ', true, 2);
@@ -1109,6 +1408,7 @@ async function testGame() {
   assert.deepEqual(await positions('target'), wanted);
   await click('gameConfirm');
   assert.deepEqual(await positions('fixed'), wanted);
+  await testGameResolution(positions, turn);
   await delay(180);
   assert.equal(await evaluate(saved), packing, 'Game leaves the packing save intact');
   await set('mode', 'explorer', 'change');
@@ -1189,6 +1489,9 @@ try {
     await close('picker');
   }
   await set('blend', 0);
+  await tap('[data-tab="view"]');
+  await checkBulkToggle('quick-1054', '#boards .scene');
+  await tap('[data-tab="pieces"]');
   await testPiecePresentation();
   await referenceProjection();
   if (!startup.explorer.cellLabels) await click('cellLabels');
@@ -1351,6 +1654,7 @@ try {
   if (!startup.target.cellLabels) await click('targetLabels');
   if (!startup.start.cellLabels) await click('cellLabels');
   await set('blend', 0);
+  await testSolverBulkGrid();
   await labelsFit('.viewport:first-child .cellLabels');
   await labelsFit('.viewport:last-child .cellLabels');
   await tap('.viewport:first-child ' + label('Up'));

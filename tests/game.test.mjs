@@ -201,10 +201,16 @@ test('either hand affects top-out, forced fits and the available inventory befor
   const relaxed = (state) => ({ ...state, rules: { ...state.rules, eitherScrew: true } });
   assert.equal(deal(opposite).pieces, 19);
   assert(deal(opposite).over);
-  const done = deal(relaxed(opposite));
+  const events = [];
+  const done = deal(relaxed(opposite), null, events);
   assert.equal(done.pieces, 20);
-  assert.equal(done.stack.at(-1).letter, 'F');
-  assert.equal(done.stack.at(-1).origin, queueIds.D);
+  assert.equal(events[0].placement.letter, 'F');
+  assert.equal(events[0].placement.origin, queueIds.D);
+  assert.equal(events[1].removed.length, 80);
+  assert.equal(done.clears, 12);
+  assert.equal(done.score, 8000);
+  assert.equal(done.stack.length, 0);
+  assert(!done.over);
   const lastTwo = late([3, 7], ['D', 'O']);
   assert.equal(available(lastTwo).fits.length, 1);
   const playable = deal(relaxed(lastTwo));
@@ -213,18 +219,41 @@ test('either hand affects top-out, forced fits and the available inventory befor
   assert.deepEqual(puzzle.score(playable.active), available(playable).inventory);
 });
 
-test('sole fits consume one unified J/L ticket and stop at input or top-out', () => {
-  const base = late([0, 1], ['J/L', 'O', 'T']);
-  const done = deal({ ...base, holdUsed: true, held: queueIds['S/Z'] });
-  assert.deepEqual(done.stack.slice(-2).map((row) => [row.id, row.origin, row.letter]), [[19, 10, 'J/L'], [20, 1, 'O']]);
+test('two forced locks consume two tickets before a +Y clear, gravity and release', () => {
+  const base = late([0, 5], ['O', 'J/L', 'T']);
+  const gaps = new Set([0, 1, 2, 3, 6, 9, 18, 27, 53]);
+  const stack = base.stack.map((g) => ({ ...g, positions: g.positions.filter((p) => !gaps.has(p)) }))
+    .filter((g) => g.positions.length);
+  const events = [];
+  const done = deal({ ...base, stack, holdUsed: true }, null, events);
+  assert.deepEqual(events.map((e) => e.type), ['lock', 'lock', 'clear', 'gravity', 'release', 'spawn']);
+  assert.deepEqual(events.slice(0, 2).map(({ placement: p }) => [p.id, p.letter]), [[19, 'O'], [20, 'J/L']]);
+  assert.deepEqual(events[2].layers, ['+Y']);
   assert.equal(done.pieces, 20);
-  assert.equal(done.score, 2000);
+  assert.equal(done.score, 2500);
+  assert.equal(done.nextId, 21);
   assert.equal(done.queue[0], queueIds.T);
+  assert.equal(done.holdUsed, false);
+  assert.equal(done.released.length, 1);
+});
+
+test('a forced J/L clears before the next O is checked and ends the forced chain', () => {
+  const base = late([0, 1], ['J/L', 'O', 'T']);
+  const events = [];
+  const done = deal({ ...base, holdUsed: true, held: queueIds['S/Z'] }, null, events);
+  assert.deepEqual(events.map((e) => e.type), ['lock', 'clear', 'spawn']);
+  const { id, origin, letter } = events[0].placement;
+  assert.deepEqual([id, origin, letter], [19, 10, 'J/L']);
+  assert.equal(done.pieces, 19);
+  assert.equal(done.clears, 6);
+  assert.equal(done.score, 4900);
+  assert.equal(done.queue[0], queueIds.O);
   assert.equal(done.held, queueIds['S/Z']);
   assert.equal(done.holdUsed, false);
-  assert(done.over);
-  assert.deepEqual(done.active, []);
-  assert.equal(positionMask(done.stack.flatMap((p) => p.positions)), (1n << 80n) - 1n);
+  assert(!done.over);
+  assert(done.active.length);
+  assert.equal(events[1].removed.length, 76);
+  assert.equal(done.stack.length, 0);
   const partial = deal(late([0, 1, 2], ['J/L', 'O']));
   assert.equal(partial.pieces, 17);
   assert(!partial.over);
@@ -252,7 +281,9 @@ test('a forced placement caused by Hold re-enables it and clears that undo entry
   const game = { ...newGame({ seed: 42 }), state };
   const next = run(game, 'hold');
   assert(!next.state.over);
-  assert.equal(next.state.stack.at(-1).letter, 'T');
+  assert.equal(next.events[0].placement.letter, 'T');
+  assert.equal(next.state.clears, 3);
+  assert.equal(next.state.released.length, 3);
   assert.equal(next.state.held, queueIds['J/L']);
   assert.equal(next.state.queue[0], queueIds.B);
   assert.equal(next.state.holdUsed, false);

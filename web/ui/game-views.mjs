@@ -4,7 +4,7 @@ import { gameDefaults } from './startup-defaults.mjs';
 import { physical, puzzle } from '../core/geometry.mjs';
 import { cameras, drag, spin } from '../view/geometry.mjs';
 import { Viewport } from '../view/viewport.mjs';
-import { gameMotion, gameScene } from '../view/game-scene.mjs';
+import { gameMotion, gameScene, resolutionStages } from '../view/game-scene.mjs';
 import { marksFor } from '../view/game-grid.mjs';
 
 const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
@@ -61,7 +61,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     root.querySelector('.boardLabel').replaceWith(label);
     const view = new Viewport(root, () => ({
       state: read().state, shapeRule: read().state.rules.shapeRule, view: 'model',
-      cam, blend, selected, style: style(), quality: settings.quality,
+      cam, blend, selected, style: style(), quality: settings.quality, controls: settings,
       canTurn: visible && !map && !frame && !blocked() && view.field !== 'stack' &&
         settings.gesture === 'turn' && (blend === 0 || blend === 1),
       game: {
@@ -70,6 +70,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
       },
     }), {
       drag: orbit, zoom,
+      companion: () => settings.split && view.field === 'active' ? panels[1] : null,
       select(owner, cell, tile) {
         selected = owner === selected ? null : owner;
         const description = tile.layer === 'grid' ? 'Slot' : tile.layer === 'active' ? 'Active' :
@@ -143,6 +144,8 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     if (!visible) return;
     sync();
     const fields = map ? [] : settings.split ? ['active', 'stack'] : ['combined'];
+    const duration = old && moving() && (blend === 0 || blend === 1) ? settings.turnMs : 0;
+    const stages = duration && !map ? resolutionStages(old, read().events) : [];
     for (const v of panels.slice(fields.length)) detach(v);
     for (const [i, field] of fields.entries()) {
       const v = panels[i] || mount();
@@ -155,7 +158,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
       v.main.setAttribute('aria-label', name + ' puzzle');
       v.tray.setAttribute('aria-label', name + ' +W cell');
       if (!same || v.state !== read().state) v.scene = gameScene(read().state, field);
-      v.refresh(same ? old : null, action, moving() ? settings.turnMs : 0);
+      v.refresh(same ? old : null, action, duration, stages);
     }
   }
   function update(view, old, action) {

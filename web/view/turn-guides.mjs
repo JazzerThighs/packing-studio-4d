@@ -18,7 +18,7 @@ export function pointingCell(state, tile, space, preferred) {
 
 // Each ring describes both directions of one plane in the displayed
 // cell's local XYZ coordinates. The same projection drives hit gestures.
-export function turnFrame({ state, cam, style }, cell, space) {
+export function turnFrame({ state, cam, style, controls }, cell, space, face = null) {
   const name = cells[cell],
     normal = cell >> 1,
     sign = cell % 2 ? 1 : -1;
@@ -46,7 +46,11 @@ export function turnFrame({ state, cam, style }, cell, space) {
     v[normal] = sign * style.spread;
     return project(perspective(v, style), cam.hyper);
   }
-  return { cell, space, cam, style, pivot, spacing, rings, point };
+  // Keep every legal axis for keyboard/label previews and single-axis
+  // physical cells. A face grip excludes the ring about its normal.
+  if (rings.length !== 3 || controls?.faceTurns === false) face = null;
+  return { cell, space, cam, style, pivot, spacing, face, point,
+    rings: face == null ? rings : rings.filter((r) => r.axis !== face) };
 }
 
 // Intersect the pointer ray with the actual painted face. Polygon depth
@@ -107,25 +111,52 @@ export function grabPoint(frame, hit, x, y) {
   return p.slice(0, 3);
 }
 
-// Differentiate the projected arc at the grab point. A chord to the
-// final cubie would be 45° off for quarter turns and radial for halves.
+// Grid, block and relief hits already identify their local face. A flat
+// Tengen surface can extend beyond a unit, so use the mesh plane itself.
+// Bevels and round markers use the nearest face of their own local cube.
+export function pointingFace(view, cell, space, hit, x, y) {
+  if (view.controls?.faceTurns === false || (space === 'physical' && cell > 1)) return null;
+  if (hit.axis != null) return hit.axis;
+  const { meshFace, t } = hit;
+  if (meshFace) {
+    const { vertices } = t.mesh;
+    const first = vertices[meshFace[0]];
+    for (let k = 0; k < 3; k++)
+      if (meshFace.every((id) => Math.abs(vertices[id][k] - first[k]) < 1e-7)) return k;
+  }
+  const frame = turnFrame(view, cell, space);
+  const center = space === 'projection' ? t.lattice : sub3(t.pos, frame.pivot);
+  const delta = sub3(grabPoint(frame, hit, x, y), center).map(Math.abs);
+  return delta.indexOf(Math.max(...delta));
+}
+
+// On a face, compare the swipe to the two directions along the surface
+// just as in 3D. The full projected arc still drives the motion itself.
 export function dragChoice(frame, local, dx, dy) {
   const distance = Math.hypot(dx, dy);
   if (distance < (frame.style?.deadZone ?? 7)) return null;
+  const onFace = frame.face != null && Math.abs(local[frame.face]) >= 0.15;
   let best = 0.5,
     choice = null;
   for (const ring of frame.rings) {
     const { i, j, positive, negative, axis } = ring;
     const delta = 0.001;
-    const a = frame.point(spin(local, i, j, -delta)),
-      b = frame.point(spin(local, i, j, delta));
+    const start = spin(local, i, j, -delta), end = spin(local, i, j, delta);
+    if (onFace) start[frame.face] = end[frame.face] = local[frame.face];
+    const a = frame.point(start), b = frame.point(end);
     const tx = (b[0] - a[0]) / (2 * delta),
       ty = (a[1] - b[1]) / (2 * delta);
-    // Avoid guessing on a stationary axis or a nearly perpendicular drag.
-    const score = (tx * dx + ty * dy) / (distance * Math.max(0.15, Math.hypot(tx, ty)));
+    // Compare directions on a face even if perspective foreshortens one.
+    // Without a surface direction, downweight nearly stationary contacts.
+    const length = Math.hypot(tx, ty);
+    if (length < 1e-6) continue;
+    const score = (tx * dx + ty * dy) / (distance * (onFace ? length : Math.max(0.15, length)));
     if (Math.abs(score) > best) {
       best = Math.abs(score);
-      choice = { axis, cell: frame.cell, action: score > 0 ? positive : negative, direction: Math.sign(score) };
+      choice = {
+        axis, cell: frame.cell, action: score > 0 ? positive : negative,
+        direction: Math.sign(score), tangent: [tx / length, ty / length],
+      };
     }
   }
   return choice;
@@ -141,8 +172,9 @@ export function drawRings(ctx, screen, frame, choice, width, height) {
   ctx.lineCap = ctx.lineJoin = 'round';
   for (const ring of frame.rings) {
     const { axis, i, j, half, setup } = ring;
+    if (choice && choice.axis !== axis) continue;
     const active = choice?.axis === axis;
-    const ink = active ? '#ffe083' : inks[axis];
+    const ink = active ? (choice.ready ? '#80f2ba' : '#ffe083') : inks[axis];
     function point(angle) {
       const local = [0, 0, 0];
       local[i] = radius * Math.cos(angle);
@@ -167,9 +199,8 @@ export function drawRings(ctx, screen, frame, choice, width, height) {
       lastSide = side;
       prev = p;
     }
-    const opacity = choice && !active ? 0.2 : 1;
     for (const [side, arc] of path.entries()) {
-      ctx.globalAlpha = opacity * (side ? 1 : 0.52);
+      ctx.globalAlpha = side ? 1 : 0.52;
       ctx.setLineDash(side ? [] : [4 * unit, 4 * unit]);
       ctx.strokeStyle = '#08111c';
       ctx.lineWidth = (active ? 5.6 : 4.1) * unit;
@@ -179,7 +210,7 @@ export function drawRings(ctx, screen, frame, choice, width, height) {
       ctx.stroke(arc);
     }
     ctx.setLineDash([]);
-    ctx.globalAlpha = opacity;
+    ctx.globalAlpha = 1;
     for (const sign of [-1, 1]) {
       if (active && sign !== choice.direction) continue;
       const angle = front + sign * 0.62;
@@ -202,13 +233,16 @@ export function drawRings(ctx, screen, frame, choice, width, height) {
       ctx.restore();
     }
     if (half || active) {
-      const text = half
+      const name = half
         ? setup.length
           ? 'Flip + 180°'
           : '180°'
         : typeof choice.action === 'number'
           ? turns[choice.action].name.slice(3)
           : choice.action.split('-')[1];
+      const text = active && choice.degrees != null
+        ? name + ' · ' + Math.floor(choice.degrees + 1e-6) + '°' + (choice.ready ? ' ✓' : '')
+        : name;
       ctx.font = 'bold 12px system-ui';
       const w = ctx.measureText(text).width + 14;
       const pos = point(front);

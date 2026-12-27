@@ -11,6 +11,7 @@ import { departure, dock } from './unfold.mjs';
 import { drawRings } from './turn-guides.mjs';
 import { colorFor, pieceStyle } from '../ui/startup-defaults.mjs';
 import { paintGrid, paintGameMarks, physicalGameScale } from './game-grid.mjs';
+import { paintBulkGrid } from './bulk-grid.mjs';
 
 // Mesh each style independently, then use one depth order for painting,
 // transparency, hit testing and silhouettes across both sets of units.
@@ -269,7 +270,9 @@ export function paintFrame(
         normal = normalOf(poly, orientation);
       if (!normal) continue;
       const depth = poly.reduce((sum, p) => sum + p[2], 0) / poly.length;
-      faces.push({ poly, t, depth, light: lighting(normal, style) });
+      // Retain the local polygon for face picking, before perspective
+      // and camera rotations change the apparent normal.
+      faces.push({ poly, t, meshFace: face, depth, light: lighting(normal, style) });
     }
     faces.sort((a, b) => a.depth - b.depth);
     return faces;
@@ -503,6 +506,11 @@ export function paintFrame(
     for (const [profile, faces] of Map.groupBy(hits, (hit) => profileOf(hit.t)))
       outlinePass(c, faces, profile, w, h, { mini, selected, preview, shade, demoFocus });
   } else outlinePass(c, hits, style, w, h, { mini, selected, preview, shade, demoFocus });
+  // Only the folded board has a bulk. The existing skin blend fades its
+  // lines during unfolding. Guides, unit labels and hit regions stay intact.
+  if (!mini && !tray && !fraction && style.bulkGrid && style.bulkGridOpacity &&
+      (!game || style[(game.field ?? 'combined') + 'BulkGrid'] !== false))
+    paintBulkGrid(c, points, hits, cam, screen, spacing, style);
   // Long physical bond arcs would join unrelated copies during flight.
   const linkOpacity = 1 - smooth((fraction - 0.16) / 0.13) + dock(fraction);
   c.globalAlpha = linkOpacity;
@@ -607,7 +615,7 @@ export function paintFrame(
     }
   }
   c.globalAlpha = 1;
-  if (game && !moving) paintGameMarks(c, sorted, game);
+  if (game) paintGameMarks(c, sorted, game, moving);
   if (highlight) {
     // Use the full lattice step, independent of bevels, sticker shrink,
     // isolation and opacity. The shared faces then meet exactly.

@@ -1,9 +1,10 @@
 import { puzzle } from '../core/geometry.mjs';
 import { turns } from '../core/moves.mjs';
 import { gameInput, gameTurns } from '../core/game/turns.mjs';
+import { removePositions, settleGroups, units } from '../core/game/groups.mjs';
 import { activeCode, motif, ticketCode } from '../core/game/pieces.mjs';
 import { gameLetters } from '../ui/startup-defaults.mjs';
-import { model, inferMotion, physicalMotion, physicalPoint } from './geometry.mjs';
+import { model, inferMotion, physicalMotion, physicalPoint, finPrepTime } from './geometry.mjs';
 
 const indices = puzzle.pts.map((_, i) => i);
 
@@ -30,7 +31,7 @@ export function gameScene(state, field = 'combined') {
   function append(layer, placement) {
     const { id, positions, letter, kind } = placement;
     const code = letter || ticketCode(placement.pieceId);
-    const owner = layer + '/' + id;
+    const owner = layer + '/' + (placement.groupId ?? id);
     const shape = positions.length === 4 && model({
       board: state.board, rotation: state.rotation, groups: [positions], interpretations: [kind],
     }, state.rules.shapeRule);
@@ -38,7 +39,8 @@ export function gameScene(state, field = 'combined') {
     positions.forEach((source, unit) => {
       const piece = shape ? shape.items[unit] : grid[source];
       items.push({
-        ...piece, source, layer, owner, unit, token: owner + '/' + unit, count: puzzle.count[source],
+        ...piece, source, layer, owner, unit, groupId: placement.groupId,
+        token: owner + '/' + unit, count: puzzle.count[source],
         kind: shape ? piece.kind : null, pattern: motif(code) || piece.pattern || 'loose',
         styleIndex: Math.max(0, gameLetters.indexOf(code)),
         collision: (layer === 'stack' ? moving : occupied).has(source),
@@ -57,10 +59,53 @@ export function gameScene(state, field = 'combined') {
   return { board, items, links };
 }
 
+// Reconstruct only the short-lived display poses. The reducer has already
+// committed the full command, including any forced locks and next deal.
+export function resolutionStages(before, events) {
+  if (!events.some((e) => e.type === 'clear' || e.type === 'gravity' ||
+      (e.type === 'release' && e.groups.length))) return [];
+  let state = before;
+  const stages = [];
+  function stage(type, positions) {
+    stages.push({ type, state, positions: new Set(positions) });
+  }
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if (e.type === 'turn') state = gameInput(state, e.action).field;
+    if (e.type === 'rebuild') state = { ...state, stack: settleGroups(state.stack, e.groups), released: [] };
+    if (e.type === 'lock') state = { ...state, active: [], stack: [...state.stack, e.placement] };
+    if (e.type === 'clear') {
+      stage('clear', e.removed);
+      state = { ...state, stack: removePositions(state.stack, new Set(e.removed)) };
+    }
+    if (e.type === 'gravity') {
+      // Show independent falls together. A unit that moves again needs
+      // another frame, since its intermediate position is now occupied.
+      const destinations = new Set(), moves = new Map();
+      do {
+        const { from, to } = events[i++];
+        from.forEach((p, k) => moves.set(p, to[k]));
+        for (const p of to) destinations.add(p);
+      } while (events[i]?.type === 'gravity' && !events[i].from.some((p) => destinations.has(p)));
+      i--;
+      const stack = state.stack.map((g) => ({ ...g, positions: g.positions.map((p) => moves.get(p) ?? p) }));
+      state = { ...state, stack };
+      stage('gravity', destinations);
+    }
+    if (e.type === 'release' && e.groups.length) {
+      const released = [...state.released, ...e.groups];
+      const positions = new Set(units(e.groups));
+      state = { ...state, stack: removePositions(state.stack, positions), released };
+      stage('release', positions);
+    }
+  }
+  return stages;
+}
+
 // Animate the input on the complete permutation, before locking replaces
 // the four matching units, discards spares and draws a different ticket.
 // This also handles a turn containing just one visible Active unit.
-export function gameMotion(state, source, action, projection) {
+export function gameMotion(state, source, action, projection, turnGrid = false) {
   const input = gameInput({ ...state, active: indices, released: [] }, action);
   if (!input) return null;
   const { field, isTurn } = input;
@@ -69,7 +114,7 @@ export function gameMotion(state, source, action, projection) {
     const turn = typeof action === 'number' ? gameTurns[action]
       : action?.layers ? { ...turns[action.id], layers: action.layers }
       : inferMotion(start, end);
-    return turn ? { ...turn, side: turn.side || -1, movingOnly: isTurn } : null;
+    return turn ? { ...turn, side: turn.side || -1, movingOnly: isTurn, turnGrid } : null;
   }
   const path = physicalMotion(state, start, end, action);
   // A prepared half turn may flip the fins first. Both fields ride that
@@ -79,9 +124,12 @@ export function gameMotion(state, source, action, projection) {
     : null;
   return (u) => {
     const moved = path(u);
-    const fixed = flip ? flip(Math.min(1, u / 0.3)) : start.items;
+    const fixed = flip ? flip(Math.min(1, u / finPrepTime)) : start.items;
     return source.items.map((item) => {
-      const follow = !isTurn || item.layer === 'active' || item.layer === 'released';
+      // The dragged scaffold gives an empty cell a visible turning surface.
+      // Fixed Stack units only follow any preparatory change of layout.
+      const follow = !isTurn || item.layer === 'active' || item.layer === 'released' ||
+        (turnGrid && item.layer === 'grid');
       const { pos, lattice, basis, motionPart } = (follow ? moved : fixed)[item.source];
       return { ...item, pos, lattice, basis, motionPart };
     });

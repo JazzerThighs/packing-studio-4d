@@ -72,6 +72,9 @@ export const keyboardLayouts = {
 export const common = [
   [101, 'theme', 'Theme', 'dark', { dark: 'Charcoal', black: 'Black', light: 'Paper' }],
   [102, 'gesture', 'Left drag on a piece', 'turn', { turn: 'Turn a cell', orbit: 'Orbit camera' }],
+  [122, 'faceTurns', 'Limit drags to the two axes of the clicked face', true],
+  [120, 'snapAngle', 'Quarter-turn snap angle', 28, [1, 89, 1, '°']],
+  [121, 'halfSnapAngle', 'Half-turn snap angle', 28, [1, 179, 1, '°']],
   [115, 'keyboard', 'Puzzle keyboard', 'auto', keyboardLayouts],
   [103, 'sensitivity', 'Orbit sensitivity', 100, [20, 220, 5, '%']],
   [104, 'animate', 'Animate turns and folding', true],
@@ -151,6 +154,14 @@ export const outlines = [
   [45, 'outlineOpacityFragments', 'Disconnected outline opacity', 85, [0, 100, 1, '%']],
   [46, 'outlineFollowShader', 'Use model shading for outlines', false],
 ];
+// The bulk belongs to the physical board, independent of its pieces,
+// empty-slot grid, model edges and projected stickers.
+export const bulkGrid = [
+  [54, 'bulkGrid', 'Show bulk gridlines', true],
+  [55, 'bulkGridWidth', 'Line width', 1.5, [0.5, 5, 0.25, ' px']],
+  [56, 'bulkGridColor', 'Line color', '#000000', 'color'],
+  [57, 'bulkGridOpacity', 'Line opacity', 100, [0, 100, 1, '%']],
+];
 // Whole pieces retain their existing setting IDs. Loose pieces start with a
 // copy on first use. Spacing, the palette and the camera belong to the view.
 export const looseOffset = 300;
@@ -219,7 +230,13 @@ export const gameColors = {
 };
 // Keep the shared scaffold, cameras and projected sticker locations in
 // one frame. Each moving or stationary population owns its own material.
-export const gameCommon = [
+export const gameBulkGrid = [
+  ...bulkGrid.map(([id, ...rest]) => [7000 + id, ...rest]),
+  [7058, 'combinedBulkGrid', 'Combined field', true],
+  [7059, 'activeBulkGrid', 'Split Active field', true],
+  [7060, 'stackBulkGrid', 'Split Stack field', true],
+];
+export const gameFields = [
   [7001, 'gridOpacity', 'Grid opacity', 37, [0, 100, 1, '%']],
   [7002, 'layerTint', 'Tint selected virtual layer', true],
   [7003, 'xray', 'Show moving units through Stack', true],
@@ -229,6 +246,8 @@ export const gameCommon = [
   [7009, 'combinedGrid', 'Combined grid', true],
   [7010, 'activeGrid', 'Split Active grid', true],
   [7011, 'stackGrid', 'Split Stack grid', true],
+];
+export const gameControls = [
   [7012, 'mapPlane', 'Layer map plane', 'XY', { XY: 'XY', XZ: 'XZ', XW: 'XW', YZ: 'YZ', YW: 'YW', ZW: 'ZW' }],
   [7013, 'mapSize', 'Layer map scale', 100, [60, 125, 5, '%']],
   [7014, 'overlap', 'Overlap line width', 2, [1, 5, 0.5, ' px']],
@@ -236,15 +255,35 @@ export const gameCommon = [
   [7019, 'deadZone', 'Turn drag threshold', 7, [3, 32, 1, ' px']],
   [7020, 'orbitAxis', 'Camera orbit', 'free', { free: 'Free', yaw: 'Yaw only', pitch: 'Pitch only', roll: 'Roll only' }],
   ...[...common, ...appearance, ...projection].filter(([, key]) =>
-    ['gesture', 'keyboard', 'sensitivity', 'animate', 'turnMs', 'foldMs', 'quality', 'cellLabels',
+    ['gesture', 'faceTurns', 'snapAngle', 'halfSnapAngle', 'keyboard', 'sensitivity', 'animate', 'turnMs', 'foldMs', 'quality', 'cellLabels',
       'hoverOutline', 'hoverRings', 'gap', 'yaw', 'pitch', 'zoom', 'links'].includes(key) ||
       projection.some(([, field]) => field === key),
   ).map(([id, key, label, ...rest]) => [7000 + id, key, key === 'gesture' ? 'Drag on a cell' : label, ...rest]),
 ];
+export const gameCommon = [...gameFields, ...gameBulkGrid, ...gameControls];
 export const gameRuleIds = {
   gameRule: [8101, 'Geometry'], gamePriority: [8102, 'Placement priority'],
   gameAutoChoose: [8103, 'Open chooser on a tie'], gameSeed: [8104, 'Seed'],
   gameEitherScrew: [8106, 'Allow either screw hand'],
+  gameOuterFull: [8110, 'Full outer cells'],
+  gameOuterShell: [8111, 'Outer shells'],
+  gameMiddleClear: [8112, 'Middle slices'],
+  gameGravity: [8120, 'Gravity'],
+  gameWholeLayers: [8121, 'Move whole layers'],
+  gameSliceGravity: [8122, 'Middle slices trigger gravity'],
+  gameGravityDirection: [8123, 'Gravity direction'],
+  gameGravityTiming: [8124, 'Gravity timing'],
+  gameOneStep: [8125, 'One step per event'],
+  gameRelease: [8130, 'Release groups'],
+  gameSize1: [8131, 'Release singles'],
+  gameSize2: [8132, 'Release pairs'],
+  gameSize3: [8133, 'Release groups of three'],
+  gameSize4: [8134, 'Release whole pieces'],
+  gameReleaseTiming: [8135, 'Release timing'],
+  gameReleaseMethod: [8136, 'Release selection'],
+  gameConnected: [8140, 'Require connected groups'],
+  gameQueueShapes: [8141, 'Use queue shapes'],
+  gameOriginalShape: [8142, 'Keep original shape choices'],
 };
 export const gamePoolId = (id) => id === 12 ? 8105 : 8001 + id;
 const values = (schema) => Object.fromEntries(schema.map(([, k, , v]) => [k, v]));
@@ -255,6 +294,7 @@ export function defaults() {
       ...values(appearance),
       ...values(models),
       ...values(outlines),
+      ...values(bulkGrid),
       ...values(merging),
       ...values(generator),
       solids: [...solidDefaults],
@@ -313,6 +353,7 @@ export function cleanSettings(data) {
       ...projection,
       ...models,
       ...outlines,
+      ...bulkGrid,
       ...merging,
       ...generator,
     ]);

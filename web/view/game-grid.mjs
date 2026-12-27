@@ -44,23 +44,43 @@ export function marksFor(view) {
   }
   const moving = [...state.active, ...state.released.flatMap((record) => record.positions)];
   const ghost = preview ? moving.map((i) => preview.map[i]).filter((i) => !moving.includes(i)) : [];
-  return { shared, alternatives, ghost: new Set(ghost), target: new Set(focus?.positions) };
+  const target = new Set(focus?.positions);
+  return { shared, alternatives, ghost: state.fallback ? target : new Set(ghost), target, blocked: view.blocked };
 }
 
-export function paintGameMarks(ctx, items, game) {
-  const { settings, marks, field } = game;
+export function paintGameMarks(ctx, items, game, moving = false) {
+  const { settings, marks, field, phase, progress } = game;
   ctx.save();
   for (const t of items) {
     const { j, layer } = t;
-    const slot = layer === 'grid';
+    if (phase) {
+      if (layer !== (phase.type === 'release' ? 'released' : 'stack') || !phase.positions.has(t.source)) continue;
+      const color = { clear: '#fffacc', gravity: '#7ae4ff', release: '#80ffd4' }[phase.type];
+      const size = t.vertex ? t.radius * 2 : 1;
+      const r = Math.max(4, t.screenScale * size * (0.32 + 0.28 * progress));
+      ctx.globalAlpha = (t.alpha ?? 1) * (1 - progress);
+      ctx.beginPath();
+      ctx.arc(t.screen[0], t.screen[1], r, 0, 2 * Math.PI);
+      ctx.fillStyle = color + '77';
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      continue;
+    }
+    // Class and release labels travel with their owners. Fits and collisions
+    // refer to a settled position and must wait until the turn lands.
+    const slot = !moving && layer === 'grid';
     const target = slot && field !== 'stack' && marks.target.has(j);
     const ghost = slot && field !== 'stack' && marks.ghost.has(j);
-    const alternative = layer === 'active' && marks.alternatives.has(j);
-    const shared = layer === 'active' && marks.shared.has(j);
-    const collision = t.collision && (layer !== 'stack' || field === 'stack');
+    const released = layer === 'released' && t.groupId != null;
+    const alternative = !moving && ((layer === 'active' && marks.alternatives.has(j)) ||
+      (released && marks.blocked?.has(t.groupId)));
+    const shared = !moving && layer === 'active' && marks.shared.has(j);
+    const collision = !moving && t.collision && (layer !== 'stack' || field === 'stack');
     const showClass = settings.classes && layer === 'active' && settings.active.loose > 0 &&
       (t.count !== 1 || settings.active.centerOpacity > 0);
-    if (!(target || ghost || alternative || shared || collision || showClass)) continue;
+    if (!(target || ghost || alternative || shared || collision || showClass || released)) continue;
     const [x, y] = t.screen;
     const size = t.vertex ? t.radius * 2 : 1;
     const r = Math.max(4, t.screenScale * size * (target ? 0.54 : ghost ? 0.28 : 0.45));
@@ -89,14 +109,14 @@ export function paintGameMarks(ctx, items, game) {
         ctx.fill();
       }
     }
-    if (showClass && !collision && r >= 10) {
+    if ((showClass || released) && !collision && r >= 10) {
       ctx.font = 'bold 11px system-ui';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = '#08141c';
       ctx.fillStyle = '#fff';
-      const name = puzzle.count[j] + 'C';
+      const name = released ? 'R' + t.groupId : puzzle.count[j] + 'C';
       ctx.strokeText(name, x, y);
       ctx.fillText(name, x, y);
     }

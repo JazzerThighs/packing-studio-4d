@@ -14,7 +14,7 @@ import { closest, lab, maximize, studioWheel, swatch, wheel } from '../dist/ui/o
 import { fresh, restore, shapeExample } from '../dist/core/workspace.mjs';
 import { puzzle, physical } from '../dist/core/geometry.mjs';
 import { preparedTurn } from '../dist/core/physical-controls.mjs';
-import { cells, turns, apply } from '../dist/core/moves.mjs';
+import { cells, turns, apply, naturalCell } from '../dist/core/moves.mjs';
 import {
   basis,
   cellGroups,
@@ -28,6 +28,9 @@ import {
   physicalMotion,
   stickerScene,
   spinCamera,
+  spin,
+  rad,
+  halfTurnPhase,
   camera,
 } from '../dist/view/geometry.mjs';
 import { motifs, relief, motifNames } from '../dist/view/gameboy.mjs';
@@ -36,7 +39,9 @@ import { blockSurfaces } from '../dist/view/surfaces.mjs';
 import { tengenMeshes } from '../dist/view/angular.mjs';
 import { enabled, merges } from '../dist/view/outlines.mjs';
 import { hitAt } from '../dist/view/paint.mjs';
-import { pointingCell, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
+import { bulkSections, paintBulkGrid } from '../dist/view/bulk-grid.mjs';
+import { pointingCell, pointingFace, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
+import { dragMotion, dragTurn } from '../dist/view/turn-drag.mjs';
 
 test('all 32 identity models are closed, outward and normalized, with polar duals', () => {
   const expected = {
@@ -171,6 +176,59 @@ test('physical units, repeated 4D stickers, the +W tray and reconstructions shar
     assert(item.pattern);
     assert.equal(item.pattern, pose.patterns[item.owner]);
   }
+});
+
+test('bulk boundaries match the physical turn regions in every layout and follow rolls and transfers', () => {
+  const sections = (items) => bulkSections(new Map(items.map((t) => [t.j, t])));
+  const sample = shapeExample();
+  for (const [board, { xyz }] of puzzle.boards.entries()) {
+    const state = { ...sample, board, rotation: 73 };
+    const row = xyz.flatMap(([x, y, z], j) => !y && !z ? [{ x, cell: naturalCell(state, j) }] : []);
+    row.sort((a, b) => a.x - b.x);
+    const cuts = row.slice(1).filter(({ cell }, i) => cell !== row[i].cell).map(({ x }) => x - 4);
+    const pose = model(state);
+    assert.equal(cuts.length, 3);
+    assert.deepEqual(sections(pose.items), { cuts, axes: basis });
+    const roll = physicalMotion(state, pose, model(apply(state, 'Roll-YZ')), 'Roll-YZ')(0.5);
+    assert.notDeepEqual(roll[0].basis, basis);
+    assert.deepEqual(sections(roll), { cuts, axes: roll[0].basis });
+    const target = model(apply(state, 'Transfer'));
+    const transfer = physicalMotion(state, pose, target, 'Transfer');
+    assert.equal(sections(transfer(0.5)), null);
+    assert.deepEqual(sections(transfer(1)), sections(target.items));
+    assert.notDeepEqual(sections(target.items).cuts, cuts);
+  }
+});
+
+test('bulk lines follow the visible faces and spacing, behind near fins and X-ray markers', () => {
+  const points = new Map(model({ ...shapeExample(), board: 0 }).items.map((t) => [t.j, t]));
+  const style = defaults().explorer;
+  function draw(cam, hits = []) {
+    const lines = [];
+    const ctx = {
+      save() {}, restore() {}, beginPath() {}, stroke() {},
+      moveTo(x, y) { lines.push([[x, y]]); },
+      lineTo(x, y) { lines.at(-1).push([x, y]); },
+    };
+    paintBulkGrid(ctx, points, hits, cam, (p) => p, 1.25, style);
+    assert.equal(ctx.lineWidth, 1.5);
+    assert.equal(ctx.strokeStyle, '#000000');
+    assert.equal(ctx.globalAlpha, 1);
+    return lines;
+  }
+  assert.equal(draw(camera(31, 28)).length, 6);
+  assert.equal(draw(camera(90, 0)).length, 0);
+  const lines = draw(basis);
+  assert.deepEqual(lines, [-3.75, 0, 1.25].map((x) => [[x, -1.75], [x, 1.75]]));
+  const face = (z, layer) => ({
+    t: { center: [0, 0, z], layer },
+    poly: [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]],
+  });
+  assert.deepEqual(draw(basis, [face(-2), face(0, 'active')]), lines);
+  const clipped = draw(basis, [face(2)]);
+  assert.deepEqual(clipped.slice(1, -1), [[[0, -1.75], [0, -0.5]], [[0, 0.5], [0, 1.75]]]);
+  style.xray = true;
+  assert.deepEqual(draw(basis, [face(0, 'active'), face(0, 'released')]), clipped);
 });
 
 test('turns keep source models through landing and rotate cubies on the cell axis', () => {
@@ -731,6 +789,163 @@ test('pointer drags follow the local tangent through camera rolls, opposite view
   }
 });
 
+test('the clicked face offers two in-plane axes and the first clear swipe locks one until release', () => {
+  const controls = defaults(), state = { ...shapeExample(), board: 0 };
+  const style = { ...controls.explorer, gap: 0, xw: 25, yw: -17, zw: 12 };
+  const cam = { physical: camera(31, 28), hyper: camera(-152, 24) };
+  const view = { state, style, cam, controls };
+  const unrestricted = { ...view, controls: { ...controls, faceTurns: false } };
+  for (const space of ['physical', 'projection', 'tray']) {
+    for (const [cell] of cells.entries()) {
+      if (space === 'tray' && cell !== 7) continue;
+      const all = turnFrame(view, cell, space).rings;
+      for (const face of [0, 1, 2]) {
+        const hit = { axis: face };
+        const picked = pointingFace(view, cell, space, hit, 0, 0);
+        const frame = turnFrame(view, cell, space, picked);
+        assert.equal(pointingFace(unrestricted, cell, space, hit, 0, 0), null);
+        assert.deepEqual(turnFrame(unrestricted, cell, space, face).rings, all);
+        if (all.length === 1) {
+          assert.deepEqual(frame.rings, all);
+          continue;
+        }
+        assert.equal(picked, face);
+        assert.deepEqual(frame.rings, all.filter((r) => r.axis !== face));
+        const local = [0.8, 0.62, 1.32];
+        local[face] = 1.44;
+        for (const { axis, i, j, positive, negative } of frame.rings) {
+          const q = spin(local, i, j, 0.0001);
+          q[face] = local[face]; // Swipe along the painted surface.
+          const [x, y] = sub3(frame.point(q), frame.point(local));
+          const s = 10 / Math.hypot(x, y);
+          const grab = { frame, local, scale: 90, controls };
+          assert.equal(dragTurn(grab, x * s, -y * s)?.action, positive);
+          assert.equal(dragTurn(grab, 8 * y * s, 8 * x * s).axis, axis);
+          assert.equal(dragTurn(grab, 0, 0).degrees, 0);
+          assert.equal(dragTurn(grab, -x * s, y * s).action, negative);
+        }
+      }
+    }
+  }
+});
+
+test('flat mesh faces and round markers map to local faces of the picked unit', () => {
+  const controls = defaults(), state = { ...shapeExample(), board: 0 };
+  const view = { controls, state, style: { ...controls.explorer, gap: 0 }, cam: { physical: camera(0, 0) } };
+  const vertices = [[0.4, -0.5, -0.5], [0.4, 0.5, -0.5], [0.4, 0.5, 0.5]];
+  const flat = { t: { mesh: { vertices } }, meshFace: [0, 1, 2] };
+  assert.equal(pointingFace(view, 1, 'physical', flat, 0, 0), 0);
+  const [x, y, z] = turnFrame(view, 1, 'physical').pivot;
+  const t = { pos: [x + 1, y - 1, z], screen: [100, 100, 0], screenScale: 100, meshScale: 1 };
+  const pick = (u, v) => pointingFace(view, 1, 'physical', { t, sphere: true }, u, v);
+  assert.equal(pick(100, 100), 2);
+  assert.equal(pick(144, 100), 0);
+  assert.equal(pick(100, 56), 1);
+});
+
+test('a Right cell grip cannot jump between sides of the same projected ring', () => {
+  const state = { ...shapeExample(), board: 0 }, cam = { physical: camera(31, 28) };
+  for (const faceTurns of [true, false]) {
+    const controls = { ...defaults(), faceTurns }, style = { ...controls.explorer, gap: 0 };
+    const frame = turnFrame({ state, cam, style, controls }, 1, 'physical', 1);
+    const grab = { frame, local: [0.9, 1.45, -1.3], scale: 90, controls };
+    if (faceTurns) assert.equal(dragTurn(grab, -10, 8).axis, 0);
+    // Sweep through the ellipse interior one pixel at a time. The previous
+    // closest-segment fit changed by 77 degrees between steps 215 and 216.
+    let previous;
+    for (let k = 0; k <= 300; k++) {
+      const turn = dragTurn(grab, -75.85 + 0.070847 * k, -57.2 + 0.997487 * k);
+      assert.equal(turn.axis, 0);
+      const angle = turn.direction * turn.degrees;
+      if (k) assert(Math.abs(angle - previous) < 2, 'discontinuous angle at pixel ' + k);
+      previous = angle;
+    }
+  }
+});
+
+test('a captured contact tracks the same arc across zoom, camera roll and 4D perspective', () => {
+  const state = { ...shapeExample(), rotation: 73 };
+  const controls = defaults();
+  const style = { ...controls.explorer, gap: 32, xw: 25, yw: -17, zw: 12 };
+  const cam = { physical: spinCamera(camera(), 700, 400, 0.22), hyper: camera(-152, 24) };
+  for (const space of ['physical', 'projection', 'tray']) {
+    const cell = space === 'tray' ? 7 : 1;
+    const frame = turnFrame({ state, cam, style }, cell, space);
+    const local = [1.2, -0.85, 1.33];
+    for (const scale of [36, 120]) {
+      const grab = { frame, local, scale, controls };
+      const ring = frame.rings.find((r) => r.axis === 2);
+      const at = (d) => {
+        const [x, y] = sub3(frame.point(spin(local, ring.i, ring.j, d * rad)), frame.point(local));
+        return dragTurn(grab, x * scale, -y * scale);
+      };
+      assert.equal(at(0), null);
+      const [x, y] = sub3(frame.point(spin(local, ring.i, ring.j, 0.001)), frame.point(local));
+      const s = 10 / Math.hypot(x, y);
+      assert.equal(dragTurn(grab, x * s, -y * s).axis, ring.axis);
+      for (const degrees of [20, 28, 66, 80, 27.5, 4, 0, -20, -46, -89]) {
+        const choice = at(degrees);
+        assert.equal(choice.axis, ring.axis);
+        if (degrees) assert.equal(choice.action, degrees > 0 ? ring.positive : ring.negative);
+        assert.ok(Math.abs(choice.degrees - Math.abs(degrees)) < 0.05, space + ' at ' + degrees);
+        assert.equal(choice.ready, Math.abs(degrees) >= 28);
+      }
+      // An off-axis detour cannot switch to a different twist.
+      assert.equal(dragTurn(grab, y * s * 3, x * s * 3).axis, ring.axis);
+    }
+  }
+});
+
+test('straight swipes stay monotone on oblique cells and use pixel travel when the ring is edge-on', () => {
+  const controls = defaults(), style = controls.explorer;
+  const state = shapeExample(), local = [0, 0, 0.5];
+  const frame = turnFrame({ state, style, cam: { physical: camera(0, 0) } }, 1, 'physical');
+  const grab = { frame, local, scale: 100, controls };
+  const first = dragTurn(grab, 85, 0);
+  assert.equal(first.degrees, 45);
+  assert.equal(dragTurn(grab, -85, 0).direction, -first.direction);
+  assert.equal(dragTurn(grab, 500, 0).degrees, 90);
+  const cam = { hyper: camera(31, 28) };
+  for (const [cell] of cells.entries()) {
+    const frame = turnFrame({ state, style, cam }, cell, 'projection');
+    for (const [dx, dy] of [[1, 0], [0.6, 0.8], [0, -1], [-0.8, 0.6]]) {
+      const grab = { frame, local: [0.22, 0.31, 0.44], scale: 80, controls };
+      let last = 0;
+      for (let r = 8; r <= 180; r += 4) {
+        const choice = dragTurn(grab, dx * r, dy * r);
+        if (!choice) continue;
+        assert.ok(choice.degrees >= last - 0.01);
+        last = choice.degrees;
+      }
+    }
+  }
+});
+
+test('both directions of a fin drag show the requested angle and land on the prepared board', () => {
+  const controls = defaults(), style = controls.explorer, cam = cameras(style);
+  for (const board of [0, 8]) {
+    const state = { ...shapeExample(), board, rotation: 73 };
+    const pose = model(state);
+    for (const cell of [2, 3, 4, 5]) {
+      const frame = turnFrame({ state, style, cam }, cell, 'physical');
+      const { i, j, setup, positive } = frame.rings[0];
+      const index = pose.items.findIndex(({ j }) => puzzle.pts[j][cell >> 1] === (cell % 2 ? 1 : -1));
+      for (const direction of [1, -1]) {
+        const motion = dragMotion({ state, blend: 0 }, pose, { action: positive, direction });
+        for (const degrees of [12, 28, 80, 145, 180]) {
+          const { u } = halfTurnPhase(degrees, !!setup.length);
+          const item = motion(u)[index];
+          const expected = spin(basis[i], i, j, degrees * rad * direction);
+          assert.ok(Math.hypot(...sub3(item.basis[i], expected)) < 1e-7);
+        }
+        const target = model(preparedTurn(state, positive));
+        for (const [k, item] of motion(1).entries())
+          assert.ok(Math.hypot(...sub3(item.pos, target.items[k].pos)) < 1e-7);
+      }
+    }
+  }
+});
+
 test('pointer contact returns to the same local point on each projected cell after a 4D orbit', () => {
   const state = shapeExample();
   const style = { ...defaults().target, xw: 25, yw: -71, zw: 48, cull: false, distance: 10, spread: 4.2 };
@@ -927,6 +1142,9 @@ test('Demo spins around the longer screen axis after an orbit or resize', () => 
 
 test('appearance settings round-trip independently, legacy colors survive and invalid values fall back', () => {
   const data = fresh();
+  data.settings.snapAngle = 45;
+  data.settings.halfSnapAngle = 90;
+  data.settings.faceTurns = false;
   const style = data.settings.explorer;
   Object.assign(style, {
     palette: 'custom',
@@ -936,6 +1154,10 @@ test('appearance settings round-trip independently, legacy colors survive and in
     wireMergeAcross: true,
     wireMergeSet: true,
     outlineWhole: true,
+    bulkGrid: false,
+    bulkGridWidth: 2.75,
+    bulkGridColor: '#aabbee',
+    bulkGridOpacity: 69,
     chroma: 120,
   });
   style.colors[4] = '#cc33ab';
@@ -944,20 +1166,29 @@ test('appearance settings round-trip independently, legacy colors survive and in
   const reloaded = restore(JSON.parse(JSON.stringify(data))).settings;
   assert.deepEqual(reloaded, data.settings);
   assert.deepEqual(reloaded.start, defaults().start);
+  assert.equal(reloaded.target.bulkGrid, true);
   const legacy = cleanSettings({
+    snapAngle: 91, halfSnapAngle: 180,
     explorer: {
       palette: 'custom',
       colors: ['#123456'],
       wireMergeAcross: true,
       modelShape: 'invalid',
+      bulkGridColor: 'not-a-color',
+      bulkGridWidth: -5,
       bevel: -10,
       opening: 60,
     },
   });
   assert.equal(colorFor(legacy.explorer, 0), '#123456');
+  assert.equal(legacy.snapAngle, 28);
+  assert.equal(legacy.halfSnapAngle, 28);
+  assert.equal(legacy.faceTurns, true);
   assert(!legacy.explorer.wireMergeAcross);
   const initial = defaults().explorer;
   assert.equal(legacy.explorer.modelShape, initial.modelShape);
   assert.equal(legacy.explorer.opening, initial.opening);
   assert.equal(legacy.explorer.bevel, initial.bevel);
+  assert.equal(legacy.explorer.bulkGridColor, initial.bulkGridColor);
+  assert.equal(legacy.explorer.bulkGridWidth, initial.bulkGridWidth);
 });

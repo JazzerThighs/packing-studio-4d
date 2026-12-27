@@ -1,6 +1,6 @@
 # Stack It Up 4D implementation plan
 
-**Status** · M1, [M2](#m2--playable-turn-loop) and [M5](#m5--both-views-and-controls) are complete locally. [Stack It Up](../README.md#play-stack-it-up) opens in Physical and supports 4D projection, intermediate folds and a layer map. [M3](#m3--clears-and-gravity) is next. The remainder of this plan describes the full game, including future milestones.
+**Status** · M1 through M5 are complete locally. [Stack It Up](../README.md#play-stack-it-up) now includes [clears and gravity](#m3--clears-and-gravity) and [release and reconstruction](#m4--release-and-reconstruction) in the rendered game. [M6](#m6--rules-and-recovery) is next. Set rules under **New game**. Live changes and persistence are still planned.
 
 [Gameplay flow](#gameplay-flow) · [Rule and option transfer](#rule-and-option-transfer) · [Milestones](#implementation-sequence) · [Placement study](STACK_IT_UP_PLACEMENTS.md)
 
@@ -34,7 +34,7 @@ These are empty-board counts for **all** placements from one deal. Any one compo
 flowchart TD
   Start["Start game or finish a placement"] --> Deal["Refill bag and apply any per-piece release once"]
   Deal --> Fits{"Distinct geometric fits?"}
-  Fits -->|None| End["Top out"]
+  Fits -->|None and Stack stable| End["Top out"]
   Fits -->|One and ready| Lock["Settle released groups and lock four"]
   Fits -->|Otherwise| Spawn["Deal separated Active units or enter fallback"]
   Spawn --> Input{"Player action"}
@@ -42,6 +42,8 @@ flowchart TD
   Swap --> Fits
   Input -->|Turn| Turn["Permute Active and released units"]
   Turn --> Settle["Resolve any every-turn gravity and clears"]
+  Settle -->|Released into Active| Fits
+  Settle -->|No possible fit and Stack stable| End
   Settle --> Count{"Legal footprints now?"}
   Count -->|Zero| Input
   Count -->|One| Lock
@@ -157,13 +159,36 @@ The testing order is **M1 → M2 → M5 → M3 → M4 → M6 → M7**. Keeping t
 
 ### M3 · Clears and gravity
 
-- [ ] Add `resolve.mjs` and event recording. Implement full and shell masks, simultaneous batches, cascades and all gravity options.
-- [ ] Verify 27/26 thresholds, the 45-unit intersection, remembered direction order, excluded slices, one-step limits, gaps, blocked center, every-turn overlaps and repeatability after undo.
+- [x] Add [resolve.mjs](../web/core/game/resolve.mjs) and ordered events. Implement full and shell masks, simultaneous batches, cascades and all gravity options. Show intermediate clear, landing and release poses in Physical and 4D.
+- [x] Verify 27/26 thresholds, the 45-unit intersection, remembered direction order, excluded slices, one-step limits, gaps, blocked center, every-turn overlaps and repeatability after undo.
+
+**Verification on December 27, 2026** · The [resolution tests](../tests/game-resolution.test.mjs) include a gravity cascade that clears 27 units, then 26, and spends both release attempts after the second clear. A full board clears all 12 layers and removes 80 units once. The [turn tests](../tests/game.test.mjs) include two consecutive forced locks followed by a +Y clear and release.
 
 ### M4 · Release and reconstruction
 
-- [ ] Add `release.mjs` and `rebuild.mjs`. Test all center assignments under a **single** proper rotation of the moving field. Use placement identities, exact cover and the real turn rules to validate joint settlements. Handle crowded starts and interruptions.
-- [ ] Check all sizes and methods, random misses, the Hold release latch, tied sizes, split and rejoin, a greedy cover failure, either-hand screw origins, bar versus elbow, blocked sole fit and no duplicate units or credits. Exercise search limits without false top-out.
+- [x] Add [release.mjs](../web/core/game/release.mjs) and [rebuild.mjs](../web/core/game/rebuild.mjs). Test [center assignments](../web/core/game/centers.mjs) under a **single** proper rotation of the moving field. Use placement identities, exact cover and real turns to validate joint settlements. Handle crowded starts and interruptions.
+- [x] Check all sizes and methods, random misses, the Hold release latch, tied sizes, split and rejoin, a greedy cover failure, either-hand screw origins, bar versus elbow, blocked sole fit and no duplicate units or credits. Exercise search limits without false top-out.
+
+**Verification on December 27, 2026** · The [browser tests](../tests/browser.mjs) play through a whole-I release, split and undo, then eight J/L placements including a +W clear and reconstruction. The [view tests](../tests/game-view.test.mjs) verify intermediate poses independently of the next deal. The [audit](../tools/audit-game-spawns.mjs) replayed all 14,992 stationary targets and the additional either-hand screw cases. For deals with released groups, the game checks all 192 center frames. It searches alternative starts with a work limit and can verify a one-turn joint settlement. It makes no general reachability claim for released groups.
+
+**Test run** · `npm test` passed both reference engine checks and all 115 tests. The full Game, Explorer and Solver browser suite passed using a disposable offline Chrome profile, local test pipe and the browser sandbox disabled for that run. Standard headless Chrome failed during GPU startup on this Windows host. The repository keeps the standard launch flags. The label check now waits for the board resize after switching mobile Solver tabs.
+
+#### Reproduce a clear in the rendered game
+
+Use **Extrinsic**, **All 4D**, only **J/L**, seed **307** and the default clear, gravity and release settings. Use the virtual buttons. Turn **Wide** on only for moves marked Wide. A zero prefix means **Middle**.
+
+| Lock | Turns in order | Score |
+| --- | --- | ---: |
+| 1 | Wide −W XY+, Wide −Z XW+, +Y XZ+, Wide −X YW+ | 100 |
+| 2 | +Y XZ+, Wide +X YW−, 0Z XW+, +X YZ− | 200 |
+| 3 | +W XY−, Wide +Y XW−, −X YZ−, 0Y XW−, +X YZ− | 300 |
+| 4 | −X YZ−, Wide +Z XW−, Wide −X ZW−, 0Y ZW−, 0X YZ+ | 400 |
+| 5 | −X YZ+, −X YZ+, Wide −X ZW+, 0W XY+, −X YZ− | 500 |
+| 6 | −X YW+, Wide +Y ZW+, +X YW+, +X YZ+ | 600 |
+| 7 | −Y XZ−, +Y XW−, Wide −X ZW+, −X YZ− | 1,200 |
+| 8 | −X YZ+, Wide −W XZ+, 0W XY+, −Y XW− | 1,300 |
+
+Lock 7 completes +W. The one surviving unit from placement 5 falls from position 33 to 59 and releases as R1. Lock 8 returns it to the Stack at 77 alongside the new four. Five units remain on the Stack.
 
 ### M5 · Both views and controls
 
@@ -182,8 +207,12 @@ The testing order is **M1 → M2 → M5 → M3 → M4 → M6 → M7**. Keeping t
 | 8002–8003 / 8008–8012 / 8105 | Bag entries including optional I |
 | 8101–8104 | Geometry, priority, automatic chooser and seed |
 | 8106 | Allow either screw hand |
+| 8110–8112 | Full outer cells, outer shells and middle slices |
+| 8120–8125 | Gravity, whole layers, slice triggers, direction, timing and step limit |
+| 8130–8136 | Release, sizes, timing and selection |
+| 8140–8142 | Connectivity, queue shapes and original shapes |
 
-**Sequencing** · M5 renders M2 locks and accepts Released records from fixtures. M3 supplies clears, gravity and their events. M4 supplies live release and reconstruction. M6 adds persistence. The game currently keeps its session and profiles in memory across mode switches.
+**Sequencing** · M5 first ran on the M2 turn loop. It now displays live M3 and M4 events. M6 adds persistence. The game currently keeps its session and profiles in memory across mode switches.
 
 **Verification on December 26, 2026** · `npm test` passed both reference engine checks and 93 tests. The [view tests](../tests/game-view.test.mjs) checked 120 turns in a rotated frame, all 16 physical layouts, overlapping units across the fold, +W, merged planar pieces, screw preview handedness and the transition from Active to a locked I. The [placement audit](STACK_IT_UP_PLACEMENTS.md) passed all 14,992 targets and 4,992 additional screw replays with the opposite draw.
 

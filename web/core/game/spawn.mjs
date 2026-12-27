@@ -1,56 +1,194 @@
 import { puzzle } from '../geometry.mjs';
+import { distance2 } from '../shapes.mjs';
 import { random } from '../random.mjs';
-import { gameCatalog, matchingPlacements, orderedStart, placementPool, positionMask } from './catalog.mjs';
+import { gameCatalog, inventoryFor, matchingPlacements, orderedStart, placementPool, positionMask } from './catalog.mjs';
 import { refill } from './state.mjs';
+import { everyTurn } from './rules.mjs';
+import { centerAssignments } from './centers.mjs';
+import { occupiedBy, settleGroups, units } from './groups.mjs';
+import { resolve, rollGravity, settle } from './resolve.mjs';
+import { releaseGroups } from './release.mjs';
+import { rebuild } from './rebuild.mjs';
+import { gameInput, gameTurns } from './turns.mjs';
+
+const all = puzzle.pts.map((_, i) => i);
+const distance = puzzle.pts.map((p) => puzzle.pts.map((q) => distance2(p, q)));
 
 export function available(state) {
   const ticket = gameCatalog(state.rules.shapeRule, state.rules.eitherScrew)[state.queue[0]];
-  const occupied = positionMask(state.stack.flatMap((p) => p.positions));
-  return { ticket, occupied, ...placementPool(ticket, occupied, state.rules.priority) };
+  const occupied = occupiedBy(state.stack);
+  const loose = occupiedBy(state.released);
+  const moving = everyTurn(state.rules);
+  const canFall = moving && settle(state) !== state;
+  const pool = placementPool(ticket, occupied, state.rules.priority);
+  let { fits, eligible } = pool;
+  let centers = null;
+  if (state.released.length && !canFall) {
+    const joint = centerAssignments(state.released, occupied, fits);
+    fits = joint.fits;
+    if (state.rules.priority === 'classic' && fits.length) {
+      const best = fits.reduce((tier, row) => Math.min(tier, row.classicTier), 2);
+      eligible = fits.filter((row) => row.classicTier === best);
+    } else eligible = fits;
+    centers = joint.forRows(eligible);
+  }
+  const inventory = moving ? ticket.inventory : inventoryFor(eligible);
+  if (centers && state.active.length) eligible = eligible.filter(centers(state.active).allows);
+  const settlement = rebuild(state);
+  if (state.fallback && settlement.ready) {
+    const free = eligible.filter((r) => !(r.mask & loose));
+    eligible = free.length ? free : fits.filter((r) => !(r.mask & loose));
+  }
+  return { ticket, occupied, loose, fits, eligible, inventory, settlement, centers, canFall };
 }
 
 export function matches(state, pool = available(state)) {
-  return matchingPlacements(pool.eligible, positionMask(state.active));
+  if (!pool.settlement.ready) return [];
+  if (state.fallback) return pool.eligible.filter((r) => !(r.mask & pool.loose));
+  return matchingPlacements(pool.eligible, positionMask(state.active), pool.loose);
 }
 
-// Every ordered prefix is dispersed. Rigid rotations preserve all pair
-// distances, so only Stack overlap distinguishes these starts. A spare
-// may share an occupied slot even on a board with no clear start.
-function spread(state, { ticket, inventory, occupied }) {
-  const seed = orderedStart(ticket, inventory);
-  const draw = random(state.rng);
-  const clear = [], crowded = [];
+// Every ordered prefix is dispersed. Rotations preserve distances, so
+// prefer clear starts, then the most joint fits, then a seeded tie break.
+function rotatedStarts(pool) {
+  const seed = orderedStart(pool.ticket, pool.inventory);
+  const choices = [];
+  let best = -1;
   for (const frame of puzzle.rotations) {
     const active = seed.map((i) => frame[i]);
-    (positionMask(active) & occupied ? crowded : clear).push(active);
+    const mask = positionMask(active);
+    if (pool.loose & mask) continue;
+    const count = pool.centers ? pool.centers(active).count : pool.eligible.length;
+    if (pool.centers && !count) continue;
+    const rank = count + (mask & pool.occupied ? 0 : pool.eligible.length + 1);
+    if (rank < best) continue;
+    if (rank > best) choices.length = 0;
+    best = rank;
+    choices.push(active);
   }
-  const choices = clear.length ? clear : crowded;
-  const active = choices[draw(choices.length)];
-  return { ...state, active, rng: draw.snapshot() };
+  return choices;
 }
 
-function lock(state, row) {
+// Search alternate inventories in the same classes if every rotation
+// intersects moving material. Never use a time or work limit as a loss.
+export function alternateStarts(pool, limit = 4096) {
+  const candidates = [];
+  let best = [-1, -1, -1], visited = 0;
+  const free = all.filter((i) => !(pool.loose & (1n << BigInt(i))));
+  const buckets = pool.inventory.map((n, k) => ({
+    n, slots: free.filter((i) => puzzle.count[i] === 4 - k),
+  })).filter((b) => b.n).sort((a, b) => a.slots.length - b.slots.length);
+  if (buckets.some((b) => b.n > b.slots.length)) return [];
+  const active = [];
+  function visit(k, start, left, min, sum) {
+    if (visited++ >= limit) return;
+    if (k === buckets.length) {
+      const mask = positionMask(active);
+      if ((pool.centers && !pool.centers(active).count) || matchingPlacements(pool.eligible, mask).length) return;
+      const rank = [mask & pool.occupied ? 0 : 1, min, sum];
+      const diff = rank.findIndex((value, i) => value !== best[i]);
+      if (diff >= 0 && rank[diff] < best[diff]) return;
+      if (diff >= 0) candidates.length = 0;
+      best = rank;
+      candidates.push(active.slice());
+      return;
+    }
+    const { slots } = buckets[k];
+    const options = [];
+    for (let i = start; i <= slots.length - left; i++) {
+      const x = slots[i];
+      const d = active.map((p) => distance[x][p]);
+      options.push({ x, i, clear: Number(!(pool.occupied & (1n << BigInt(x)))),
+        near: Math.min(min, ...d), total: sum + d.reduce((a, b) => a + b, 0) });
+    }
+    options.sort((a, b) => b.clear - a.clear || b.near - a.near || b.total - a.total);
+    for (const { x, i, near, total } of options) {
+      if (visited >= limit) break;
+      active.push(x);
+      if (left > 1) visit(k, i + 1, left - 1, near, total);
+      else visit(k + 1, 0, buckets[k + 1]?.n, near, total);
+      active.pop();
+    }
+  }
+  visit(0, 0, buckets[0]?.n, Infinity, 0);
+  return candidates;
+}
+
+// Search for a one-turn witness when the ordinary deals fail. Construct
+// the four starting slots by inverting a real move, then verify the
+// resulting position with the same turn and settlement tests as play.
+export function jointStart(state, pool, limit = 4096) {
+  if (everyTurn(state.rules)) return null;
+  const released = new Set(units(state.released));
+  for (const turn of gameTurns) {
+    if (limit-- <= 0) return null;
+    const result = gameInput({ ...state, active: [] }, turn.id).field;
+    if (!rebuild(result).ready) continue;
+    const moved = occupiedBy(result.released);
+    for (const row of pool.eligible) {
+      if (limit-- <= 0) return null;
+      if (row.mask & moved) continue;
+      const active = gameInput({ ...state, active: row.positions }, turn.id ^ 1).field.active;
+      const spare = pool.inventory.map((n, k) => n - row.counts[k]);
+      for (const i of all) {
+        const k = 4 - puzzle.count[i];
+        if (!spare[k] || released.has(i) || active.includes(i)) continue;
+        active.push(i);
+        spare[k]--;
+      }
+      if (spare.some(Boolean) || matchingPlacements(pool.eligible, positionMask(active)).length) continue;
+      const start = { ...state, active, fallback: false };
+      const end = gameInput(start, turn.id).field;
+      if (matches(end).some((r) => r.key === row.key)) return { active, action: turn.id, key: row.key };
+    }
+  }
+  return null;
+}
+
+function spread(state, pool, events, limit) {
+  const draw = random(state.rng);
+  let choices = rotatedStarts(pool);
+  if (!choices.length) choices = alternateStarts(pool, limit);
+  const active = choices.length ? choices[draw(choices.length)] : jointStart(state, pool, limit)?.active ?? [];
+  const fallback = !active.length;
+  events.push({ type: 'spawn', origin: state.queue[0], active, fallback });
+  return { ...state, active, fallback, rng: draw.snapshot() };
+}
+
+function lock(state, row, events) {
+  const proposal = rebuild(state, row.mask);
+  if (!proposal.ready) throw Error('Blocked placement');
   const placement = {
     id: state.nextId, origin: state.queue[0], pieceId: row.pieceId,
     letter: row.letter, kind: row.kind, positions: row.positions.slice(),
   };
-  return {
-    ...state, stack: [...state.stack, placement], active: [], nextId: state.nextId + 1,
-    score: state.score + 100, pieces: state.pieces + 1,
+  const settled = settleGroups(state.stack, proposal.groups);
+  if (proposal.groups.length) events.push({ type: 'rebuild', groups: proposal.groups });
+  events.push({ type: 'lock', placement, points: 100 });
+  const next = {
+    ...state, stack: [...settled, placement], active: [], released: [], nextId: state.nextId + 1,
+    score: state.score + 100, pieces: state.pieces + 1, fallback: false,
     queue: state.queue.slice(1), holdUsed: false,
   };
+  return resolve(rollGravity(next), events);
 }
 
-// Lock an optional verified choice, then consume every forced ticket. On
-// this stationary field each pass occupies four more distinct positions.
-// A singleton Classic tier does not make a placement compulsory.
-export function deal(state, choice = null) {
-  let next = choice ? lock(state, choice) : state;
+export function topOut(state, events) {
+  events.push({ type: 'topOut', origin: state.queue[0] });
+  return { ...state, active: [], fallback: false, over: true };
+}
+
+export function deal(state, choice = null, events = [], limit) {
+  let next = choice ? lock(state, choice, events) : state;
   for (;;) {
-    next = refill(next);
+    if (next.rules.gravity && next.rules.gravityDirection === 'random' && !next.randomPlane)
+      next = rollGravity(next);
+    next = releaseGroups(refill(next), 0, events);
+    next = { ...next, active: [], fallback: false };
     const pool = available(next);
-    if (!pool.fits.length) return { ...next, active: [], over: true };
-    if (pool.fits.length > 1) return spread(next, pool);
-    next = lock(next, pool.fits[0]);
+    if (!pool.fits.length && !pool.canFall) return topOut(next, events);
+    if (pool.fits.length !== 1 || !pool.settlement.ready || (pool.fits[0].mask & pool.loose))
+      return spread(next, pool, events, limit);
+    next = lock(next, pool.fits[0], events);
   }
 }

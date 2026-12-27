@@ -278,8 +278,10 @@ function mount(i) {
         selected: tour ? tour.owner : w.selected,
         tour,
         quality: data.settings.quality,
+        controls: data.settings,
         style: data.settings[mode().profiles[i]],
-        canTurn: i === 0 && data.settings.gesture === 'turn' && !solver.playing() && !morph,
+        canTurn: i === 0 && data.settings.gesture === 'turn' && !solver.playing() && !morph &&
+          (w.blend === 0 || w.blend === 1),
       };
     },
     {

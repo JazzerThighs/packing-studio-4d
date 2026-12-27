@@ -6,6 +6,8 @@ import {
   appearance,
   models,
   outlines,
+  bulkGrid,
+  gameBulkGrid,
   merging,
   generator,
   projection,
@@ -13,6 +15,8 @@ import {
   names,
   gameNames,
   gameCommon,
+  gameFields,
+  gameControls,
   gameCenters,
   gamePalette,
   gameDefaults,
@@ -105,8 +109,11 @@ export function settingsUI({ get, change, resetCamera }) {
   const shared = appearance.filter(
     (row) => !opacity.includes(row) && !modelFields.includes(row) && !palette.includes(row),
   );
+  const gridHeading = 'Physical bulk gridlines';
   function sections(key) {
-    if (key === 'general') return gaming ? [['Game view and controls', gameCommon]] : [['General', common]];
+    if (key === 'general') return gaming
+      ? [['Game fields', gameFields], [gridHeading, gameBulkGrid], ['Game view and controls', gameControls]]
+      : [['General', common]];
     const separate = get()[key].separateLoose;
     return [
       ['Piece opacity', gaming ? [...opacity, gameCenters] : opacity],
@@ -122,13 +129,14 @@ export function settingsUI({ get, change, resetCamera }) {
           ]
         : []),
       ['Merging overlapping outlines', merging],
+      ...(gaming ? [] : [[gridHeading, bulkGrid]]),
       ...(gaming ? [] : [['4D projection', projection]]),
     ];
   }
   const tabs = {
     Models: ['Piece opacity', 'Models', 'Whole pieces', 'Loose pieces', 'Appearance'],
     Palette: ['Palette'],
-    Outlines: ['Outlines', 'Whole outlines', 'Loose outlines', 'Merging overlapping outlines'],
+    Outlines: ['Outlines', 'Whole outlines', 'Loose outlines', 'Merging overlapping outlines', gridHeading],
     '4D': ['4D projection'],
   };
   for (const title of Object.keys(tabs)) {
@@ -144,6 +152,13 @@ export function settingsUI({ get, change, resetCamera }) {
   }
   function dependencies() {
     const key = profile.value;
+    if (gaming ? key === 'general' : key !== 'general') {
+      const enabled = (gaming ? get() : get()[key]).bulkGrid;
+      for (const [id] of (gaming ? gameBulkGrid : bulkGrid).slice(1)) {
+        const input = $('setting-' + ((offset[key] || 0) + id));
+        if (input) input.disabled = !enabled;
+      }
+    }
     if (key === 'general') return;
     const style = get()[key];
     modelDependencies(style, key, false);
@@ -209,7 +224,12 @@ export function settingsUI({ get, change, resetCamera }) {
         button.onclick = () => {
           $('preferences').close();
           $('gameNew').click();
-          if (term) document.querySelector('[data-rule-id="' + rule[0] + '"]')?.focus();
+          if (term) {
+            const help = document.querySelector('[data-rule-id="' + rule[0] + '"]');
+            const section = help?.closest('details');
+            if (section) section.open = true;
+            help?.focus();
+          }
         };
         controls.append(button);
       }
@@ -306,6 +326,8 @@ export function settingsUI({ get, change, resetCamera }) {
       }
       if (heading === 'Outlines')
         note('Silhouettes are independent of block edges. Set model opacity to zero for outlines alone.');
+      if (heading === gridHeading)
+        note('Three lines separate the Left and Right cells from the Inner and Outer slices on the physical puzzle.');
       if (heading === 'Merging overlapping outlines')
         note(
           'Merge within the same set also joins disconnected units. Turn it on to merge across sets. Merge across projected cell views joins overlapping signed cells on one projection.',
@@ -356,6 +378,7 @@ export function settingsUI({ get, change, resetCamera }) {
         ...opacity.map((row) => make(row, key, true)),
         make(models[0], key, true),
         ...(get()[key].separateLoose ? [make(models[0], key, true, true)] : []),
+        make(bulkGrid[0], key, true),
         ...[...appearance, ...projection]
           .filter(([, k]) => key !== 'target' || k !== 'hoverRings')
           .filter(([, k]) =>

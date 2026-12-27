@@ -22,11 +22,13 @@ Choose **Stack It Up** in the workspace menu or open [the local game](http://127
 Use **Compact HUD** (the four corners beside Undo) for a larger field. You can still drag the puzzle, change views, split the fields, use Hold and confirm a placement. Select **Full HUD** or press **Escape** to bring back the tools. This keeps the current deal, view and camera.
 
 - **Physical** starts with spheres on an empty puzzle. The number on each sphere counts its nonzero coordinates. Drag a cell to twist it, pin a label to choose a shared cell, or tap a unit to inspect it. Drag the background or right-drag to orbit. Pinch or scroll to zoom. **Home** resets the camera.
+- **Drag to turn** in Physical, 4D or the +W inset. If the cell has three axes, you can turn around either axis parallel to the face you grab. The first clear movement locks one axis until release. You can reverse on that ring. A green check means releasing will finish the turn. Pull back below the snap angle or press **Escape** to cancel.
+- **Settings → Game** lets you change the 28° snap angles for quarter turns and half turns separately. Search for **clicked face** and turn off the limit to choose from all three axes on any face.
 - **4D** shows several stickers for the same hypercubie. You can turn the outer **+W** cell in its inset. Play or scrub the fold between views in the camera controls. At intermediate positions drag to orbit and use the buttons for turns.
 - **Split** shows the moving and fixed fields with linked cameras. **Regrip** changes both fields together without using a turn. Pink crosses mark overlaps. A spare may overlap the Stack.
 - **Layers** shows each position once. The default XY sheets run across Z and up W. Change the sheet plane in Settings. A striped circle marks an overlap. On this map, **1–6** turn in button order.
 - Choose X, Y, Z or W, select a signed layer or Middle, then turn in one of three planes. **Wide** includes the middle layer. Hover over a turn to preview its destinations. Arrow keys select the axis and layer. The virtual buttons include turns that the physical puzzle cannot perform.
-- **Hold** or **Shift + H** swaps once per placement. Plain **H** also works outside RKT. **Ctrl/Cmd + Z** undoes turns and Hold back to the last lock. A sole possible placement on a new deal locks automatically. With no fit the game ends.
+- **Hold** or **Shift + H** swaps once per placement. Plain **H** also works outside RKT. **Ctrl/Cmd + Z** undoes turns and Hold back to the last lock. On a new deal, a sole fit locks automatically if all released groups can settle with it. A blocked fit stays playable.
 - **New game** selects geometry, bag, priority, automatic chooser and an optional reproducible seed. The seven default draws are O, T, J/L, S/Z, Branch, right screw and left screw. J/L and S/Z each accept both orientations and share one color and model per pair. The optional I requires Intrinsic or Unfoldable geometry.
 - **Allow either screw hand** (setting 8106) lets you build either hand on a screw draw. It starts off. Each checked screw adds one draw per bag. Check just one screw with this option on for a single unrestricted screw per bag. The Stack records which hand you built.
 
@@ -36,7 +38,25 @@ To try a hook inside a screw, choose **Extrinsic**, **All 4D**, only **J/L** and
 
 **Settings** has separate profiles for Active, Released and Stack. The queue previews use the Stack model. Press **(?)** for a setting ID, then search by that number. Shared controls include the keyboard layout, grid, turn speed and projection. Open **Help** for the physical and Hyperspeedcube key combinations.
 
-The Stack currently stays fixed after each lock. Clears, gravity and release are [upcoming milestones](docs/STACK_IT_UP_PLAN.md#implementation-sequence). Switching workspaces keeps your game and display settings in memory. Reloading starts a new game and restores the game defaults.
+In **Physical**, three thin black lines divide the bulk into the two three-unit cells (Left and Right), the Inner slice between them and the Outer slice at either end. Search for **bulk** in **Settings → Game** to change the width, color or opacity. You can hide the lines on the combined field, split Active or split Stack independently. The lines work even with the slot grid off.
+
+### Clears and gravity
+
+Open **New game → Clears and gravity** to change the rules for the next game. By default a full outer cell clears at 27 units and a middle slice clears at 26. **Outer shells** lets a cell clear with just its 26 boundary units. A shell also removes its center if occupied. A middle slice has no center, so it counts once.
+
+Each completed layer scores **500 points**. Two intersecting full cells remove 45 units and score 1,000. Only settled Stack units count. After gravity, any newly complete layers clear in another batch.
+
+By default whole layers slide one step toward the last eligible clear, carrying their gaps into an empty neighboring layer. A middle clear only triggers gravity if enabled. A step into the missing origin is blocked. Turn off **Move whole layers** to let connected fragments fall independently. You can also select away, Down (−Y) or a random direction per placement, apply gravity after every turn and lock, settle until blocked or switch gravity off.
+
+### Release and reconstruction
+
+**New game → Release and reconstruction** controls which sizes move with Active. After a cascade the default gives one random group per cleared layer while eligible groups remain. You can release once per new piece, release everything eligible after a clear, prioritize larger or smaller groups, or sample a random position. Empty and ineligible positions spend that attempt. Hold keeps the released groups and never repeats the draw.
+
+Look for **R1**, **R2** and similar labels. Orange marks a group blocking the lock. Move it off the Stack and rebuild it in open positions alongside the new piece. Whole pieces with compatible origins can exchange units. With both shape restrictions on, the result must satisfy both. Original shapes also distinguish three-unit bars from elbows. Turn off **Require connected groups** to allow scattered settlement. On a crowded field with no dispersed deal, choose a pale preview and confirm with **Place here**.
+
+To see release in three turns, select **Set up I practice**, change **Release and reconstruction → Timing** to **One per new piece**, then start. Play **−Y ZW+**, **Middle Y ZW−**, **+W YZ+**. The I scores 100 and immediately becomes R1. Play **−Z XW+** to split it, then undo to restore it.
+
+For a full clear, follow the [eight-placement J/L walkthrough](docs/STACK_IT_UP_PLAN.md#reproduce-a-clear-in-the-rendered-game). Switching workspaces keeps the game and display settings in memory. Reloading starts a fresh game and restores defaults. Live rule edits and saved games are planned for [M6](docs/STACK_IT_UP_PLAN.md#m6--rules-and-recovery).
 
 ## Explore a packing
 
@@ -106,9 +126,11 @@ The current piece moves to the target through legal turns. Other pieces may move
 
 In Explorer, **Keep in view** beside the expand button keeps the puzzle on screen while you scroll to the turn controls. On small screens the button shows only its icon. **Settings → General** (119) saves the same preference. On wide screens the controls already scroll separately.
 
-Tap a unit to select its piece. In **Turn** mode, hover over the puzzle to see a cell outline and its available turn rings. Start a drag on a cubie and move in the direction you want that spot to travel. The chosen ring turns gold. Release to turn, or return to the starting point to avoid committing a turn. Right-drag or drag empty space to orbit. Scroll or pinch to zoom.
+Tap a unit to select its piece. In **Turn** mode, hover to see a cell outline and its turn rings. On a three-axis cell, each face offers the two axes parallel to that face. Grab a cubie and move in the direction you want that spot to travel. The first clear movement locks one ring until release. Follow the arc, swipe along its initial direction or reverse on the same ring. To start with all three axes, disable **Limit drags to the two axes of the clicked face** in **Settings → General**. Right-drag or drag empty space to orbit. Scroll or pinch to zoom.
 
-In **Physical**, the section under the pointer chooses the cell. Pin a label or hold a keyboard grip to turn a different cell sharing that cubie. Left and Right have three rings each, Inner and Outer have one, and the four fin cells allow half-turns. **Flip + 180°** means the fins will align first. One Undo restores the whole gesture. The **Turns** tab also includes gyro regrips, rolls, magnets and all 48 directed cell turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
+The cell follows your pointer in **Physical**, **4D projection** and the **+W inset**. The gold ring shows the angle. A green check means releasing will complete the turn. Pull back below the threshold or press **Escape** to return without a move. **Settings → General** has separate quarter-turn and half-turn snap angles for Explorer and Solver. Both default to 28°. Set them to 45° and 90° for halfway snapping. The gesture still follows your hand with animation disabled, and the release is then immediate.
+
+In **Physical**, the section under the pointer chooses the cell. Pin a label or hold a keyboard grip to turn a different cell sharing that cubie. Left and Right have three axes each. Inner and Outer have one each, and the four fin cells allow half-turns. **Flip + 180°** means the fins will align first. One Undo restores the whole gesture. The **Turns** tab also includes gyro regrips, rolls, magnets and all 48 directed cell turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
 
 Under **View**, **Outline highlighted cell** and **Show available turn rings** start on and work independently of the floating labels. Explorer and Start A each save both preferences. Target B has the outline control only because it is read-only. The rings appear in either settled representation when turns are available.
 
@@ -153,6 +175,8 @@ Any grip can be combined with any twist in the 4D layout. Hold a side cell and t
 ### Models, palettes and outlines
 
 Use the shortcuts under **Pieces** for the active board or select **Explorer**, **Start A** or **Target B** in **Settings**. Each profile saves its own appearance.
+
+**View → Show bulk gridlines** toggles the three section boundaries in Physical. **Outlines → Physical bulk gridlines** sets their width, color and opacity independently of piece outlines and cell highlights. The Outer boundary follows the slice when you transfer it.
 
 **Models** has separate opacity sliders for whole and loose pieces. Turn on **Style loose pieces separately** (1027, 2027 or 3027) to give each group its own model, size, lighting, edges, solid assignments and outline styling. The first time you enable it, the loose style copies the whole style. Switching it off keeps your choices for next time. Both groups use the same palette, camera and spacing.
 

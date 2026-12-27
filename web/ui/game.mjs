@@ -6,6 +6,7 @@ import { shapeRules } from '../core/shapes.mjs';
 import { gameTurns } from '../core/game/turns.mjs';
 import { available, matches } from '../core/game/spawn.mjs';
 import { gameCommand, newGame } from '../core/game/commands.mjs';
+import { clearLayers, gravityTarget } from '../core/game/resolve.mjs';
 import { gameMap, layerName, pieceName, gamePreviews } from '../view/game-map.mjs';
 import { displayedField } from '../view/game-scene.mjs';
 import { gameViews } from './game-views.mjs';
@@ -53,8 +54,10 @@ export function gameUI({ notify, openSettings }) {
   });
   function paint(old, action) {
     const selected = choices.find((row) => row.key === session.pending?.key);
-    const focus = choices.length ? selected : target;
-    const view = { state: session.state, axis, side, wide, choices, focus, preview };
+    const fallback = session.state.fallback;
+    const focus = fallback ? selected ?? choices[0] : choices.length ? selected : target;
+    const blocked = new Set(pool.settlement.blocked.map((item) => item.groupId));
+    const view = { state: session.state, axis, side, wide, choices: fallback ? [] : choices, focus, preview, blocked };
     const displayed = displayedField(view);
     map(displayed, views.settings);
     tickets(session.state, views.settings.stack);
@@ -68,7 +71,7 @@ export function gameUI({ notify, openSettings }) {
     session = next;
     const locked = next.state.pieces - old.pieces;
     if (locked || next.state.queue !== old.queue || type === 'hold') target = null;
-    render(locked, type === 'turn' ? old : null, extra?.action);
+    render(next.events, type === 'turn' || locked ? old : null, extra?.action);
   }
 
   function layer(a, s, w = wide) {
@@ -134,16 +137,20 @@ export function gameUI({ notify, openSettings }) {
   function showFit() {
     const { state } = session;
     const count = pool.eligible.length;
-    const blocked = state.over || choices.length > 0;
+    const blocked = state.over || !count || choices.length > 0 || state.fallback;
     $('gameRules').textContent = shapeRules[state.rules.shapeRule].split(' ')[0] +
       (state.rules.priority === 'classic' ? ' · Classic' : '');
+    const plane = gravityTarget(state);
+    if (plane) $('gameRules').textContent += ' · ' +
+      (state.rules.gravityDirection === 'away' ? 'Away ' : 'Toward ') + plane.key;
     $('gameFitCount').textContent = count + (count === 1 ? ' fit' : ' fits');
     $('gamePanelCount').textContent = count;
     $('gameAim').disabled = blocked;
     $('gamePrevFit').disabled = $('gameNextFit').disabled = blocked || !target || count < 2;
     press($('gameAim'), !!target && !blocked);
     $('gameAim').innerHTML = icon('highlight') + (target && !blocked ? 'Hide fit' : 'Show fit');
-    $('gameAimText').textContent = state.over ? topOutReason(state, pool.ticket) : blocked ? '' : target
+    $('gameAimText').textContent = state.over ? state.released.length
+      ? 'No fit leaves room for every released group.' : topOutReason(state, pool.ticket) : blocked ? '' : target
       ? pieceName(target.letter) + ' · Fit ' + (pool.eligible.indexOf(target) + 1) + ' · ' +
         coverage(target, state) + '/4 in place'
       : '';
@@ -160,12 +167,33 @@ export function gameUI({ notify, openSettings }) {
     const holder = $('gameChoices');
     holder.replaceChildren();
     function mark(redraw = true) {
-      for (const [i, button] of Array.from(holder.children).entries())
-        press(button, choices[i].key === session.pending.key);
+      if (session.state.fallback) {
+        const index = choices.findIndex((row) => row.key === session.pending.key);
+        holder.querySelector('output').textContent = (index + 1) + ' / ' + choices.length;
+      } else {
+        for (const [i, button] of Array.from(holder.children).entries())
+          press(button, choices[i].key === session.pending.key);
+      }
       const { revision, pending: { key } } = session;
       $('gameConfirm').disabled = !key;
       $('gameConfirm').onclick = () => dispatch('confirm', { key, revision });
       if (redraw) paint();
+    }
+    if (session.state.fallback) {
+      for (const delta of [-1, 0, 1]) {
+        const control = document.createElement(delta ? 'button' : 'output');
+        holder.append(control);
+        if (!delta) continue;
+        control.textContent = delta < 0 ? 'Previous' : 'Next';
+        control.disabled = choices.length < 2;
+        control.onclick = () => {
+          const index = choices.findIndex((row) => row.key === session.pending.key);
+          const row = choices[(index + delta + choices.length) % choices.length];
+          session = gameCommand(session, { type: 'preview', revision: session.revision, key: row.key });
+          mark();
+        };
+      }
+      return mark(false);
     }
     for (const [i, row] of choices.entries()) {
       const button = document.createElement('button');
@@ -184,29 +212,51 @@ export function gameUI({ notify, openSettings }) {
     mark(false);
   }
 
-  function render(locked = 0, old = null, action = null) {
+  function render(events = [], old = null, action = null) {
     const { state } = session;
     pool = available(state);
+    if (target && !pool.eligible.includes(target)) target = null;
     choices = matches(state, pool);
+    const locks = events.filter((e) => e.type === 'lock');
+    const clears = events.flatMap((e) => e.layers ?? []);
+    const released = events.flatMap((e) => e.groups && e.type === 'release' ? e.groups : []);
+    const points = events.reduce((sum, e) => sum + (e.points ?? 0), 0);
     $('gameScore').textContent = state.score;
+    $('gameClears').textContent = state.clears;
+    $('gameClears').title = clears.map((key) => clearLayers.find((layer) => layer.key === key).name).join(', ');
+    $('gameReleased').hidden = !state.released.length;
+    $('gameReleaseCount').textContent = state.released.length;
+    $('gameReleased').title = state.released.map((g) =>
+      'R' + g.groupId + ' · ' + g.positions.length + ' units · Placement ' + g.id).join('\n');
     $('gameCapacity').textContent = state.stack.reduce((n, p) => n + p.positions.length, 0) + '/' + puzzle.pts.length;
     $('gamePieces').textContent = state.pieces;
     $('gameMoves').textContent = state.moves;
     $('gameUndo').disabled = !session.history.length;
     $('gameHold').disabled = state.over || state.holdUsed || !!session.pending;
-    $('gameCounts').innerHTML = pool.inventory.map((n, i) =>
+    $('gameCounts').innerHTML = puzzle.score(state.active).map((n, i) =>
       `<span><small>${4 - i}C</small><strong>${n}</strong></span>`).join('');
     $('gameAgain').hidden = !state.over;
     $('game').classList.toggle('choosing', !!session.pending);
     $('game').classList.toggle('gameOver', state.over);
     const message = $('gameMessage');
     const request = pool.ticket.request === 'D/F' ? 'either screw' : pieceName(pool.ticket.request);
+    const blockers = pool.settlement.blocked.map((g) => 'R' + g.groupId + ' ' + g.reason);
+    message.title = blockers.join(' · ');
+    message.classList.toggle('blocked', blockers.length > 0);
     message.classList.toggle('ended', state.over);
     if (state.over) message.textContent = 'Top out · No legal fit for ' + request + '.';
     else if (session.pending) message.textContent = 'Preview a placement, then confirm.';
+    else if (blockers.length) message.textContent = blockers[0] +
+      (blockers.length > 1 ? ' · ' + (blockers.length - 1) + ' more blocked' : '') + ' · Keep turning';
+    else if (state.fallback) message.textContent = choices.length ? 'Crowded field · Preview a fit.' : 'Move released groups clear.';
     else if (choices.length) message.textContent = choices.length + ' matches · Keep turning or choose one.';
-    else if (locked) message.textContent = 'Locked ' +
-      state.stack.slice(-locked).map((p) => pieceName(p.letter)).join(', ') + ' · +' + locked * 100;
+    else if (points) message.textContent = [
+      locks.length === 1 ? 'Locked ' + pieceName(locks[0].placement.letter) : locks.length ? locks.length + ' locks' : '',
+      clears.length ? clears.length + (clears.length === 1 ? ' clear' : ' clears') : '',
+      released.length ? released.length + ' released' : '', '+' + points,
+    ].filter(Boolean).join(' · ');
+    else if (!pool.fits.length) message.textContent = 'Keep turning to settle the Stack.';
+    else if (state.released.length) message.textContent = 'Released groups ready · Form ' + request;
     else message.textContent = 'Form ' + request + ' in four open positions.';
     controls();
     chooser();

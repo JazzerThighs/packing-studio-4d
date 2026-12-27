@@ -461,6 +461,8 @@
           <span class="gameAxes">X → &nbsp; Y ↑</span>
           <span class="gameOverlap"><i class="collision"></i>Overlap</span>
           <span><i class="fixed"></i>Stack <b id="gameCapacity" title="Occupied positions"></b></span>
+          <span>Clears <b id="gameClears">0</b></span>
+          <span id="gameReleased" hidden>Released <b id="gameReleaseCount"></b></span>
           <span class="gamePieces">Pieces <b id="gamePieces"></b></span>
           <span>Turns <b id="gameMoves"></b></span>
         </div>
@@ -489,6 +491,61 @@
         <p id="gameScrewNote" hidden>Each checked screw adds one draw. Build either hand to lock it.</p>
         <output id="gameRuleInfo" for="gameRule gamePriority gameSeed"></output>
         <p id="gamePoolNote"></p>
+        <details id="gameClearRules">
+          <summary>Clears and gravity</summary>
+          <div class="gameOptions">
+            <label class="check"><input type="checkbox" id="gameOuterFull" /> Full outer cells · 27</label>
+            <label class="check"><input type="checkbox" id="gameOuterShell" /> Outer shells · 26</label>
+            <label class="check"><input type="checkbox" id="gameMiddleClear" /> Middle slices · 26</label>
+            <p>Each complete layer earns 500 points. Shells clear the center too. Middle slices have no center.</p>
+            <label class="check"><input type="checkbox" id="gameGravity" /> Gravity</label>
+            <div class="formGrid">
+              <label>Direction<select id="gameGravityDirection">
+                <option value="toward">Toward last clear</option>
+                <option value="away">Away from last clear</option>
+                <option value="down">Down (−Y)</option>
+                <option value="random">Random per placement</option>
+              </select></label>
+              <label>Timing<select id="gameGravityTiming">
+                <option value="clear">After clears</option>
+                <option value="turn">Every turn and placement</option>
+              </select></label>
+            </div>
+            <label class="check"><input type="checkbox" id="gameWholeLayers" /> Move whole layers</label>
+            <label class="check"><input type="checkbox" id="gameSliceGravity" /> Middle slices trigger gravity</label>
+            <label class="check"><input type="checkbox" id="gameOneStep" /> One step per event</label>
+          </div>
+        </details>
+        <details id="gameReleaseRules">
+          <summary>Release and reconstruction</summary>
+          <div class="gameOptions">
+            <label class="check"><input type="checkbox" id="gameRelease" /> Release groups from the Stack</label>
+            <div id="gameSizes" role="group" aria-label="Eligible group sizes">
+              <label class="check"><input type="checkbox" id="gameSize1" /> 1</label>
+              <label class="check"><input type="checkbox" id="gameSize2" /> 2</label>
+              <label class="check"><input type="checkbox" id="gameSize3" /> 3</label>
+              <label class="check"><input type="checkbox" id="gameSize4" /> 4</label>
+            </div>
+            <div class="formGrid">
+              <label>Timing<select id="gameReleaseTiming">
+                <option value="clear">One per cleared layer</option>
+                <option value="piece">One per new piece</option>
+                <option value="all">All after a clear</option>
+              </select></label>
+              <label>Selection<select id="gameReleaseMethod">
+                <option value="group">Equal chance per group</option>
+                <option value="position">Random position</option>
+                <option value="largest">Largest first</option>
+                <option value="smallest">Smallest first</option>
+              </select></label>
+            </div>
+            <p id="gameReleaseNote"></p>
+            <label class="check"><input type="checkbox" id="gameConnected" /> Require connected groups at lock</label>
+            <label class="check"><input type="checkbox" id="gameQueueShapes" /> Rebuild with enabled queue shapes</label>
+            <label class="check"><input type="checkbox" id="gameOriginalShape" /> Keep original shape choices</label>
+          </div>
+        </details>
+        <p id="gameRuleError" role="alert" hidden></p>
         <div class="formGrid">
           <label>Seed (optional)<input type="number" id="gameSeed" min="0" max="4294967295" step="1" placeholder="Random" /></label>
           <button id="gamePractice">Set up I practice</button>
@@ -507,15 +564,38 @@
       </header>
       <div class="scroll">
         <p>Turn Active until four units form the Build piece in open positions. Each placement earns 100 points.
-          Spare units disappear. Stack blocks stay fixed. A spare may overlap a Stack block.</p>
+          Spare units disappear. Turns move Active and released groups together. A spare may overlap a Stack block.</p>
+        <h2>Clears and gravity</h2>
+        <p>A full outer cell has 27 positions. An outer shell or middle slice needs 26. Each qualifying
+          layer scores 500, including intersecting layers. Only the Stack counts. The last eligible
+          clear sets the direction for toward or away gravity. A middle clear scores even when its gravity is off.</p>
+        <p>Whole layers slide into an empty adjacent layer with their gaps intact. Turn this off for
+          connected fragments to fall separately. Nothing can land at the missing origin.
+          Each cascade starts another gravity event.</p>
+        <h2>Released groups</h2>
+        <p>Released groups move with Active. Labels such as R1 identify the units that belong together.
+          Orange marks a group that needs attention. A pink cross means an overlap. Rebuild every group
+          in open positions to lock the new piece. Hold keeps those groups with you.</p>
+        <p>With connectivity on, whole pieces with compatible origins can exchange units. Both enabled
+          shape restrictions must pass. Original shapes keep bars and elbows distinct.
+          If there is no room for a dispersed deal, use Choose to preview an open fit and Place here to confirm.</p>
         <h2>Use the rendered puzzle</h2>
         <p>Build, Hold, the next five pieces and Score stay visible. Compact HUD hides the tools to give the
           puzzle more space. Restore them with the same button or Escape. On smaller screens, switch between
           Turns, Camera and Fits below the puzzle.</p>
         <p>Drag a cell on Active to turn. Drag the background, right-drag or select Orbit to change the camera.
           Pinch or scroll to zoom. Tap a unit to inspect it. Pin a cell label to choose a shared physical cell.</p>
+        <p>On a three-axis cell, the face you grab offers two rings. Your first clear drag locks one ring
+          until release. You can reverse on that ring. Search for <b>clicked face</b> in Game settings to
+          allow all three choices.</p>
+        <p>Follow the selected ring in Physical, 4D or the +W inset. A green check means releasing will
+          finish the turn. Pull back or press Escape to cancel. Search for <b>snap angle</b> in Game settings
+          to adjust the quarter-turn and half-turn thresholds. Both start at 28°.</p>
         <p>Physical uses the puzzle's twists and fin setup. Virtual turns include moves the hardware cannot make.
           Regrip changes both fields together. Split keeps their cameras linked. The +W inset is interactive.</p>
+        <p>Three black lines divide the bulk. Left and Right are three units wide. The Inner slice sits between
+          them and the Outer slice sits at one end. Search for <b>bulk</b> in Game settings to style the lines
+          or hide them on individual fields.</p>
         <p>Switch to 4D projection or scrub the fold slider. The same hypercubie can appear in several cells.
           Only its position counts. Dashed rings mark a fit, orange rings mark alternatives and pink crosses mark overlaps.</p>
         <h2>Read the layer map</h2>
@@ -650,7 +730,11 @@
         </p>
         <p>
           Tap a unit to inspect its whole piece. In Turn mode, hover to see a cell and its available rings.
-          Drag a cubie in the direction you want that point to move. The gold ring previews the turn.
+          On a three-axis cell, the face you grab offers two rings. Drag along the face to choose one.
+          It stays locked until release, even if you reverse. Search for <b>clicked face</b> in Settings →
+          General to allow all three choices. The gold ring shows the current angle.
+          When the green check appears, release to finish. Pull back below the snap angle or press Escape
+          to cancel. Change the two 28° snap angles in Settings → General.
           Right-drag or drag empty space to orbit. Scroll or pinch to zoom. In Explorer,
           use Keep in view beside the expand button to see the puzzle while scrolling to Turns.
         </p>
@@ -658,6 +742,10 @@
           In Explorer or on either solver board, hover over a cell label to outline all 27 units in that cell.
           Click or tap to pin the outline. Select the same label again or press Escape to clear it. Use the tag
           button to show or hide the labels for that view.
+        </p>
+        <p>
+          In Physical, the black gridlines mark the Inner slice between Left and Right and the Outer slice at
+          one end. Toggle them under View or adjust their appearance under Outlines for each board.
         </p>
         <p>
           Pin a physical cell before dragging a shared cubie to turn that cell. Fin cells allow half-turns.
