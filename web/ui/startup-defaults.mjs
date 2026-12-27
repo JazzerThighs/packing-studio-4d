@@ -4,6 +4,7 @@
 // Start A and Target B separately. Saved preferences override these values.
 import { solids, solidDefaults } from '../view/solids.mjs';
 import { wheel, studioWheel } from './oklab.mjs';
+import { queueIds, pieceKind } from '../core/game/pieces.mjs';
 export const palettes = {
   studio: wheel(),
   bright: [
@@ -196,7 +197,56 @@ export const projection = [
   [38, 'hyaw', 'Projected yaw', 40, [-180, 180, 1, '°']],
   [39, 'hpitch', 'Projected pitch', 32, [-90, 90, 1, '°']],
 ];
-export const offset = { explorer: 1000, start: 2000, target: 3000 };
+export const gameNames = { active: 'Active', released: 'Released', stack: 'Stack' };
+export const gameLetters = Object.freeze(Object.keys(queueIds));
+// Keep the original search IDs for all retained models and colors.
+// J/L inherits L's setting and S/Z inherits S's. Retire offsets 3 and 5.
+const gameSlots = { O: 0, T: 1, 'J/L': 2, 'S/Z': 4, B: 6, D: 7, F: 8, I: 9 };
+export const pieceSlot = (key, i) => Object.hasOwn(gameNames, key) ? gameSlots[gameLetters[i]] : i;
+export const gameCenters = [53, 'centerOpacity', '1C center opacity', 100, [0, 100, 1, '%']];
+export const gamePalette = [
+  appearance.find(([, k]) => k === 'palette'),
+  [2, 'colorBy', 'Color by', 'piece', { piece: 'Piece', shape: '4D shape', cell: 'Projected cell', class: 'Class (1C–4C)' }],
+  [210, 'class1', '1C color', '#61d4fd', 'color'],
+  [211, 'class2', '2C color', '#79d89a', 'color'],
+  [212, 'class3', '3C color', '#f6d36e', 'color'],
+  [213, 'class4', '4C color', '#fc99c9', 'color'],
+];
+export const offset = { explorer: 1000, start: 2000, target: 3000, active: 4000, released: 5000, stack: 6000 };
+export const gameColors = {
+  O: '#f6d36e', T: '#c898fa', 'J/L': '#ffad70', 'S/Z': '#79d89a',
+  B: '#55dcca', D: '#fc99c9', F: '#a9a0ff', I: '#61d4fd',
+};
+// Keep the shared scaffold, cameras and projected sticker locations in
+// one frame. Each moving or stationary population owns its own material.
+export const gameCommon = [
+  [7001, 'gridOpacity', 'Grid opacity', 37, [0, 100, 1, '%']],
+  [7002, 'layerTint', 'Tint selected virtual layer', true],
+  [7003, 'xray', 'Show moving units through Stack', true],
+  [7004, 'classes', 'Mark Active units 1C to 4C', true],
+  [7006, 'split', 'Split Active and Stack', false],
+  [7007, 'sideBySide', 'Split side by side on wide screens', false],
+  [7009, 'combinedGrid', 'Combined grid', true],
+  [7010, 'activeGrid', 'Split Active grid', true],
+  [7011, 'stackGrid', 'Split Stack grid', true],
+  [7012, 'mapPlane', 'Layer map plane', 'XY', { XY: 'XY', XZ: 'XZ', XW: 'XW', YZ: 'YZ', YW: 'YW', ZW: 'ZW' }],
+  [7013, 'mapSize', 'Layer map scale', 100, [60, 125, 5, '%']],
+  [7014, 'overlap', 'Overlap line width', 2, [1, 5, 0.5, ' px']],
+  [7018, 'turnButton', 'Mouse button to turn', 'left', { left: 'Left', right: 'Right', both: 'Either' }],
+  [7019, 'deadZone', 'Turn drag threshold', 7, [3, 32, 1, ' px']],
+  [7020, 'orbitAxis', 'Camera orbit', 'free', { free: 'Free', yaw: 'Yaw only', pitch: 'Pitch only', roll: 'Roll only' }],
+  ...[...common, ...appearance, ...projection].filter(([, key]) =>
+    ['gesture', 'keyboard', 'sensitivity', 'animate', 'turnMs', 'foldMs', 'quality', 'cellLabels',
+      'hoverOutline', 'hoverRings', 'gap', 'yaw', 'pitch', 'zoom', 'links'].includes(key) ||
+      projection.some(([, field]) => field === key),
+  ).map(([id, key, label, ...rest]) => [7000 + id, key, key === 'gesture' ? 'Drag on a cell' : label, ...rest]),
+];
+export const gameRuleIds = {
+  gameRule: [8101, 'Geometry'], gamePriority: [8102, 'Placement priority'],
+  gameAutoChoose: [8103, 'Open chooser on a tie'], gameSeed: [8104, 'Seed'],
+  gameEitherScrew: [8106, 'Allow either screw hand'],
+};
+export const gamePoolId = (id) => id === 12 ? 8105 : 8001 + id;
 const values = (schema) => Object.fromEntries(schema.map(([, k, , v]) => [k, v]));
 export function defaults() {
   const result = values(common);
@@ -215,6 +265,24 @@ export function defaults() {
       cells: [...cellPalette],
     };
     if (result[key].separateLoose) result[key].looseStyle = copyPieceStyle(result[key]);
+  }
+  return result;
+}
+export function gameDefaults() {
+  const result = values(gameCommon);
+  for (const key of Object.keys(gameNames)) {
+    const style = { ...defaults().explorer, ...values([...gamePalette, gameCenters]) };
+    style.palette = 'custom';
+    style.colors = gameLetters.map((letter) => gameColors[letter]);
+    style.keepColors = gameLetters.map(() => false);
+    style.solids = gameLetters.map((_, i) => solidDefaults[pieceSlot(key, i)]);
+    if (key === 'active') {
+      style.modelShape = 'solids';
+      style.solids.fill('sphere');
+      style.cubieScale = 88;
+    }
+    if (key === 'released') style.colors.fill('#f4f7fc');
+    result[key] = style;
   }
   return result;
 }
@@ -266,7 +334,7 @@ export function cleanSettings(data) {
   }
   return out;
 }
-export function colorFor(style, owner, kind) {
+export function colorFor(style, owner, kind, count) {
   const model = pieceStyle(style, kind);
   if (model.modelShape === 'solids') {
     if (model.solidMode === 'uniform') return model.solidColor;
@@ -279,7 +347,9 @@ export function colorFor(style, owner, kind) {
           .repeat(3)
       );
   }
+  if (style.colorBy === 'class' && count) return style['class' + count];
   if (style.colorBy === 'shape' && kind) return shapePalette[kind];
+  if (style.colorBy === 'shape' && count) return shapePalette[pieceKind(gameLetters[owner])];
   const colors = style.palette === 'custom' ? style.colors : palettes[style.palette];
   return colors[owner % colors.length];
 }

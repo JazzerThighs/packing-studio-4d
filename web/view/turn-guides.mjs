@@ -111,7 +111,7 @@ export function grabPoint(frame, hit, x, y) {
 // final cubie would be 45° off for quarter turns and radial for halves.
 export function dragChoice(frame, local, dx, dy) {
   const distance = Math.hypot(dx, dy);
-  if (distance < 7) return null;
+  if (distance < (frame.style?.deadZone ?? 7)) return null;
   let best = 0.5,
     choice = null;
   for (const ring of frame.rings) {

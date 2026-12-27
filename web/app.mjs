@@ -3,6 +3,7 @@ import { preparedTurn } from './core/physical-controls.mjs';
 import { turns, cells, turnFromDisplay } from './core/moves.mjs';
 import {
   modes,
+  packingModes,
   fresh,
   storageKey,
   format,
@@ -33,11 +34,13 @@ import { picker, searchWorker } from './ui/picker.mjs';
 import { explorerDemo } from './ui/demo.mjs';
 import { solverUI } from './ui/solver.mjs';
 import { keyboard } from './ui/keyboard.mjs';
+import { gameUI } from './ui/game.mjs';
 
 mountIcons();
 let data,
   demo,
-  reopening = false,
+  game,
+  inGame = false,
   timer,
   saveTimer,
   protectedSave = false,
@@ -53,29 +56,31 @@ function warning(text) {
   $('warning').hidden = !text;
   $('warning').textContent = text;
 }
-try {
-  const raw = localStorage.getItem(storageKey);
-  if (raw) {
-    data = restore(JSON.parse(raw));
-    reopening = true;
-  }
-} catch {
-  protectedSave = true;
-  warning(
-    'Could not restore this workspace. The existing save is protected. Use File to back up your work or load a workspace.',
-  );
-}
-if (!data) {
+// Defer both restore and fresh generation on a direct #game visit.
+function loadPackings() {
   try {
-    data = fresh();
-  } catch (error) {
-    warning(error.message);
-    throw error;
+    const raw = localStorage.getItem(storageKey);
+    if (raw) data = restore(JSON.parse(raw));
+  } catch {
+    protectedSave = true;
+    warning(
+      'Could not restore this workspace. The existing save is protected. Use File to back up your work or load a workspace.',
+    );
   }
+  const reopening = !!data;
+  if (!data) {
+    try {
+      data = fresh();
+    } catch (error) {
+      warning(error.message);
+      throw error;
+    }
+  }
+  views.push(mount(0), mount(1));
+  return reopening;
 }
-if (Object.hasOwn(modes, location.hash.slice(1))) data.mode = location.hash.slice(1);
 function save() {
-  if (protectedSave) return;
+  if (!data || protectedSave) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify(data));
     warning('');
@@ -108,14 +113,16 @@ function read() {
   };
 }
 function resetCamera(key) {
-  for (const [id, m] of Object.entries(modes))
+  if (inGame) return game.views.home();
+  for (const [id, m] of Object.entries(packingModes))
     m.profiles.forEach((profile, i) => {
       if (!key || profile === key) data[id].cameras[i] = cameras(data.settings[profile]);
     });
 }
 const settings = settingsUI({
-  get: () => data.settings,
+  get: () => inGame ? game.views.settings : data.settings,
   change: (skip) => {
+    if (inGame) return game.views.changed();
     demo?.stop(false);
     solver.stop();
     refresh(null, null, skip);
@@ -293,7 +300,6 @@ function mount(i) {
     },
   );
 }
-views.push(mount(0), mount(1));
 function executeTurn({ next, name, action, cell }) {
   stop({ keepTurns: true });
   const w = work(),
@@ -330,7 +336,7 @@ function modeNames() {
     $('mode'),
     Object.fromEntries(Object.entries(modes).map(([i, m]) => [i, compact.matches ? m.shortTitle : m.title])),
   );
-  $('mode').value = data.mode;
+  $('mode').value = inGame ? 'game' : data?.mode ?? 'explorer';
 }
 compact.addEventListener('change', modeNames);
 modeNames();
@@ -485,14 +491,31 @@ function move(action, original = false) {
   refresh(old, action);
 }
 function go(id, route = true) {
-  if (!Object.hasOwn(modes, id)) return;
+  if (id && !Object.hasOwn(modes, id)) return;
   stop();
   search.cancel();
   keys.clear();
-  for (const v of views) v.removeLabels();
-  data.mode = id;
+  for (const v of views) {
+    v.removeLabels();
+    v.root.hidden = true;
+  }
+  game?.leave();
+  inGame = id === 'game';
+  $('workspace').hidden = inGame;
+  $('game').hidden = !inGame;
+  document.body.classList.toggle('gaming', inGame);
   if (route) history.replaceState(null, '', '#' + id);
-  refresh();
+  if (inGame) {
+    $('mode').value = id;
+    game ??= gameUI({ notify, openSettings: () => settings.open() });
+    game.show();
+    return;
+  }
+  const reopening = !data && loadPackings();
+  if (id) data.mode = id;
+  $('mode').value = data.mode;
+  if (reopening) generate(paired() ? 'both' : '0', true);
+  else refresh();
 }
 $('mode').onchange = (ev) => {
   go(ev.target.value);
@@ -697,6 +720,7 @@ $('expand').onclick = () => {
 };
 $('resetAll').onclick = () => {
   $('preferences').close();
+  if (inGame) return game.views.reset();
   $('graphics').click();
 };
 $('graphics').onclick = () => {
@@ -833,9 +857,13 @@ window.addEventListener('keydown', (ev) => {
     ev.defaultPrevented ||
     ev.isComposing ||
     ev.target.isContentEditable ||
-    /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName)
+    (ev.target !== $('gameWide') && /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName))
   )
     return;
+  if (inGame) {
+    game.handle(ev);
+    return;
+  }
   if (keys.handle(ev)) {
     ev.preventDefault();
     return;
@@ -880,5 +908,5 @@ document.addEventListener('visibilitychange', () => {
     save();
   }
 });
-if (reopening) generate(paired() ? 'both' : '0', true);
-else refresh();
+const route = location.hash.slice(1);
+go(Object.hasOwn(modes, route) ? route : '', false);

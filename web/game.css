@@ -1,0 +1,1090 @@
+/* One edge-to-edge game surface. The queue never enters a scrolling region. */
+body:not(.gaming) :is(#gameHelp, #gameNew, #gameSettings, #gameUndo, #gameLarge),
+.gaming .top :is(#files, #help, #settings, #graphics) {
+  display: none;
+}
+body.gaming {
+  height: 100dvh;
+  min-height: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+}
+.gaming .top {
+  height: 54px;
+  padding: 0 14px;
+  gap: 7px;
+}
+.gaming .brand {
+  font-size: 19px;
+}
+.gaming .brand img {
+  width: 30px;
+  height: 30px;
+}
+.gaming #mode {
+  margin-left: 10px;
+}
+.gaming .top .grow {
+  display: block;
+}
+.gaming .top svg {
+  width: 18px;
+  height: 18px;
+}
+.gaming .top button {
+  font-size: 13px;
+}
+.gaming #warning {
+  max-height: 15dvh;
+  overflow: auto;
+}
+#game {
+  --rail: clamp(326px, 27vw, 412px);
+  --gutter: clamp(10px, 1vw, 16px);
+  --key: clamp(36px, 4.75dvh, 46px);
+  --space: clamp(5px, 0.9dvh, 9px);
+  --collision: repeating-linear-gradient(135deg, #e6618e 0 4px, #ffb7cf 4px 8px);
+  --key-bg: color-mix(in srgb, var(--raised) 72%, var(--stage));
+  padding: 0;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) var(--rail);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'stage queue'
+    'stage views'
+    'stage controls'
+    'status status';
+  background: var(--stage);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+#game > :not(.gameStatus) {
+  min-width: 0;
+  min-height: 0;
+}
+#game h2 {
+  margin: 0;
+  font-size: 14px;
+}
+#game button:not(:where(.gameStage *)), #game select {
+  font-size: 14px;
+  gap: 6px;
+  padding: 4px 8px;
+}
+#game :where(.gameControls, .gameQueue, .gameViews) button:where(:not(.primary, .plain, [aria-pressed='true'], :hover)) {
+  background-color: var(--key-bg);
+}
+#game button:focus-visible {
+  z-index: 2;
+}
+#game button:disabled {
+  opacity: 0.48;
+}
+
+/* Seven live previews, ordered from left to right at every width. */
+.gameQueue {
+  grid-area: queue;
+  --thumb: clamp(34px, 5dvh, 48px);
+  display: grid;
+  grid-template-columns: 1.45fr 1.4fr minmax(0, 5.2fr) 1.45fr;
+  gap: 5px;
+  padding: 10px var(--gutter) 8px;
+  text-align: center;
+  align-items: start;
+  user-select: none;
+}
+#game .gameQueue :is(h2, strong:not(#gameScore)) {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 680;
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+#game .gameQueue #gameBuild strong {
+  color: var(--mint);
+}
+.gameQueue > * {
+  padding: 4px 0;
+  min-width: 0;
+}
+#game #gameHold {
+  display: block;
+  padding: 3px 0;
+  border-radius: 9px;
+}
+#game #gameHold:disabled {
+  opacity: 1;
+  background: transparent;
+  border-style: dashed;
+}
+#gameHold:not(:disabled):hover strong {
+  color: var(--mint);
+}
+#gameCurrent, #gameHeld, #gameNext li {
+  display: grid;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  min-width: 0;
+}
+#gameNext {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ticketName {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+#gameCurrent .ticketName {
+  color: var(--ink);
+}
+.ticketName:has(b) span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ticketName b {
+  font-weight: inherit;
+}
+#gameScore {
+  font-size: clamp(19px, 1.65vw, 25px);
+  font-weight: 680;
+  letter-spacing: -0.04em;
+  line-height: var(--thumb);
+  color: var(--mint);
+}
+.gameModel {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  height: var(--thumb);
+  justify-content: center;
+}
+.gameModel [data-piece] {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+}
+.gameModel canvas, .gameModel svg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  min-width: 0;
+  min-height: 0;
+  cursor: inherit;
+  touch-action: auto;
+}
+.gameModel.empty::before {
+  content: '';
+  width: calc(var(--thumb) * 0.56);
+  aspect-ratio: 1;
+  border: 1.5px dashed var(--muted);
+  opacity: 0.65;
+  border-radius: 5px;
+}
+.gameModel svg {
+  stroke: color-mix(in srgb, var(--piece) 44%, #101416);
+  stroke-width: 0.9;
+  fill: var(--piece);
+}
+.gameModel .topFace {
+  fill: color-mix(in srgb, var(--piece), white 38%);
+}
+.gameModel .sideFace {
+  fill: color-mix(in srgb, var(--piece), black 32%);
+}
+
+/* A viewport exactly fills its grid area. The map fits its shorter axis. */
+.gameStage {
+  grid-area: stage;
+  container-type: size;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, var(--raised), var(--stage) 82%);
+}
+body:not(.noDots) .gameStage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(var(--dot) 0.8px, transparent 0.9px) center / 20px 20px;
+  opacity: 0.68;
+}
+#gameBoards {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+#gameBoards.separate {
+  flex-direction: column;
+}
+#gameBoards.separate .viewport + .viewport {
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+@media (min-width: 1121px) {
+  #gameBoards.separate.sideBySide {
+    flex-direction: row;
+  }
+  #gameBoards.separate.sideBySide .viewport + .viewport {
+    border-left: 1px solid var(--line);
+    border-top: 0;
+  }
+}
+#gameBoards .viewport {
+  min-height: 0;
+  container-type: size;
+  padding-bottom: 0;
+}
+#gameBoards .viewport .scene {
+  width: 100%;
+}
+#gameBoards .tray {
+  width: clamp(42px, min(21cqw, 53cqh), 142px);
+  right: 5px;
+  bottom: 4px;
+}
+#gameBoards .cellLabels.shortField button {
+  min-height: 20px;
+  font-size: 10px;
+  width: 38px;
+  gap: 3px;
+}
+#gameBoards .cellLabels.shortField button::before {
+  width: 6px;
+  height: 6px;
+}
+#gameBoards .viewport:has(.shortField) .fieldName {
+  left: 48px;
+  top: 3px;
+  font-size: 11px;
+}
+#gameBoards .scene, #gameBoards .tray canvas {
+  cursor: grab;
+  touch-action: none;
+}
+#gameBoards .scene:active {
+  cursor: grabbing;
+}
+.fieldName {
+  position: absolute;
+  top: 7px;
+  left: 11px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+#gameMap {
+  position: relative;
+  width: min(98cqw, 98cqh, calc(94cqmin * var(--map-scale, 1)));
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: 4.5% repeat(3, minmax(0, 1fr));
+  grid-template-rows: 4.5% repeat(3, minmax(0, 1fr));
+  gap: 1.8%;
+  container-type: inline-size;
+  user-select: none;
+}
+.mapAxis, .gameSheet > div {
+  display: grid;
+  place-items: center;
+}
+.mapAxis {
+  color: var(--muted);
+  font-size: clamp(10px, 2.7cqw, 16px);
+  font-weight: 650;
+}
+.mapAxis:first-child {
+  color: var(--mint);
+}
+.gameSheet {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 2.5%;
+  padding: 2.6%;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 6%;
+}
+.gameSheet .void {
+  background: linear-gradient(45deg, transparent 48%, var(--line) 48% 52%, transparent 52%),
+              linear-gradient(-45deg, transparent 48%, var(--line) 48% 52%, transparent 52%);
+  margin: 25%;
+}
+.slot {
+  position: relative;
+  isolation: isolate;
+  font-size: clamp(10px, 2.5cqw, 17px);
+  font-weight: 700;
+  background: var(--raised);
+  border-radius: 13%;
+  color: var(--ink);
+}
+.slot.layer {
+  background: color-mix(in srgb, var(--mint) 18%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mint) 42%, var(--line));
+}
+.slot.fixed {
+  box-shadow: inset 0 0 0 max(2px, 0.55cqw) var(--piece);
+  background: color-mix(in srgb, var(--piece) 28%, var(--panel));
+}
+.slot.moving, .slot.collision, .slot.released {
+  color: #0e1920;
+}
+.slot.moving::before, .slot.ghost::before, .slot.released::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 11%;
+  border-radius: 50%;
+  background: var(--active);
+  box-shadow: inset 0 -0.55cqw 0 #0002, inset 0 0.4cqw 0 #fff5, 0 0.5cqw 1.2cqw #0003;
+}
+.slot.ghost::before {
+  background: color-mix(in srgb, var(--active) 32%, transparent);
+  box-shadow: inset 0 0 0 2px var(--active);
+}
+.slot.departing::before {
+  opacity: 0.62;
+}
+.slot.released::before {
+  border-radius: 22%;
+  background: var(--released);
+}
+.slot.collision::before {
+  background: repeating-linear-gradient(135deg, #e6618e 0 calc(2 * var(--overlap)), #ffb7cf calc(2 * var(--overlap)) calc(4 * var(--overlap)));
+}
+.slot:is(.target, .alternative, .shared)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: max(2px, 0.45cqw) solid var(--mint);
+  border-radius: inherit;
+}
+.slot.alternative::after {
+  border-color: var(--warn);
+}
+.slot.target::after {
+  border-color: var(--ink);
+  border-style: dashed;
+}
+
+/* Keep view switching available even with the optional controls collapsed. */
+.gameViews, .gameCamera, .gameFolding, .gameFitActions, .gameAxisRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+}
+.gameViews {
+  grid-area: views;
+  padding: var(--space) var(--gutter);
+  background: var(--stage);
+}
+.gameViews .segments {
+  flex: 1;
+  min-width: 0;
+  background-color: var(--bg);
+}
+#game .gameViews button {
+  flex: auto;
+  font-size: 13px;
+  min-height: 32px;
+  padding-inline: 5px;
+  gap: 4px;
+}
+#game .gameViews .segments button:not([aria-pressed='true'], :hover) {
+  background: transparent;
+}
+#game .gameViews #gameSplit {
+  flex: none;
+  min-width: 40px;
+  min-height: 40px;
+  padding-inline: 9px;
+}
+.gameControls {
+  grid-area: controls;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 var(--gutter);
+}
+#gamePanels {
+  display: none;
+}
+#gameTools > div, #gameChooser {
+  display: grid;
+  gap: var(--space);
+  border-top: 1px solid var(--line);
+  padding-block: clamp(10px, 1.85dvh, 20px);
+}
+#gameTools button, #gameTools select, #gameChooser button {
+  min-height: var(--key);
+}
+#gameLayerTitle {
+  white-space: nowrap;
+  font-weight: 600;
+}
+#gameTurns .check {
+  gap: 6px;
+  min-height: var(--key);
+  font-size: 13px;
+  padding: 0 2px;
+}
+#gameAxis, #gameLayer, #gamePlanes {
+  display: grid;
+  gap: 6px;
+}
+#gameAxis {
+  flex: 1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+#gameLayer {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#gamePlanes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#gamePlanes button {
+  font-size: 15px;
+  letter-spacing: 0.03em;
+}
+#gamePlanes kbd {
+  font: 12px system-ui, sans-serif;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--muted);
+}
+#game:not(:has(.mapping)) :is(#gamePlanes kbd, .gameAxes),
+#game:has(.mapping) :is(#gameInspect, #gamePanels [data-panel='camera']) {
+  display: none;
+}
+.gameGestures button, #gameAim, .gameCamera .group {
+  flex: 1;
+}
+#gameGrip {
+  min-width: 0;
+  width: 36%;
+}
+#gameHome {
+  flex: 1;
+}
+#gameTools :is(#gamePlus, #gameMinus, #gameNextFit, #gamePrevFit) {
+  min-width: 43px;
+}
+.gameFolding {
+  font-size: 13px;
+  color: var(--muted);
+}
+#gameBlend {
+  flex: 1;
+}
+#gamePercent {
+  min-width: 36px;
+  text-align: right;
+}
+#gameAimText {
+  margin: 0;
+}
+#gameAimText:empty, #game.choosing :is(#gameTools, #gamePanels),
+#game.expanded:not(.choosing, .gameOver) .gameControls {
+  display: none;
+}
+#gameChooser {
+  gap: 12px;
+}
+#gameChoices {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#gameChooser button {
+  flex: auto;
+}
+#game.gameOver :is(#gamePanels, #gameTurns, .gameFitActions) {
+  display: none;
+}
+#game.gameOver #gameTools {
+  display: flex;
+  flex-direction: column-reverse;
+}
+#game.gameOver #gameAimText {
+  color: var(--warn);
+}
+
+/* The status line stays outside the puzzle and its hit regions. */
+.gameStatus {
+  grid-area: status;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px var(--gutter);
+  gap: 12px;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+.gameInventory, .gameStats, #gameCounts, .gameFeedback,
+.gameInventory span, .gameStats span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gameInventory, .gameStats, #gameCounts {
+  gap: clamp(9px, 1.1vw, 19px);
+  white-space: nowrap;
+}
+.gameStats {
+  justify-content: end;
+}
+.gameStatus b, .gameStatus strong {
+  font-weight: 650;
+  color: var(--ink);
+}
+.gameStatus i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.gameInventory .moving {
+  background: var(--active);
+  border-radius: 50%;
+}
+.gameStats .fixed {
+  border: 2px solid currentColor;
+}
+.gameStats .collision {
+  background: var(--collision);
+}
+.gameFeedback {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 550;
+  text-align: center;
+  justify-content: center;
+  gap: 12px;
+}
+#gameMessage.ended {
+  color: var(--warn);
+}
+#gameInspect:empty,
+#game:not(:has(.mapping), .choosing, .gameOver) #gameInspect:not(:empty) + #gameMessage {
+  display: none;
+}
+
+/* Compact HUD keeps the same queue, view switch, Undo and live feedback. */
+#game.expanded {
+  grid-template-areas:
+    'queue views'
+    'stage stage'
+    'controls controls'
+    'status status';
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+#game.expanded .gameQueue {
+  max-width: 560px;
+  width: 100%;
+  padding-block: 3px;
+  --thumb: 34px;
+}
+#game.expanded .gameControls {
+  max-height: 31dvh;
+}
+#game.expanded :is(#gameChooser, #gameFits) {
+  max-width: 600px;
+  margin: auto;
+}
+#game.expanded #gameViewTools {
+  display: none;
+}
+/* With room between the workspace and action buttons the entire compact
+   HUD fits in the title bar. A wide puzzle keeps its full vertical space. */
+@media (min-width: 1101px) {
+  body.gaming:has(#game.expanded) {
+    display: grid;
+    grid-template-columns: 220px minmax(310px, 1fr) minmax(320px, 1fr) 255px;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      '. queue views .'
+      'warn warn warn warn'
+      'stage stage stage stage'
+      'controls controls controls controls'
+      'status status status status';
+    background: var(--stage);
+  }
+  .gaming:has(#game.expanded) .top {
+    grid-area: 1 / 1 / 2 / -1;
+    height: auto;
+  }
+  .gaming:has(#game.expanded) .top button {
+    min-width: 39px;
+  }
+  .gaming:has(#game.expanded) :is(.top button span, .brand b) {
+    display: none;
+  }
+  .gaming:has(#game.expanded) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .gaming:has(#game.expanded) #warning {
+    grid-area: warn;
+  }
+  #game.expanded {
+    display: contents;
+  }
+  #game.expanded :is(.gameQueue, .gameViews) {
+    z-index: 1;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  #game.expanded .gameQueue {
+    justify-self: end;
+  }
+  #game.expanded .gameViews {
+    justify-self: start;
+    width: min(100%, 395px);
+  }
+}
+@media (max-width: 1230px) {
+  .gameViews .segments svg, #gameHome span {
+    display: none;
+  }
+  .gameStatus {
+    grid-template-columns: auto 1fr auto;
+  }
+  .gameFeedback {
+    font-size: 14px;
+  }
+  .gameStats .gamePieces {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  .gaming .top button span, #gameLayerTitle {
+    display: none;
+  }
+  .gaming .top button {
+    min-width: 38px;
+  }
+  .gameStats .gameOverlap {
+    display: none;
+  }
+  .gameInventory, .gameStats, #gameCounts {
+    gap: 7px;
+  }
+  .gameStatus, #gameCounts small {
+    font-size: 12px;
+  }
+}
+
+/* When vertical space is tight, show one tool group at a time. */
+@media (max-height: 715px), (max-width: 859px), (max-width: 1100px) and (orientation: portrait) {
+  #gamePanels {
+    display: flex;
+    gap: 4px;
+    padding-block: 4px;
+    border-top: 1px solid var(--line);
+  }
+  #gamePanels button {
+    flex: 1;
+    padding-inline: 2px;
+    font-size: 13px;
+  }
+  #gamePanelCount {
+    font-size: 11px;
+  }
+  #game:not(.gameOver, [data-panel='turns']) #gameTurns,
+  #game:not([data-panel='camera']) #gameViewTools,
+  #game:not(.gameOver, [data-panel='fits']) #gameFits,
+  #game.gameOver #gameViewTools, #gameLayerTitle {
+    display: none;
+  }
+  #gameTools > div {
+    border-top: 0;
+    padding-block: 3px 7px;
+  }
+  /* Switching tools should leave the puzzle and the tab buttons still. */
+  #game:not(.gameOver) #gameFits {
+    min-height: calc(3 * var(--key) + 2 * var(--space) + 10px);
+    align-content: center;
+  }
+  #gamePlanes {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  #gamePlanes kbd {
+    display: none;
+  }
+  #gamePlanes button {
+    font-size: 14px;
+    padding-inline: 1px;
+  }
+  #gameTools {
+    max-width: 570px;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 859px) and (min-height: 531px), (max-width: 539px), (max-width: 1100px) and (orientation: portrait) {
+  #game, #game.expanded {
+    --key: clamp(35px, 5dvh, 44px);
+    --space: 5px;
+    --gutter: clamp(6px, 2vw, 12px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'queue' 'stage' 'views' 'controls' 'status';
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  }
+  #game :is(.gameQueue, .gameViews, .gameControls) {
+    width: 100%;
+    max-width: 590px;
+    justify-self: center;
+  }
+  #game .gameQueue {
+    padding-block: 3px;
+    --thumb: clamp(30px, 4.5dvh, 42px);
+  }
+  .gameControls {
+    max-height: min(32dvh, 210px);
+  }
+  #gameChooser {
+    gap: 6px;
+    padding-block: 6px;
+  }
+  .gameStats .gameAxes {
+    display: none;
+  }
+  .gameStatus {
+    min-height: 0;
+    padding-block: 5px;
+    gap: 3px;
+    grid-template-columns: auto auto;
+    font-size: 12px;
+  }
+  .gameFeedback {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    font-size: 14px;
+    line-height: 1.3;
+    min-height: 24px;
+  }
+  #game .gameFeedback button {
+    font-size: 13px;
+    min-height: 32px;
+  }
+  #gameInspect:not(:empty) {
+    font-size: 12px;
+  }
+  #game .gameViews button {
+    min-height: 34px;
+  }
+  #game .gameViews #gameSplit {
+    min-height: 42px;
+  }
+  .gameViews .segments svg {
+    display: block;
+  }
+}
+@media (max-width: 670px) {
+  .gaming .top {
+    padding-inline: 6px;
+    height: 48px;
+    gap: 3px;
+  }
+  .gaming #mode {
+    margin-left: 2px;
+    width: auto;
+    max-width: 112px;
+  }
+  .gaming .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .gaming .brand b {
+    display: none;
+  }
+  .gaming .brand img {
+    display: block;
+    width: 27px;
+    height: 27px;
+  }
+  .gaming .top button {
+    padding: 4px;
+    min-height: 38px;
+    min-width: 38px;
+  }
+  .gameInventory > span, .gameStats span, #gameCounts span {
+    gap: 3px;
+  }
+  #game .gameQueue {
+    gap: 3px;
+  }
+  #game .gameQueue :is(h2, strong:not(#gameScore)), .ticketName {
+    letter-spacing: 0.02em;
+    font-size: 10px;
+  }
+  #gameScore {
+    font-size: 18px;
+  }
+}
+@media (max-width: 390px) {
+  .gameViews .segments svg, #gameHome span, .gameStats i {
+    display: none;
+  }
+  .gameInventory, .gameStats, #gameCounts {
+    gap: 5px;
+  }
+  .gameStatus, #gameCounts small {
+    font-size: 11px;
+  }
+  #gamePanels svg {
+    width: 15px;
+    height: 15px;
+  }
+  .gaming .top button {
+    min-width: 35px;
+  }
+  .gaming #mode {
+    max-width: 23vw;
+  }
+}
+@media (max-width: 340px) {
+  .gaming .brand, .gameInventory .moving {
+    display: none;
+  }
+  .gameStatus, #gameCounts small {
+    font-size: 10.5px;
+  }
+  .gameFeedback {
+    font-size: 13px;
+  }
+  #gameScore {
+    font-size: 16px;
+  }
+  #game .gameQueue {
+    gap: 2px;
+  }
+  #game .gameViews #gameSplit {
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 530px) {
+  .gaming .top {
+    height: 42px;
+  }
+  #game {
+    --space: 3px;
+    --key: 34px;
+    --gutter: 6px;
+  }
+  #game .gameQueue {
+    --thumb: 28px;
+    padding-block: 0;
+    gap: 3px;
+  }
+  .gameStatus {
+    min-height: 34px;
+    padding-block: 3px;
+  }
+  #gamePanels {
+    padding-block: 2px;
+  }
+  #gamePanels button {
+    min-height: 32px;
+  }
+  #gamePanels svg, .gameViews .segments svg, #gameHome span {
+    display: none;
+  }
+  .gameInventory, .gameStats, #gameCounts {
+    gap: 4px;
+  }
+  .gameStatus, #gameCounts small {
+    font-size: 11px;
+  }
+}
+@media (max-height: 530px) and (min-width: 540px) {
+  #game {
+    --rail: clamp(280px, 37vw, 340px);
+  }
+  #game.expanded .gameQueue {
+    max-width: 400px;
+  }
+  #game .gameViews #gameSplit {
+    padding-inline: 4px;
+  }
+  #gameTools :is(#gamePlus, #gameMinus) {
+    min-width: 36px;
+  }
+  #game .gameQueue :is(h2, strong:not(#gameScore)), .ticketName {
+    font-size: 10px;
+  }
+  #gameScore {
+    font-size: 16px;
+  }
+  .gameStatus {
+    grid-template-columns: auto 1fr auto;
+  }
+  .gameFeedback {
+    font-size: 13px;
+  }
+}
+@media (max-width: 859px) and (max-height: 680px) {
+  .gaming .top {
+    height: 42px;
+  }
+  #game {
+    --space: 3px;
+    --key: 33px;
+  }
+  #game .gameQueue {
+    padding-block: 0;
+    --thumb: 27px;
+  }
+  #game .gameViews button {
+    min-height: 30px;
+  }
+  #game .gameViews #gameSplit {
+    min-height: 38px;
+  }
+  #gamePanels {
+    padding-block: 2px;
+  }
+  #gamePanels button {
+    min-height: 32px;
+  }
+  .gameStatus {
+    padding-block: 3px;
+    gap: 0;
+  }
+}
+@media (max-width: 539px) and (max-height: 500px) {
+  /* Short windows leave the playfield and tool selector in place while
+     the selected group can scroll independently. */
+  #game .gameControls {
+    max-height: 21dvh;
+    scroll-padding-top: 40px;
+  }
+  #gamePanels {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--stage);
+  }
+}
+@media (min-width: 540px) and (max-height: 350px) {
+  .gaming .top {
+    height: 38px;
+  }
+  .gaming .top button, .gaming #mode {
+    min-height: 32px;
+  }
+  #game {
+    --key: 30px;
+    --space: 2px;
+  }
+  #game .gameQueue {
+    --thumb: 24px;
+  }
+  #game .gameViews button, #gamePanels button {
+    min-height: 28px;
+  }
+  #game .gameViews #gameSplit {
+    min-height: 36px;
+  }
+  .gameStatus {
+    min-height: 30px;
+    padding-block: 1px;
+  }
+  #gameTools > div {
+    padding-block: 2px;
+  }
+}
+
+/* New game and appearance editors. */
+#gamePool {
+  display: grid;
+  gap: 7px;
+}
+#gamePool, .gaming .solidGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.gaming .paletteGrid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+@media (max-width: 660px) {
+  .gaming .paletteGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #gamePool {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+#gamePool label {
+  padding: 8px 5px;
+  gap: 4px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+#gamePool label:has(:checked) {
+  background: var(--faint);
+}
+#gamePool label:has(:disabled) {
+  opacity: 0.45;
+}
+#gamePractice {
+  align-self: end;
+}
+#gameSetup .formGrid :is(input, select) {
+  width: 100%;
+}
+
+#gameSetup .formGrid label {
+  position: relative;
+}
+#gameSetup .formGrid .sid {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+#gamePool .sid {
+  margin-left: auto;
+}
+#gameRuleInfo {
+  color: var(--mint);
+  font-size: 13px;
+  display: block;
+}
+#gameRuleInfo:empty {
+  display: none;
+}
+@media (max-width: 515px) {
+  #gameSetup .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #gamePool {
+    gap: 4px;
+  }
+  #gamePool label {
+    gap: 3px;
+    padding: 6px 4px;
+    font-size: 12px;
+  }
+}

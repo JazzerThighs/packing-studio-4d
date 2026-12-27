@@ -11,6 +11,14 @@ import {
   projection,
   common,
   names,
+  gameNames,
+  gameCommon,
+  gameCenters,
+  gamePalette,
+  gameDefaults,
+  gameRuleIds,
+  gamePoolId,
+  pieceSlot,
   offset,
   looseOffset,
   copyPieceStyle,
@@ -19,12 +27,14 @@ import {
   defaults,
 } from './startup-defaults.mjs';
 import { signed } from '../core/moves.mjs';
+import { queueIds } from '../core/game/pieces.mjs';
 
 export function settingsUI({ get, change, resetCamera }) {
   const profile = $('profile'),
     find = $('find'),
     controls = $('controls');
   optionList(profile, { general: 'General', ...names });
+  let gaming = false;
   function make(row, key, quick = false, loose = false) {
     const [id, k, label, , limits] = row;
     const object = key === 'general' ? get() : loose ? get()[key].looseStyle : get()[key],
@@ -96,14 +106,14 @@ export function settingsUI({ get, change, resetCamera }) {
     (row) => !opacity.includes(row) && !modelFields.includes(row) && !palette.includes(row),
   );
   function sections(key) {
-    if (key === 'general') return [['General', common]];
+    if (key === 'general') return gaming ? [['Game view and controls', gameCommon]] : [['General', common]];
     const separate = get()[key].separateLoose;
     return [
-      ['Piece opacity', opacity],
+      ['Piece opacity', gaming ? [...opacity, gameCenters] : opacity],
       [separate ? 'Whole pieces' : 'Models', modelFields],
       ...(separate ? [['Loose pieces', modelFields, true]] : []),
-      ['Appearance', shared.filter(([, k]) => key !== 'target' || k !== 'hoverRings')],
-      ['Palette', palette],
+      ...(gaming ? [] : [['Appearance', shared.filter(([, k]) => key !== 'target' || k !== 'hoverRings')]]),
+      ['Palette', gaming ? gamePalette : palette],
       ['Outlines', outlines.filter((row) => !separate || !outlineFields.includes(row))],
       ...(separate
         ? [
@@ -112,7 +122,7 @@ export function settingsUI({ get, change, resetCamera }) {
           ]
         : []),
       ['Merging overlapping outlines', merging],
-      ['4D projection', projection],
+      ...(gaming ? [] : [['4D projection', projection]]),
     ];
   }
   const tabs = {
@@ -175,13 +185,35 @@ export function settingsUI({ get, change, resetCamera }) {
         obj.modelShape !== 'blocks' && obj.shader !== 'wire' && !find.value;
   }
   function build() {
-    const key = profile.value,
-      term = find.value.trim().toLowerCase();
+    const term = find.value.trim().toLowerCase();
+    if (gaming && /^\d{4}$/.test(term)) {
+      const scope = Object.keys(gameNames).find((k) => Math.floor(Number(term) / 1000) === offset[k] / 1000);
+      if (scope || Number(term) >= 7000) profile.value = scope || 'general';
+    }
+    const key = profile.value;
+    const count = key === 'general' ? 0 : get()[key].colors.length;
     navigation.hidden = key === 'general';
-    for (const b of navigation.children)
+    for (const b of navigation.children) {
+      b.hidden = gaming && b.textContent === '4D';
       b.setAttribute('aria-pressed', String(!term && b.textContent === page));
+    }
     editors.clear();
     controls.replaceChildren();
+    if (gaming && key === 'general') {
+      const rules = [...Object.values(gameRuleIds),
+        ...Object.entries(queueIds).map(([letter, id]) => [gamePoolId(id), 'Bag · ' + letter])];
+      const rule = rules.find((row) => row.join(' ').toLowerCase().includes(term));
+      if (rule) {
+        const button = document.createElement('button');
+        button.textContent = term ? 'New game · ' + rule.join(' · ') : 'New game rules and bag';
+        button.onclick = () => {
+          $('preferences').close();
+          $('gameNew').click();
+          if (term) document.querySelector('[data-rule-id="' + rule[0] + '"]')?.focus();
+        };
+        controls.append(button);
+      }
+    }
     for (const [heading, fields, loose = false] of sections(key)) {
       if (key !== 'general' && !term && !tabs[page].includes(heading)) continue;
       const baseID = (offset[key] || 0) + (loose ? looseOffset : 0);
@@ -201,8 +233,8 @@ export function settingsUI({ get, change, resetCamera }) {
         heading === 'Palette' &&
         (generator.some(matches) ||
           'piece colors palette editor maximize contrast oklab oklch cell colors'.includes(term) ||
-          Array.from({ length: 20 }, (_, i) => [
-            offset[key] + 100 + i,
+          Array.from({ length: count }, (_, i) => [
+            offset[key] + 100 + pieceSlot(key, i),
             ...(i < 8 ? [offset[key] + 200 + i] : []),
           ])
             .flat()
@@ -212,7 +244,7 @@ export function settingsUI({ get, change, resetCamera }) {
         (!term ||
           'balls & solids piece models'.includes(term) ||
           Object.values(solids).some(({ name, group }) => (name + ' ' + group).toLowerCase().includes(term)) ||
-          Array.from({ length: 20 }, (_, i) => String(baseID + 70 + i)).some((id) => id.includes(term)));
+          Array.from({ length: count }, (_, i) => String(baseID + 70 + pieceSlot(key, i))).some((id) => id.includes(term)));
       if (!rows.length && !paletteHit && !solidHit) continue;
       const h = document.createElement('h2');
       h.textContent = heading;
@@ -225,7 +257,8 @@ export function settingsUI({ get, change, resetCamera }) {
       }
       if (heading === 'Piece opacity')
         note(
-          'Whole pieces have four units connected in 4D, even when they span cells or look split in Physical. A turn can make a piece loose.',
+          gaming ? 'Active markers use loose opacity. J/L and S/Z each share one style. D and F are the right and left screws.'
+            : 'Whole pieces have four units connected in 4D, even when they span cells or look split in Physical. A turn can make a piece loose.',
         );
       controls.append(...(heading === 'Palette' ? fields : rows).map((r) => make(r, key, false, loose)));
       if (solidHit) {
@@ -261,6 +294,7 @@ export function settingsUI({ get, change, resetCamera }) {
           item.type = 'color';
           item.value = v;
           item.title = 'Cell ' + signed(i) + ' · ID ' + (offset[key] + 200 + i);
+          item.id = 'setting-' + (offset[key] + 200 + i);
           item.oninput = () => {
             style.cells[i] = item.value;
             change();
@@ -279,8 +313,15 @@ export function settingsUI({ get, change, resetCamera }) {
     }
     if (!controls.children.length) controls.textContent = 'No settings found in this profile.';
     dependencies();
+    if (gaming && /^\d{4}$/.test(term)) {
+      const item = $('setting-' + term);
+      if (item?.matches('.solidGrid button, .paletteGrid button')) item.click();
+      item?.scrollIntoView({ block: 'nearest' });
+    }
   }
   function open(key = 'general', section = 'Models') {
+    gaming = !!get().active;
+    optionList(profile, gaming ? { general: 'Game', ...gameNames } : { general: 'General', ...names });
     page = section;
     profile.value = key;
     find.value = '';
@@ -297,10 +338,13 @@ export function settingsUI({ get, change, resetCamera }) {
   $('resetSettings').onclick = () => {
     const key = profile.value,
       settings = get();
-    if (key === 'general') for (const [, k] of common) settings[k] = defaults()[k];
-    else {
-      settings[key] = defaults()[key];
-      resetCamera(key);
+    const initial = gaming ? gameDefaults() : defaults();
+    if (key === 'general') {
+      for (const [, k] of gaming ? gameCommon : common) settings[k] = initial[k];
+      if (gaming) resetCamera(key);
+    } else {
+      settings[key] = initial[key];
+      if (!gaming) resetCamera(key);
     }
     build();
     change();

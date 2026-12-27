@@ -2,13 +2,13 @@
   "name": "packing-studio-4d",
   "version": "1.0.0",
   "private": true,
-  "description": "Browser-based 3×3×3×3 packing explorer and A to B solver",
+  "description": "Browser-based 3×3×3×3 packing explorer, A to B solver and Stack It Up game",
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
   "scripts": {
     "build": "node tools/build.mjs",
     "start": "node tools/build.mjs && node tools/serve.mjs",
-    "test": "node tools/build.mjs && node physical-packing/explorer/test.js && node physical-packing/explorer/physical-test.js && node --test tests/core.test.mjs tests/appearance.test.mjs tests/shapes.test.mjs",
+    "test": "node tools/build.mjs && node physical-packing/explorer/test.js && node physical-packing/explorer/physical-test.js && node --test tests/core.test.mjs tests/appearance.test.mjs tests/shapes.test.mjs tests/game-catalog.test.mjs tests/game.test.mjs tests/game-view.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "check": "npm test && npm run test:browser"
   }

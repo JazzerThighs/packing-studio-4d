@@ -88,9 +88,13 @@ export class CellLabels {
       top = canvas.offsetTop;
     const centers = groups.map((group) => group.find((t) => puzzle.count[t.j] === 1)?.screen);
     const outer = cells.indexOf('Outer');
+    // On short split game fields, two short columns leave the middle
+    // clear for dragging. Reserve the outer cell's own column for +W.
+    const shortField = this.layer.parentElement.hasAttribute('data-field') && h < 170 && w >= 245;
+    this.layer.classList.toggle('shortField', shortField);
     const traySlot = tray && [
-      tray.offsetLeft + tray.offsetWidth / 2 - left + (w < 320 ? 5 : 0),
-      tray.offsetTop - top - 7,
+      tray.offsetLeft + tray.offsetWidth / 2 - left + (w < 320 && !shortField ? 5 : 0),
+      tray.offsetTop - top - (shortField ? 11 : 7),
     ];
     if (tray) centers[outer] = null;
     // Use the projected footprint, including while orbiting or unfolding.
@@ -118,7 +122,11 @@ export class CellLabels {
     const inner = Math.min(dx * 0.5, dx - 2 * half - 8);
     for (const sign of [-1, 1]) {
       const besideTray = tray && sign === 1;
-      if (columns) {
+      if (shortField) {
+        const count = besideTray ? 3 : 4;
+        const x = sign === -1 ? 24 : (tray ? tray.offsetLeft - left : w) - 24;
+        for (let i = 0; i < count; i++) slots.push([x, (i + 0.5) * h / count]);
+      } else if (columns) {
         const count = besideTray ? 3 : 4;
         const end = besideTray && trayInColumn ? Math.min(cy + dy, traySlot[1] - 35) : cy + dy;
         for (let i = 0; i < count; i++)

@@ -38,7 +38,7 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom
   canvas.onpointerdown = (ev) => {
     canvas.setPointerCapture(ev.pointerId);
     const { hit, x, y } = pick(ev);
-    const grab = hit && !pointers.size && ev.button === 0 ? onGrab?.(hit, x, y) : null;
+    const grab = hit && !pointers.size ? onGrab?.(hit, x, y, ev.button, ev.pointerType) : null;
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, hit, grab });
     if (pointers.size > 1) for (const p of pointers.values()) p.pinch = true;
     onHover?.(grab ? hit : null, grab);
@@ -67,7 +67,7 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onTurn, onZoom
     const dx = ev.clientX - p.x0,
       dy = ev.clientY - p.y0;
     onHover?.(null);
-    if (Math.hypot(dx, dy) < 7) onTap(p.hit);
+    if (Math.hypot(dx, dy) < (p.grab?.frame.style?.deadZone ?? 7)) onTap(p.hit);
     else if (p.grab) onTurn(p.grab, dragChoice(p.grab.frame, p.grab.local, dx, dy));
   };
   canvas.onpointerleave = () => {
@@ -124,12 +124,14 @@ export class Viewport {
       const cellAt = (hit, view) => pointingCell(view.state, hit.t, space(view), this.grip ?? this.labels?.pin);
       pointerControls(canvas, {
         getHits: () => (this.retry || this.animation ? [] : tray ? this.outer : this.hits),
-        onTap: (hit) => handlers.select(hit.t.owner, cells[cellAt(hit, read())]),
+        onTap: (hit) => handlers.select(hit.t.owner, cells[cellAt(hit, read())], hit.t),
         onDrag: (x, y) => handlers.drag(x, y),
         onZoom: handlers.zoom,
-        onGrab: (hit, x, y) => {
+        onGrab: (hit, x, y, button, pointerType) => {
           const view = read();
           if (!view.canTurn || view.tour || this.animation) return null;
+          const binding = pointerType === 'mouse' ? view.game?.settings.turnButton : null;
+          if (button === 0 ? binding === 'right' : button !== 2 || !['both', 'right'].includes(binding)) return null;
           const cell = cellAt(hit, view);
           if (this.grip != null && this.grip !== cell) return null;
           const frame = turnFrame(view, cell, space(view));
@@ -204,12 +206,12 @@ export class Viewport {
     this.labels = null;
   }
   refresh(old, action, duration) {
-    const { state, blend, view, shapeRule } = this.read();
+    const { state, blend, view, shapeRule, game } = this.read();
     // State changes replace the board position. Reuse its unpainted geometry
     // for camera/selection changes and as the source of the next turn.
     const previous = this.rule === shapeRule ? this.pose : null;
     const from = old && old === this.state ? previous : null;
-    this.pose = previous && state === this.state ? previous : model(state, shapeRule);
+    this.pose = game ? game.scene : previous && state === this.state ? previous : model(state, shapeRule);
     this.state = state;
     this.rule = shapeRule;
     this.main.hidden = view !== 'model';
@@ -224,8 +226,8 @@ export class Viewport {
       return;
     }
     if (old && duration && (blend === 0 || blend === 1) && this.root.offsetWidth) {
-      const source = from || model(old, shapeRule);
-      const motion = blend
+      const source = from || (game ? game.makeScene(old) : model(old, shapeRule));
+      const motion = game ? game.motion(old, source, action, blend) : blend
         ? action?.layers
           ? action
           : inferMotion(source, this.pose)
@@ -307,6 +309,7 @@ export class Viewport {
       style,
       selected,
       tour,
+      game: view.game,
       quality,
       zoom: cam.zoom,
       preview: motion ? null : this.preview,
@@ -338,7 +341,8 @@ export class Viewport {
       if (tour?.spinning && motion) options.anchor = pose.items;
     }
     const active = this.dragCell ?? this.grip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
-    const groups = (this.labels || active != null) && cellGroups(items);
+    const groupCells = (list) => cellGroups(view.game ? list.filter((item) => item.layer === 'grid') : list);
+    const groups = (this.labels || active != null) && groupCells(items);
     const outline = active != null && style.hoverOutline;
     const rings =
       active != null && style.hoverRings && view.canTurn && !tour && !motion && (blend === 0 || blend === 1);
@@ -350,7 +354,7 @@ export class Viewport {
     if (blend > 0 && physicalSkin(blend) > 0) {
       const amount = physicalSkin(blend);
       const folded = pose.items.map((t) => ({ ...t }));
-      const highlight = !outline ? null : { items: cellGroups(folded)[active], color: style.cells[active] };
+      const highlight = !outline ? null : { items: groupCells(folded)[active], color: style.cells[active] };
       const foldedHits = blendSkin(this.buffer, amount, cam.physical, folded, pose.links, {
         ...options,
         fraction: 0,
@@ -361,7 +365,7 @@ export class Viewport {
       blend < 1 &&
       dock(blend) === 1 &&
       items.some((t) => {
-        const profile = pieceStyle(style, t.kind);
+        const profile = pieceStyle(style.profiles?.[t.layer] ?? style, t.kind);
         return (
           (profile.modelShape === 'angular' && profile.merge) ||
           (profile.modelShape === 'blocks' && style.size === 100 && profile.cubieScale === 100)

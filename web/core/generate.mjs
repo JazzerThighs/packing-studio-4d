@@ -2,6 +2,8 @@ import { puzzle as e } from './geometry.mjs';
 import { placementCategories, scoreKey, checkCriteria, symmetric, counts, scores } from './criteria.mjs';
 import { defaultShapeRule, shapeKeys, shapeOptions } from './shapes.mjs';
 import { matchRotation } from './moves.mjs';
+import { random, randomSeed } from './random.mjs';
+export { randomSeed };
 
 const tag = (g) => scoreKey(g) + '/' + e.key(g.filter((i) => e.count[i] === 1));
 const catalogs = new Map();
@@ -21,15 +23,6 @@ function placements(shapeRule) {
   return catalog;
 }
 const mirrors = [0, 1, 2, 3].map((k) => e.pts.map((p) => e.id(p.map((v, i) => (i === k ? -v : v)))));
-function random(seed) {
-  let x = seed >>> 0;
-  return (n) => {
-    x = (x + 0x6d2b79f5) | 0;
-    let t = Math.imul(x ^ (x >>> 15), 1 | x);
-    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
-  };
-}
 
 // Each attempt covers a single frame. Only single-piece placements are cached.
 function attempt({ base, locked, shapeLocks, mode, ranges, symmetry, shapeRule }, rnd, cap) {
@@ -241,12 +234,6 @@ function attempt({ base, locked, shapeLocks, mode, ranges, symmetry, shapeRule }
   }
   return { ...visit(), nodes, board, rotation };
 }
-// Draw once per search, including each endpoint of a pair. Explicit seeds
-// allow deterministic replays in the engine tests.
-export function randomSeed() {
-  return globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
-}
-
 export function generate(input = {}, progress = () => {}) {
   const options = {
     mode: 'physical',

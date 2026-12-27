@@ -8,7 +8,7 @@ import { defaults, cleanSettings } from '../ui/startup-defaults.mjs';
 
 // A mode owns its positions, navigation ledger, cameras, filters and history.
 // The shell activates only the boards registered for the visible mode.
-export const modes = {
+export const packingModes = {
   explorer: {
     title: 'Packing Explorer',
     shortTitle: 'Explorer',
@@ -27,6 +27,12 @@ export const modes = {
     labels: ['Start A', 'Target B'],
     paired: true,
   },
+};
+// The sparse game has its own controller and history. Version 1 files
+// continue to contain exactly the two complete-packing workspaces.
+export const modes = {
+  ...packingModes,
+  game: { title: 'Stack It Up', shortTitle: 'Game' },
 };
 export const storageKey = 'packing-studio-4d.v1';
 export const format = 'packing-studio-4d/1';
@@ -296,7 +302,7 @@ export function fresh() {
   const settings = defaults();
   const [a, b] = initialPositions(true);
   const data = { format, settings, mode: 'explorer' };
-  for (const [id, m] of Object.entries(modes)) {
+  for (const [id, m] of Object.entries(packingModes)) {
     const w = (data[id] = {
       view: 'model',
       blend: Number(settings.startView === 'projection'),
@@ -338,9 +344,9 @@ export function restore(raw) {
   const data = {
     format,
     settings: cleanSettings(raw.settings),
-    mode: Object.hasOwn(modes, raw.mode) ? raw.mode : 'explorer',
+    mode: Object.hasOwn(packingModes, raw.mode) ? raw.mode : 'explorer',
   };
-  for (const [id, m] of Object.entries(modes)) {
+  for (const [id, m] of Object.entries(packingModes)) {
     const w = raw[id],
       f = w.filter;
     const check = () => {

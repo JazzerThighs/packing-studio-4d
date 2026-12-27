@@ -30,6 +30,7 @@ const paths = {
   turn: 'M20 11a8 8 0 0 0-16 0m0 0-3-3m3 3 3-3M4 15a8 8 0 0 0 16 0m0 0-3 3m3-3 3 3',
   check: 'm4 12 5 5L20 6',
   wide: 'M3 9V3h6M3 15v6h6m6 0h6v-6m-6-12h6v6',
+  collapse: 'M3 9h6V3M3 15h6v6M21 9h-6V3m6 12h-6v6',
   keep: 'M3 3h18v18H3zM3 10h18M7 6.5h6M7 14h10m-10 3.5h6',
   highlight: 'M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5M12 7a5 5 0 1 0 .01 0',
   clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',

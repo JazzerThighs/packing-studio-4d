@@ -1,15 +1,18 @@
-import { palettes, offset, names } from './startup-defaults.mjs';
+import { palettes, offset, names, gameNames, gameLetters, pieceSlot } from './startup-defaults.mjs';
 import { closest, darkText, wheel, maximize, lab } from './oklab.mjs';
-import { label } from './icons.mjs';
+import { label as number } from './icons.mjs';
 
 const hexPattern = /^#[\da-f]{6}$/i;
 export function paletteEditor(key, profiles, settings, onChange) {
   const style = profiles[key];
+  const count = style.colors.length;
+  const label = profiles.active ? (i) => gameLetters[i] : number;
+  const colorId = (i) => offset[key] + 100 + pieceSlot(key, i);
   const panel = document.createElement('section');
   panel.className = 'paletteEditor';
   panel.id = 'paletteEditor';
   panel.innerHTML = `
-  <div class="paletteGrid" aria-label="Twenty piece colors"></div>
+  <div class="paletteGrid" aria-label="Piece colors"></div>
   <div class="palettePick">
    <b class="number"></b>
    <input type="color" aria-label="Edit selected color" id="colorWell">
@@ -23,7 +26,7 @@ export function paletteEditor(key, profiles, settings, onChange) {
     <button id="evenPalette">Even spacing</button>
     <button id="contrastPalette" class="primary">Maximize contrast</button>
   </div>
-  <p>Even spacing uses 18° hue steps. Maximize contrast varies lightness and chroma to separate the closest pair in OKLab. Kept colors stay in place.</p>
+  <p>Even spacing uses ${360 / count}° hue steps. Maximize contrast varies lightness and chroma to separate the closest pair in OKLab. Kept colors stay in place.</p>
   <div class="paletteSources"><span>Copy piece colors from</span></div>`;
   const el = (s) => panel.querySelector(s),
     well = el('#colorWell'),
@@ -35,12 +38,13 @@ export function paletteEditor(key, profiles, settings, onChange) {
   const colors = (source = style) =>
     source.palette === 'custom'
       ? source.colors
-      : Array.from({ length: 20 }, (_, i) => {
+      : Array.from({ length: count }, (_, i) => {
           const preset = palettes[source.palette];
           return preset[i % preset.length];
         });
-  const buttons = Array.from({ length: 20 }, (_, i) => {
+  const buttons = Array.from({ length: count }, (_, i) => {
     const b = document.createElement('button');
+    b.id = 'setting-' + colorId(i);
     b.textContent = label(i);
     b.onclick = () => {
       index = i;
@@ -57,7 +61,7 @@ export function paletteEditor(key, profiles, settings, onChange) {
       b.style.color = darkText(list[i]) ? '#101416' : '#fff';
       b.dataset.keep = style.keepColors[i];
       b.setAttribute('aria-pressed', String(i === index));
-      b.title = 'Piece ' + label(i) + ' · ' + list[i] + ' · ID ' + (offset[key] + 100 + i);
+      b.title = 'Piece ' + label(i) + ' · ' + list[i] + ' · ID ' + colorId(i);
       b.setAttribute('aria-label', b.title + (style.keepColors[i] ? ' · Kept' : ''));
     });
     el('.number').textContent = label(index);
@@ -120,7 +124,7 @@ export function paletteEditor(key, profiles, settings, onChange) {
     const old = colors();
     apply(list.map((color, i) => (style.keepColors[i] ? old[i] : color)));
   }
-  for (const [id, name] of Object.entries(names)) {
+  for (const [id, name] of Object.entries(profiles.active ? gameNames : names)) {
     if (id === key) continue;
     const button = document.createElement('button');
     button.className = 'small';
@@ -129,7 +133,7 @@ export function paletteEditor(key, profiles, settings, onChange) {
     button.onclick = () => replaceUnlocked(colors(profiles[id]));
     el('.paletteSources').append(button);
   }
-  el('#evenPalette').onclick = () => replaceUnlocked(wheel(style));
+  el('#evenPalette').onclick = () => replaceUnlocked(wheel(style, count));
   el('#contrastPalette').onclick = () => {
     remember();
     apply(maximize(colors(), style.keepColors, { ...style, spread: style.spreadL }));

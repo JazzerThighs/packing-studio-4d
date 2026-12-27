@@ -236,8 +236,9 @@ export function unfold(pieces, t, cam, style) {
       cells.set(index, { index, normal, visible, frame, turn: rotation(cam.physical, frame) });
     }
     p.cell = cells.get(index);
-    if (!groups.has(tile.j)) groups.set(tile.j, []);
-    groups.get(tile.j).push(p);
+    const id = tile.token ?? tile.j;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(p);
   }
   staging(
     [...cells.values()].sort((a, b) => a.index - b.index),

@@ -1,5 +1,5 @@
-import { label, optionList } from './icons.mjs';
-import { names, offset, looseOffset, pieceStyle } from './startup-defaults.mjs';
+import { label as number, optionList } from './icons.mjs';
+import { names, gameNames, gameLetters, offset, looseOffset, pieceStyle, pieceSlot } from './startup-defaults.mjs';
 import { solids, solidDefaults } from '../view/solids.mjs';
 import { camera } from '../view/geometry.mjs';
 import { paint } from '../view/paint.mjs';
@@ -10,14 +10,17 @@ export function solidEditor(key, settings, change, loose = false) {
     style = loose ? profile.looseStyle : profile,
     firstID = offset[key] + (loose ? looseOffset : 0) + 70;
   const id = (name) => (loose ? 'loose-' + name : name);
+  const count = style.solids.length;
+  const label = settings.active ? (i) => gameLetters[i] : number;
+  const modelId = (i) => firstID + pieceSlot(key, i);
   root.className = 'solidEditor';
   root.innerHTML = `
     <h3>Piece models</h3>
-    <p class="settingNote">Choose a piece to assign a model to all four of its units.</p>
+    <p class="settingNote">Choose a piece to assign a model to its units.</p>
     <div class="solidGrid"></div>
     <label><span></span><select id="${id('solidChoice')}"></select></label>
     <div class="solidActions">
-      <button type="button" id="${id('solidAll')}">Use for all 20</button>
+      <button type="button" id="${id('solidAll')}">Use for all ${count}</button>
       <button type="button" id="${id('solidReset')}">Reset models</button>
     </div>
     <div class="solidActions">
@@ -38,13 +41,14 @@ export function solidEditor(key, settings, change, loose = false) {
     }
     groups.get(group).append(new Option(name, id));
   }
-  optionList(source, Object.fromEntries(Object.entries(names).filter(([name]) => key !== name)));
+  const sources = settings.active ? gameNames : names;
+  optionList(source, Object.fromEntries(Object.entries(sources).filter(([name]) => key !== name)));
   let selected = 0;
   const tiles = style.solids.map((_, i) => {
     const button = document.createElement('button'),
       canvas = document.createElement('canvas');
     button.type = 'button';
-    button.id = 'setting-' + (firstID + i);
+    button.id = 'setting-' + modelId(i);
     button.append(canvas, label(i));
     button.onclick = () => select(i);
     grid.append(button);
@@ -52,7 +56,7 @@ export function solidEditor(key, settings, change, loose = false) {
   });
   function select(i) {
     selected = i;
-    title.textContent = 'Piece ' + label(i) + ' · ID ' + (firstID + i);
+    title.textContent = 'Piece ' + label(i) + ' · ID ' + modelId(i);
     choice.value = style.solids[i];
     tiles.forEach(({ button }, j) => button.setAttribute('aria-pressed', String(i === j)));
   }
@@ -72,7 +76,7 @@ export function solidEditor(key, settings, change, loose = false) {
       tiles.forEach(({ button, canvas }, owner) => {
         const item = { pos: [0, 0, 0], j: 0, owner };
         button.title =
-          'Piece ' + label(owner) + ' · ' + solids[style.solids[owner]].name + ' · ID ' + (firstID + owner);
+          'Piece ' + label(owner) + ' · ' + solids[style.solids[owner]].name + ' · ID ' + modelId(owner);
         button.setAttribute('aria-label', button.title);
         paint(canvas, camera(), [item], [], { style: preview, mini: true, selected: owner });
       });
@@ -89,8 +93,9 @@ export function solidEditor(key, settings, change, loose = false) {
     draw();
     change();
   };
-  root.querySelector('#' + id('solidAll')).onclick = () => update(Array(20).fill(choice.value));
-  root.querySelector('#' + id('solidReset')).onclick = () => update(solidDefaults);
+  root.querySelector('#' + id('solidAll')).onclick = () => update(Array(count).fill(choice.value));
+  root.querySelector('#' + id('solidReset')).onclick = () =>
+    update(style.solids.map((_, i) => key === 'active' ? 'sphere' : solidDefaults[pieceSlot(key, i)]));
   root.querySelector('#' + id('solidCopy')).onclick = () =>
     update(pieceStyle(settings[source.value], loose ? null : undefined).solids);
   select(0);

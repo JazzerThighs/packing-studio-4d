@@ -12,6 +12,11 @@
 | `web/core/bag-feasibility.mjs` | Necessary conditions for one bag or validated shape intervals |
 | `web/core/demo.mjs`, `web/demo.worker.mjs`, `web/ui/demo.mjs` | Neighbor search, verified stages and Explorer playback |
 | `web/core/physical-controls.mjs`, `web/core/physical-demo.mjs` | Shared fin rules and physical routes for Demo |
+| `web/core/game/catalog.mjs` | Stack It Up queue identities, indices of four-position placements, inventories and dispersed starts |
+| `web/core/game/turns.mjs` | Active and released unit permutations, relative middle turns and game input conversion |
+| `web/core/game/state.mjs`, `spawn.mjs`, `commands.mjs` | Shuffled bags, sparse field, stationary Stack, forced placements, command history and choices |
+| `web/core/random.mjs` | Seeded draws shared by game deals and packing searches |
+| `web/view/game-map.mjs`, `web/ui/game.mjs`, `web/ui/game-setup.mjs` | Layer map, piece previews, game controls and draft rules |
 | `web/core/generate.mjs`, `web/search.worker.mjs` | Seeded, bounded exact cover and progress reports |
 | `web/core/solve.mjs` | Construct and verify position paths |
 | `web/core/workspace.mjs` | Mode registry, history, checkpoints, saved-state validation and import |
@@ -19,19 +24,58 @@
 | `web/ui/` | Picker, inspector, settings schema, controls and solver playback |
 | `web/app.mjs` | Mode routing, controls, persistence, generation and animation lifecycle |
 
-The browser build is dependency-free. `dist/` is replaceable. Run `npm run build` before importing from `dist/` in tests. The generated geometry file combines the supplied engine, 16 slot layouts and the reference transitions. The first launch runs short, bounded physical searches for a compatible starting pair. Each call to `generate` draws a fresh 32-bit seed with Web Crypto unless the engine caller provides a seed for deterministic tests. Each worker job, including B, draws independently. The app ignores legacy seed counters.
+The browser build is dependency-free. `dist/` is replaceable. Run `npm run build` before importing from `dist/` in tests. The generated geometry file combines the supplied engine, 16 slot layouts and the reference transitions. The first visit to a packing mode runs short, bounded physical searches for a compatible starting pair when there is no workspace to restore. Each call to `generate` draws a fresh 32-bit seed with Web Crypto unless the engine caller provides a seed for deterministic tests. Each worker job, including B, draws independently. The app ignores legacy seed counters.
 
-On reload, the active mode uses the worker to generate a fresh puzzle with its saved criteria. A failed startup search falls back to the physical generator. Explicit searches keep the current position on failure. `startSession` saves the previous positions in the 50-entry navigation history and keys a full in-memory checkpoint by that history entry. Loading it restores both boards, including their undo stacks and locks. Manual imports and mode switches skip startup generation.
+On reload, the first packing mode opened uses the worker to generate a fresh puzzle with its saved criteria. A failed startup search falls back to the physical generator. Explicit searches keep the current position on failure. `startSession` saves the previous positions in the 50-entry navigation history and keys a full in-memory checkpoint by that history entry. Loading it restores both boards, including their undo stacks and locks. Manual imports and subsequent mode switches skip startup generation.
 
 ## Adding another mode
 
-Register the mode in `modes` and give each independent board a named appearance profile. Its `initial` function returns the starting positions. Its `turn` function takes a board state and a legal action and returns the new state. The shell supports single-board modes and paired workspaces with a reference board. Put additional rules in their own module alongside the shared position engine. Keep game-specific UI and actions in a mode controller. Use the solver controller as an example of owning playback separately from rendering.
+Register complete-packing modes in `packingModes` and give each independent board a named appearance profile. The `initial` function returns the starting positions. The `turn` function takes a board state and a legal action and returns the new state. The shell supports single-board modes and paired workspaces with a reference board. Register a sparse field in `modes` with its own controller and data model. Put additional rules in their own module alongside the shared position engine. Use the solver controller as an example of owning playback separately from rendering.
 
 - Set a short title for compact navigation and a unique route key. Each workspace owns its cameras, selection, filters, working states and checkpoints.
-- Initialize any additional game state in `fresh`. Validate it in `restore`. Add a migration if existing saves need new fields. Keep input state and in-progress animations out of persisted data.
+- Initialize additional packing state in `fresh` and validate it in `restore`. Add a migration if existing saves need new fields. Keep input state and in-progress animations out of persisted data.
 - Use `apply` with an original-frame turn ID or a physical action string. Convert displayed plane IDs with `turnFromDisplay`. Commit each complete action through the history owner. Extend history records when game actions also affect a queue, score or other game data.
 - Add appearance defaults and a unique ID offset in `web/ui/startup-defaults.mjs`. Keep existing numeric IDs stable. The schema drives both the settings form and restore validation. Profile IDs use offsets 1000, 2000 and 3000. Piece color offsets begin at 100, and cell colors at 200.
 - Provide a test for leaving and returning during play, saving and restoring, undo, invalid input and compact layout. Keep game generation independent of any exhaustive packing data.
+
+## Stack It Up game core
+
+The [playable game](STACK_IT_UP_PLAN.md#m2--playable-turn-loop) operates on a partial field. Opening `#game` defers `loadPackings`, including both startup generation and restoration of 20-set boards, until a packing workspace opens. The shell keeps the last packing selection in `data.mode`. A separate session survives workspace switches in memory. Version 1 JSON and local storage continue to contain only the two packing modes.
+
+### Session and display
+
+1. [`newGame(options)`](../web/core/game/commands.mjs) validates the geometry, unique nonempty ticket pool, priority and tie preference. The [setup dialog](../web/ui/game-setup.mjs) keeps edits separate until Start. A supplied unsigned 32-bit seed reproduces both bags and starts. Each command resumes the random stream from the saved integer.
+2. [`refill`](../web/core/game/state.mjs) adds complete shuffled bags. [`deal`](../web/core/game/spawn.mjs) checks all distinct fits before applying priority. A sole fit consumes its ticket and repeats the check. Under stationary rules each forced lock fills four empty positions. Every other playable ticket receives a reduced start from a random proper rotation, preferring a start clear of Stack. All rotations preserve the same pairwise separation.
+3. `gameCommand(session, command)` returns the new session, or the input session for an ignored action. Turns and Hold save up to 100 snapshots. A lock scores 100, records the resolved identity and ticket origin, resets Hold, discards spares and ends that undo window. Undo after a failed Hold can still reach the prior deal if nothing locked. Preview and confirmation require the current revision and footprint key. Undo in the chooser returns to the state before the triggering turn.
+4. The [controller](../web/ui/game.mjs) derives choices and optional fit guides from that session. It passes the same displayed coordinates to the [layer map and queue](../web/view/game-map.mjs) and the [rendered views](../web/ui/game-views.mjs). Selecting a guide leaves the matcher unchanged. Only the reducer accepts turns and locks.
+
+### Game rendering
+
+The [game layout](../web/game.css) fills the available browser height. Build, Hold, five Next previews and Score share a single queue outside the scrollable controls. Wide screens place the controls to the right. Phones keep the queue above the stage and the view selector below it. [Game views](../web/ui/game-views.mjs) switches the visible tools without reparenting preview canvases. Compact HUD keeps the queue, view selector, Undo, placement chooser and status available. A workspace switch preserves the selected tool and HUD size for the session.
+
+The physical camera fits the projected corners of all 16 layouts at the default zoom. [The scale calculation](../web/view/game-grid.mjs) uses the outermost possible fins for the current camera angle and grid gap. Turning a fin therefore keeps the camera steady. Both split fields use the same bounds, including on an empty Stack. The layer map sizes itself against the shorter dimension of the stage.
+
+The [scene adapter](../web/view/game-scene.mjs) emits a scaffold of 80 grid slots and a separate record per visible unit. Each record keeps its Stack coordinate (`source`), displayed position (`j`), layer, placement owner and ordered unit. During unfolding, a unit token distinguishes overlapping owners that share a position. The main projection and +W inset use the same sticker projection as Explorer. A position can appear in multiple cells without creating extra game units.
+
+- In combined mode, [paint](../web/view/paint.mjs) prepares models by profile. It uses the resolved letter for color and model selection and the placement owner for joining and picking. Independent IDs allow repeated letters and placement numbers above 20. The [grid and guides](../web/view/game-grid.mjs) use the same projected centers as the models. Split mode sends one scene per field through synchronized viewports. Released fragments live with Active.
+- The turn animation obtains the displayed permutation by replaying the accepted input on all 80 indices. This works for sparse boards, including a turn that leaves only one visibly moving marker. A twist moves Active and Released. A regrip carries both fields. A preparatory fin change moves the scaffold before the twist. The moving mesh uses the old ticket through the last turn frame, even if the reducer has already scored a lock and dealt again.
+- [Viewport](../web/view/viewport.mjs) stages the main image, tray and picking data before publishing them. A paint failure offers a retry. Undo, restart, a representation change or leaving Game stops obsolete animations. The [settings schema](../web/ui/startup-defaults.mjs) uses offsets 4000, 5000 and 6000 for Active, Released and Stack. Shared view controls use the 7000 range. Setup and bag IDs use the 8000 range. The game settings remain in memory until M6.
+
+### Queue requests and matches
+
+[`gameCatalog(rule, eitherScrew)`](../web/core/game/catalog.mjs) builds read-only indexes once per geometry. The [4D bag](../web/core/game/pieces.mjs) uses O (1), T (2), J/L (10), S/Z (11), Branch (7), right screw (8) and left screw (9). The optional I (12) requires Intrinsic or Unfoldable geometry. IDs 3–6 are retired. Both orientations of each planar family share the same request, placement identity, palette entry, solid and Gameboy pattern. Next shows one silhouette for each planar piece. Build and Hold show both orientations.
+
+A ticket indexes rows by `composition` and sorted `puzzle.key`. Each row keeps its geometric `kind`, resolved `letter` and `pieceId`, signed cells and four original positions. With `eitherScrew` enabled, both screw draws reference the union of the two hands before occupancy, forced placement, spawning and matching. A lock always keeps the draw as `origin` and takes the piece ID and hand from the matched row. The queue and Hold still contain the original draw IDs. See [screw handedness](STACK_IT_UP_PLACEMENTS.md#planar-pairs-and-screw-handedness) for the orientation convention.
+
+`positionMask` converts distinct indices 0–79 to a BigInt. Keep these masks local to the engine and save index lists. `placementPool` filters by fixed occupancy. Count its `fits` for a forced placement before using `eligible` for Classic priority. The result's `inventory` is the maximum required in each class over eligible placements. `orderedStart(ticket, inventory, rotation)` preserves the [verified order within each class](STACK_IT_UP_PLACEMENTS.md#how-to-generate-the-starts). `matchingPlacements(rows, activeMask, blockedMask)` returns every four-unit subset clear of blockers. The caller decides whether released groups are ready and whether a match should lock.
+
+### Stack-relative turns
+
+[`gameTurns`](../web/core/game/turns.mjs) numbers outer turns 0–47, middle turns 48–71 and wide turns 72–119. Toggle the low bit to invert. `applyGameTurn(field, id)` uses an original-frame ID. It remaps `field.active` and each `field.released[i].positions` in order, keeping placement metadata and Stack untouched. Middle and wide permutations include the frame change from `turnLayers`, so the moving field's centers can travel relative to Stack.
+
+`gameInput(field, action)` accepts a displayed ID, a keyboard action or a physical gesture. Pass the action itself, since the keyboard's packing result would remap the wrong units. It returns `null` for an unavailable physical command or `{ field, isTurn }` for a completed gesture. A shared regrip changes only the pose. Test for matches and run gravity only when `isTurn` is true. One wide turn or physically prepared half turn produces one result.
+
+Run `npm test` for the [catalog and move tests](../tests/game-catalog.test.mjs), [turn loop fixtures](../tests/game.test.mjs), [scene and motion tests](../tests/game-view.test.mjs) and existing regressions. The [browser checks](../tests/browser.mjs) exercise game input on the Pages route, including a real touch gesture on +W, a deliberate frame failure and a Released fixture. After a build, `node tools/audit-game-spawns.mjs --verify-game` replays the offline search results through `gameCommand` with automatic choice enabled to detect any earlier tie. Each route must finish with one scored lock at the intended positions and the correct letter and origin.
 
 ## What is generated
 

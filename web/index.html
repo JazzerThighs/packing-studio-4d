@@ -7,12 +7,22 @@
     <title>Packing Studio 4D</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./game.css" />
   </head>
   <body>
     <header class="top">
       <div class="brand"><img src="./icon.svg" width="36" height="36" alt="" />Packing Studio <b>4D</b></div>
       <select id="mode" aria-label="Workspace"></select>
       <div class="grow"></div>
+      <button id="gameUndo" data-icon="undo" title="Undo (Ctrl or Cmd + Z)" aria-label="Undo"><span>Undo</span></button>
+      <button id="gameLarge" data-icon="wide" title="Compact HUD" aria-label="Compact HUD" aria-pressed="false" aria-controls="gameTools">
+        <span>Compact HUD</span>
+      </button>
+      <button id="gameHelp" class="plain" data-icon="help" aria-label="How to play" title="How to play"></button>
+      <button id="gameSettings" data-icon="settings" aria-label="Game settings" title="Game settings"><span>Settings</span></button>
+      <button id="gameNew" class="primary" data-icon="plus" aria-label="New game" title="New game">
+        <span>New game</span>
+      </button>
       <button id="files" class="plain" data-icon="folder" title="Save and load" aria-label="Save and load">
         <span>File</span>
       </button>
@@ -351,6 +361,190 @@
         <div class="layers" hidden></div>
       </div>
     </template>
+    <main id="game" aria-label="Stack It Up" data-panel="turns" hidden>
+      <section class="gameQueue" aria-label="Piece queue">
+        <div id="gameBuild"><strong>Build</strong><div id="gameCurrent"></div></div>
+        <button id="gameHold" title="Hold once per placement (Shift + H)" aria-keyshortcuts="Shift+H">
+          <strong>Hold</strong><span id="gameHeld"></span>
+        </button>
+        <div class="gameNext">
+          <h2>Next</h2>
+          <ol id="gameNext"></ol>
+        </div>
+        <div class="gameScorebar"><h2>Score</h2><strong id="gameScore"></strong></div>
+      </section>
+      <section class="gameStage" aria-label="Puzzle fields">
+        <div id="gameBoards"></div>
+        <div id="gameMap" aria-label="XY planes by Z and W"></div>
+      </section>
+      <div class="gameViews">
+        <div class="segments" role="group" aria-label="Game view">
+          <button id="gamePhysical" data-icon="cube">Physical</button>
+          <button id="gameProjection" data-icon="hyper" aria-label="4D projection" title="4D projection">4D</button>
+          <button id="gameLayers" data-icon="layers">Layers</button>
+        </div>
+        <button id="gameSplit" data-icon="swap" title="Split Active and Stack" aria-label="Split Active and Stack"><span>Split</span></button>
+      </div>
+      <section class="gameControls" aria-label="Game controls">
+        <div id="gamePanels" role="group" aria-label="Game tools">
+          <button data-panel="turns" data-icon="turn" aria-controls="gameTurns" aria-pressed="true">Turns</button>
+          <button data-panel="camera" data-icon="orbit" aria-controls="gameViewTools" aria-pressed="false">Camera</button>
+          <button data-panel="fits" data-icon="highlight" aria-controls="gameFits" aria-pressed="false">Fits <span id="gamePanelCount"></span></button>
+        </div>
+        <div id="gameTools">
+          <div id="gameTurns">
+            <div class="gameAxisRow">
+              <h2 id="gameLayerTitle">Virtual turns</h2>
+              <div id="gameAxis" role="group" aria-label="Axis"></div>
+              <label class="check"><input id="gameWide" type="checkbox" /> Wide</label>
+            </div>
+            <div id="gameLayer" role="group" aria-label="Layer"></div>
+            <div id="gamePlanes" role="group" aria-label="Quarter turns"></div>
+          </div>
+          <div id="gameViewTools">
+            <div class="group gameGestures">
+              <button id="gameDragTurn" data-icon="turn" title="Drag to turn" aria-label="Drag to turn">Turn</button>
+              <button id="gameDragOrbit" data-icon="orbit" title="Drag to orbit" aria-label="Drag to orbit">Orbit</button>
+              <button id="gameLabels" data-icon="tag" title="Cell labels" aria-label="Cell labels">Labels</button>
+            </div>
+            <div class="gameCamera">
+              <select id="gameGrip" aria-label="Regrip both fields" title="Reorient both fields"></select>
+              <div class="group">
+                <button id="gameMinus" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
+                <button id="gameHome" data-icon="home" title="Reset camera" aria-label="Reset camera"><span>Reset</span></button>
+                <button id="gamePlus" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
+              </div>
+            </div>
+            <div class="gameFolding">
+              <button id="gameFold" class="plain" data-icon="play" title="Play fold" aria-label="Play fold"></button>
+              <label for="gameBlend">Fold</label>
+              <input type="range" min="0" max="1000" value="0" id="gameBlend" aria-label="Physical to projection" />
+              <output id="gamePercent" for="gameBlend">0%</output>
+            </div>
+          </div>
+          <div id="gameFits">
+            <div class="row">
+              <h2 id="gameFitCount"></h2>
+              <span id="gameRules" class="muted"></span>
+            </div>
+            <div class="gameFitActions">
+              <button id="gameAim" data-icon="highlight" title="Preview four destinations. Any allowed fit can lock.">Show fit</button>
+              <div class="group">
+                <button id="gamePrevFit" data-icon="left" aria-label="Previous fit"></button>
+                <button id="gameNextFit" data-icon="right" aria-label="Next fit"></button>
+              </div>
+            </div>
+            <p id="gameAimText" class="muted"></p>
+          </div>
+        </div>
+        <div id="gameChooser" hidden>
+          <h2>Choose a placement</h2>
+          <div id="gameChoices"></div>
+          <div class="row">
+            <button id="gameCancel">Keep turning</button>
+            <button id="gameConfirm" class="primary">Place here</button>
+          </div>
+        </div>
+      </section>
+      <footer class="gameStatus">
+        <div class="gameInventory">
+          <span><i class="moving"></i>Active</span>
+          <div id="gameCounts"></div>
+        </div>
+        <div class="gameFeedback">
+          <span id="gameInspect"></span>
+          <span id="gameMessage" role="status"></span>
+          <button id="gameChoose" class="primary" hidden>Choose</button>
+          <button id="gameAgain" class="primary" hidden>New game</button>
+        </div>
+        <div class="gameStats">
+          <span class="gameAxes">X → &nbsp; Y ↑</span>
+          <span class="gameOverlap"><i class="collision"></i>Overlap</span>
+          <span><i class="fixed"></i>Stack <b id="gameCapacity" title="Occupied positions"></b></span>
+          <span class="gamePieces">Pieces <b id="gamePieces"></b></span>
+          <span>Turns <b id="gameMoves"></b></span>
+        </div>
+      </footer>
+    </main>
+    <dialog id="gameSetup" aria-labelledby="gameSetupTitle">
+      <header>
+        <h1 id="gameSetupTitle">New game</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <div class="formGrid">
+          <label>Geometry<select id="gameRule"></select></label>
+          <label>Placements<select id="gamePriority">
+            <option value="all">All 4D</option>
+            <option value="classic">Classic priority</option>
+          </select></label>
+        </div>
+        <label class="check"><input id="gameAutoChoose" type="checkbox" /> Open chooser on a tie</label>
+        <div class="row">
+          <h2>Pieces in each bag</h2>
+          <div class="group"><button id="gameDefaults">Default</button><button id="gameNone">None</button></div>
+        </div>
+        <div id="gamePool"></div>
+        <label class="check"><input id="gameEitherScrew" type="checkbox" /> Allow either screw hand</label>
+        <p id="gameScrewNote" hidden>Each checked screw adds one draw. Build either hand to lock it.</p>
+        <output id="gameRuleInfo" for="gameRule gamePriority gameSeed"></output>
+        <p id="gamePoolNote"></p>
+        <div class="formGrid">
+          <label>Seed (optional)<input type="number" id="gameSeed" min="0" max="4294967295" step="1" placeholder="Random" /></label>
+          <button id="gamePractice">Set up I practice</button>
+        </div>
+        <p>Start replaces the current game. Switching workspaces keeps it until you reload the page.</p>
+      </div>
+      <footer>
+        <button data-close>Cancel</button>
+        <button id="gameStart" class="primary">Start</button>
+      </footer>
+    </dialog>
+    <dialog id="gameGuide" aria-labelledby="gameGuideTitle">
+      <header>
+        <h1 id="gameGuideTitle">How to play Stack It Up</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <p>Turn Active until four units form the Build piece in open positions. Each placement earns 100 points.
+          Spare units disappear. Stack blocks stay fixed. A spare may overlap a Stack block.</p>
+        <h2>Use the rendered puzzle</h2>
+        <p>Build, Hold, the next five pieces and Score stay visible. Compact HUD hides the tools to give the
+          puzzle more space. Restore them with the same button or Escape. On smaller screens, switch between
+          Turns, Camera and Fits below the puzzle.</p>
+        <p>Drag a cell on Active to turn. Drag the background, right-drag or select Orbit to change the camera.
+          Pinch or scroll to zoom. Tap a unit to inspect it. Pin a cell label to choose a shared physical cell.</p>
+        <p>Physical uses the puzzle's twists and fin setup. Virtual turns include moves the hardware cannot make.
+          Regrip changes both fields together. Split keeps their cameras linked. The +W inset is interactive.</p>
+        <p>Switch to 4D projection or scrub the fold slider. The same hypercubie can appear in several cells.
+          Only its position counts. Dashed rings mark a fit, orange rings mark alternatives and pink crosses mark overlaps.</p>
+        <h2>Read the layer map</h2>
+        <p>Each small board is an XY plane. Z increases to the right across boards and W increases upwards.
+          The center is missing. Each circle shows its number of nonzero coordinates, from 1C to 4C.</p>
+        <p>Use <b>Show fit</b> to outline four possible destinations. You can finish any allowed fit.
+          Classic priority prefers shared faces for flat pieces, then a single cell, then across cells.</p>
+        <h2>Mirrors and screws</h2>
+        <p>J/L is one piece and S/Z is one piece. Both orientations always count.
+          A screw keeps its hand when you turn its whole cell. A wide turn through the fourth dimension
+          can reverse it. Select <b>Allow either screw hand</b> in New game to accept either on any screw draw.
+          The Stack keeps the hand you built.</p>
+        <h2>Turn and lock</h2>
+        <p>Pick an axis and a layer. Wide includes the middle. Choose a rotation plane and sign.
+          XY+ turns +X toward +Y. Hover over a turn to see where the circles will land.</p>
+        <p>One match locks automatically. If several match, keep turning to separate them or choose one.
+          A new ticket with only one possible fit places itself. With none left, the game ends.
+          This first version keeps the Stack in place for the whole game.</p>
+        <p>Use <b>H</b> to Hold once per placement, or <b>Shift + H</b> in RKT.
+          <b>Ctrl/Cmd + Z</b> undoes a turn or Hold up to the last lock. Arrow keys select axis and layer.
+          On the map, <b>1–6</b> trigger the turn buttons in reading order.</p>
+        <h2>Rendered view shortcuts</h2>
+        <div id="gameKeyGuide" class="keys"></div>
+        <h2>Try a three-turn I</h2>
+        <p>Open New game, select <b>Set up I practice</b> and Start. Turn −Y with ZW+, then middle Y with
+          ZW−, then +W with YZ+. The I bends across a seam under Intrinsic geometry.</p>
+      </div>
+      <footer><button data-close class="primary">Got it</button></footer>
+    </dialog>
     <dialog id="picker">
       <header>
         <h1>Choose packing</h1>

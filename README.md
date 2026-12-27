@@ -1,6 +1,6 @@
 # Packing Studio 4D
 
-Explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. Twenty sets of four units cover all 80 noncentral positions. Each packing is generated locally. The site has no server-side puzzle service, catalog download, native host or smartcube dependency.
+Play Stack It Up or explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. A full packing covers all 80 noncentral positions with twenty sets of four units. Each packing is generated locally. The site has no server-side puzzle service, catalog download, native host or smartcube dependency.
 
 ## Run locally
 
@@ -12,6 +12,31 @@ npm start
 ```
 
 Open [Packing Studio 4D](http://127.0.0.1:4174/). The server builds on startup. After editing source, run `npm run build` again and refresh. Set `$env:PORT` before starting if 4174 is already in use. Serve the site over HTTP or HTTPS so imports and the module worker share an origin.
+
+## Play Stack It Up
+
+Choose **Stack It Up** in the workspace menu or open [the local game](http://127.0.0.1:4174/#game) after starting the server. Form the **Build** piece with four Active units in open positions. **Show fit** marks one example. Every allowed fit stays playable. A single match locks for 100 points and discards spares. With several matches, turn again to separate them or choose four and confirm.
+
+**Build**, **Hold**, the next five pieces and **Score** stay together throughout play. On a wide screen, the game tools sit to the right of the puzzle. On a phone, the queue sits above it. Switch between **Turns**, **Camera** and **Fits** when space is tight. The status line shows your Active inventory by class, Stack occupancy and turn count.
+
+Use **Compact HUD** (the four corners beside Undo) for a larger field. You can still drag the puzzle, change views, split the fields, use Hold and confirm a placement. Select **Full HUD** or press **Escape** to bring back the tools. This keeps the current deal, view and camera.
+
+- **Physical** starts with spheres on an empty puzzle. The number on each sphere counts its nonzero coordinates. Drag a cell to twist it, pin a label to choose a shared cell, or tap a unit to inspect it. Drag the background or right-drag to orbit. Pinch or scroll to zoom. **Home** resets the camera.
+- **4D** shows several stickers for the same hypercubie. You can turn the outer **+W** cell in its inset. Play or scrub the fold between views in the camera controls. At intermediate positions drag to orbit and use the buttons for turns.
+- **Split** shows the moving and fixed fields with linked cameras. **Regrip** changes both fields together without using a turn. Pink crosses mark overlaps. A spare may overlap the Stack.
+- **Layers** shows each position once. The default XY sheets run across Z and up W. Change the sheet plane in Settings. A striped circle marks an overlap. On this map, **1–6** turn in button order.
+- Choose X, Y, Z or W, select a signed layer or Middle, then turn in one of three planes. **Wide** includes the middle layer. Hover over a turn to preview its destinations. Arrow keys select the axis and layer. The virtual buttons include turns that the physical puzzle cannot perform.
+- **Hold** or **Shift + H** swaps once per placement. Plain **H** also works outside RKT. **Ctrl/Cmd + Z** undoes turns and Hold back to the last lock. A sole possible placement on a new deal locks automatically. With no fit the game ends.
+- **New game** selects geometry, bag, priority, automatic chooser and an optional reproducible seed. The seven default draws are O, T, J/L, S/Z, Branch, right screw and left screw. J/L and S/Z each accept both orientations and share one color and model per pair. The optional I requires Intrinsic or Unfoldable geometry.
+- **Allow either screw hand** (setting 8106) lets you build either hand on a screw draw. It starts off. Each checked screw adds one draw per bag. Check just one screw with this option on for a single unrestricted screw per bag. The Stack records which hand you built.
+
+For a short example, choose **New game → Set up I practice → Start**. Make **−Y ZW+**, **Middle Y ZW−**, then **+W YZ+**. The middle turn moves the 1C units relative to Stack. The I crosses a seam and scores 100. This preset uses Intrinsic geometry, only I and seed 307.
+
+To try a hook inside a screw, choose **Extrinsic**, **All 4D**, only **J/L** and **Right screw**, and seed **15**. Leave Wide off. Make **+X YW−**, **−W XY+**, **Middle Z YW+** to lock the screw. Then make **−Y XZ+**, **+X YZ+**, **Middle X ZW+**. The hook locks in the crook on turn six. To test either-hand play, swap Right screw for Left screw in the bag and enable **Allow either screw hand**. The same turns work.
+
+**Settings** has separate profiles for Active, Released and Stack. The queue previews use the Stack model. Press **(?)** for a setting ID, then search by that number. Shared controls include the keyboard layout, grid, turn speed and projection. Open **Help** for the physical and Hyperspeedcube key combinations.
+
+The Stack currently stays fixed after each lock. Clears, gravity and release are [upcoming milestones](docs/STACK_IT_UP_PLAN.md#implementation-sequence). Switching workspaces keeps your game and display settings in memory. Reloading starts a new game and restores the game defaults.
 
 ## Explore a packing
 
@@ -151,11 +176,11 @@ Turn A until it matches B up to a proper whole rotation. B is the reference. On 
 
 ## Save and restore
 
-A launch or reload starts the active mode with a new packing or a compatible A/B pair. **Previous** immediately restores the last session, including moves, undo and redo, locks, cameras and both solver boards. You can also use **File → Recent packings → Previous session**. Earlier positions stay in the normal history. Switching modes during a session keeps both puzzles in place.
+The first visit to Explorer or A to B Solver after launch or reload starts a new packing or a compatible A/B pair. **Previous** immediately restores the last session, including moves, undo and redo, locks, cameras and both solver boards. You can also use **File → Recent packings → Previous session**. Earlier positions stay in the normal history. Switching modes during a session keeps both puzzles in place.
 
 Startup tries the saved filters with piece locks released. If the search fails, the app opens a fresh physical packing or pair and keeps those filters for your next search. Cancel a startup search to stay on the saved puzzle.
 
-The browser keeps both workspaces, reset checkpoints, up to 1,024 undo entries per board, cameras, settings, filters and selections under `packing-studio-4d.v1`. Playback resumes manually from the last committed position. Use **File → Back up workspace** before changing browsers or origins. Open a workspace JSON to restore both modes. **Save packing** exports the selected board as a compatible `fold-1` record. **Open JSON** also accepts a single original Rust packing record or a 20 × 4 array. Extract one line first for a JSONL stream.
+The browser keeps Explorer and Solver, reset checkpoints, up to 1,024 undo entries per board, cameras, settings, filters and selections under `packing-studio-4d.v1`. Playback resumes manually from the last committed position. Use **File → Back up workspace** before changing browsers or origins. Open a workspace JSON to restore both packing modes. **Save packing** exports the selected board as a compatible `fold-1` record. **Open JSON** also accepts a single original Rust packing record or a 20 × 4 array. Extract one line first for a JSONL stream.
 
 ## Test and deploy to GitHub Pages
 
@@ -181,6 +206,6 @@ git push -u origin main
 
 ## Project guide
 
-The [implementation plan](docs/IMPLEMENTATION_PLAN.md) covers the bag prover, transparent pieces, Balls & Solids and the same-family Explorer Demo.
+The [Stack It Up 4D implementation plan](docs/STACK_IT_UP_PLAN.md) tracks game milestones. The [game core](docs/ARCHITECTURE.md#stack-it-up-game-core) handles dealing, turns, locking and history. The [placement study](docs/STACK_IT_UP_PLACEMENTS.md) covers minimum active inventories, relative center turns and how to separate simultaneous matches.
 
 See [Architecture and search](docs/ARCHITECTURE.md) for mode extension, settings, sampling and path construction. [physical-packing/](physical-packing/) contains the original simulator and independent exhaustive Rust tool. Its [geometry notes](physical-packing/README.md), [NOTICE](physical-packing/NOTICE) and [Apache 2.0 license](physical-packing/LICENSE) describe the underlying reference data and credits.

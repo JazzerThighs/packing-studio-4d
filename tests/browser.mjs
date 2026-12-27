@@ -260,7 +260,7 @@ const press = (code, down = true, modifiers = 0) =>
     type: down ? 'keyDown' : 'keyUp',
     code,
     modifiers,
-    key: code === 'Space' ? ' ' : code.replace('Key', '').replace('Digit', '').toLowerCase(),
+    key: code === 'Space' ? ' ' : code === 'Escape' ? code : code.replace('Key', '').replace('Digit', '').toLowerCase(),
   });
 async function chord(...codes) {
   for (const code of codes) await press(code);
@@ -664,6 +664,456 @@ const wait = (expression, label) =>
     assert.deepEqual(errors, []);
     return evaluate(expression);
   }, label);
+// An element can have dimensions but still be clipped, covered by the
+// stage or below the fold. Check what actually receives a hit at its center.
+const onScreen = `(el) => {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 &&
+    r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 &&
+    el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+}`;
+async function checkGameHud(label) {
+  await check(`(() => {
+    const shown = ${onScreen};
+    const page = document.documentElement;
+    const board = document.querySelector('.gameStage').getBoundingClientRect();
+    const next = [...document.querySelectorAll('#gameNext li')];
+    return page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight &&
+      board.left === 0 && board.height >= 175 && board.width >= 260 &&
+      ['gameBuild','gameHold','gameScore','gameUndo','gameLarge','gamePhysical','gameProjection','gameLayers','gameSplit']
+        .every(id => shown(document.getElementById(id))) &&
+      next.length === 5 && next.every(el => shown(el) && el.querySelector('canvas') &&
+        [...el.querySelectorAll('canvas')].every(shown));
+  })()`, label);
+}
+async function testGameHud() {
+  const queue = () => evaluate("document.querySelector('.gameQueue').textContent");
+  const before = await queue();
+  await checkGameHud('Desktop Build, Hold, five previews and Score');
+  await check(`document.querySelector('#gameBoards').clientWidth >= innerWidth * .7 &&
+    document.querySelector('#gameBoards').clientHeight >= innerHeight * .85`, 'Board fills the desktop workspace');
+  await screenshot('hudDesktop');
+  await click('gameLarge');
+  await checkGameHud('Compact HUD keeps the queue in the title bar');
+  await check(`document.querySelector('#gameBoards').clientWidth === innerWidth &&
+    !document.querySelector('#gameTools').offsetHeight`, 'Compact HUD uses the whole width');
+  await screenshot('hudCompact');
+  await click('gameHold');
+  await checkGameHud('Hold remains readable after use in compact mode');
+  await check("document.querySelector('#gameHeld canvas') && document.querySelector('#gameHold').disabled",
+    'Compact Hold keeps the original preview');
+  await click('gameUndo');
+  await chord('Escape');
+  await check("document.querySelector('#gameLarge').getAttribute('aria-pressed')==='false'", 'Escape restores tools');
+  for (const [w,h] of [[1024,768], [568,320], [390,844], [320,568]]) {
+    await resize(w,h);
+    await checkGameHud('Full HUD at ' + w + ' × ' + h);
+    await check(`[...document.querySelectorAll('#gameTurns button')].every(${onScreen})`, 'All turn buttons in reach');
+  }
+  await tap('#gamePanels [data-panel=camera]');
+  await check(`(${onScreen})(document.querySelector('#gameBlend'))`, 'Camera tools on a small phone');
+  await click('gameLayers');
+  await check(`(${onScreen})(document.querySelector('#gameMap')) &&
+    (${onScreen})(document.querySelector('#gameWide'))`, 'Map returns from camera tools to layer turns');
+  await tap('#gamePanels [data-panel=fits]');
+  await check(`(${onScreen})(document.querySelector('#gameAim'))`, 'Fit controls on a small phone');
+  await checkGameHud('Layer map keeps all five previews');
+  await tap('#gamePanels [data-panel=turns]');
+  await click('gamePhysical');
+  await click('gameLarge');
+  await checkGameHud('Compact phone queue');
+  await click('gameLarge');
+  await resize(1440,900);
+  assert.equal(await queue(), before, 'HUD changes preserve the current deal, Hold and score');
+}
+
+// The I practice deal has one movable +W unit. The same physical drag,
+// keyboard grip and inset touch can be checked against a known footprint.
+async function testGameViews(positions) {
+  await resize(1440, 900);
+  const original = await positions('moving');
+  const clean = "!document.querySelector('#gameBoards .retryFrame, #gameBoards [aria-busy]')";
+  const scene = '#gameBoards .scene';
+  const tray = '#gameBoards .tray canvas';
+  const drawn = (selector) => `(() => {
+    const c=document.querySelector('${selector}');
+    return c && c.offsetWidth && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x);
+  })()`;
+  await check(`${drawn(scene)} && ${drawn('#gameCurrent canvas')} &&
+    document.querySelectorAll('#gameNext canvas').length===5`, 'Physical and queue meshes have pixels');
+  await labelsFit('#gameBoards .cellLabels');
+  // Released units are supplied as a fixture until the release rules
+  // arrive. Use actual meshes and hit regions, including a shared slot.
+  await check(`(async()=>{
+    const {gameScene}=await import('./view/game-scene.mjs');
+    const {newGame}=await import('./core/game/commands.mjs');
+    const {cameras,stickerScene,basis}=await import('./view/geometry.mjs');
+    const {gameDefaults}=await import('./ui/startup-defaults.mjs');
+    const {paint}=await import('./view/paint.mjs');
+    const {marksFor}=await import('./view/game-grid.mjs');
+    const settings=gameDefaults();
+    settings.released.modelShape='gameboy';
+    const style={...settings.stack,...settings,profiles:settings,cull:false,markers:false};
+    const cam=cameras(style),canvas=document.createElement('canvas');
+    const state={...newGame({shapeRule:'intrinsic',pool:[12],seed:307}).state,
+      stack:[{id:41,letter:'I',kind:'I',positions:[31,57,66,75]}],
+      released:[{id:29,letter:'T',positions:[2,3]}]};
+    const pose=gameScene(state);
+    const game={settings,field:'combined',marks:marksFor({state,choices:[]}),axis:3,side:1};
+    for(const fraction of [0,0.45,1]){
+      const items=fraction ? stickerScene(pose,fraction,cam,style).items : pose.items.map(t=>({...t}));
+      const hits=paint(canvas,fraction?basis:cam.physical,items,pose.links,{
+        style,game,fraction,selected:null,rect:{width:480,height:360}
+      });
+      const owners=new Set(hits.filter(h=>h.t.source===31).map(h=>h.t.layer));
+      if(!owners.has('stack') || !owners.has('active') || !hits.some(h=>h.t.owner==='released/29'))return false;
+    }
+    return true;
+  })()`, 'Stack, Released and overlapping Active units keep independent meshes and hit regions');
+
+  await click('gameSettings');
+  await set('find', '4018');
+  await check(`document.querySelector('#setting-4018').value==='solids' &&
+    document.querySelector('label[for=setting-4018] .sid').title.includes('4018')`, 'Active model setting');
+  await set('setting-4018', 'blocks');
+  await set('find', '5018');
+  await set('setting-5018', 'gameboy');
+  await set('find', '6018');
+  await check("document.querySelector('#setting-6018').value==='angular'", 'Independent Stack model');
+  await set('find', '4018');
+  await check("document.querySelector('#setting-4018').value==='blocks'", 'Independent Active model');
+  await set('setting-4018', 'solids');
+  await set('find', '5018');
+  await check("document.querySelector('#setting-5018').value==='gameboy'", 'Independent Released model');
+  await set('find', '4079');
+  await check(`document.querySelectorAll('#controls .solidGrid button').length===8 &&
+    document.querySelector('#setting-4079').getAttribute('aria-pressed')==='true' &&
+    document.querySelector('#setting-4079').textContent==='I'`, 'Resolve I by its solid ID');
+  await set('find', '6109');
+  await check(`document.querySelectorAll('#controls .paletteGrid button').length===8 &&
+    document.querySelector('#setting-6102').textContent==='J/L' &&
+    document.querySelector('#setting-6104').textContent==='S/Z' &&
+    document.querySelector('#setting-6109').textContent==='I'`, 'One palette entry per planar family');
+  await click('evenPalette');
+  await click('undoPalette');
+  await set('find', '7012');
+  for (const plane of ['XZ', 'XW', 'YZ', 'YW', 'ZW', 'XY']) {
+    await set('setting-7012', plane);
+    assert.deepEqual(await positions('moving'), original);
+    await check(`document.querySelector('#gameMap .mapAxis').textContent==='${plane}' &&
+      new Set([...document.querySelectorAll('#gameMap .slot')].map(el=>el.dataset.position)).size===80`,
+      'Map plane ' + plane);
+  }
+  await set('find', '7104');
+  await click('setting-7104');
+  await evaluate("document.querySelector('#find').focus()");
+  await chord('KeyV','KeyI');
+  await chord('KeyH');
+  await check("document.querySelector('#gameUndo').disabled", 'Keyboard focus belongs to settings');
+  await set('find', '8102');
+  await tap('#controls button');
+  await check(`document.querySelector('#gameSetup').open && document.activeElement.dataset.ruleId==='8102'`,
+    'Game rule search focuses priority help');
+  await tap('[data-rule-id="8102"]');
+  await check("document.querySelector('#gameRuleInfo').textContent.includes('8102')", 'Rule help ID');
+  await close('gameSetup');
+
+  await set('gameGrip', 'Gyro-Right', 'change');
+  assert.notDeepEqual(await positions('moving'), original);
+  await check("document.querySelector('#gameMoves').textContent==='0'", 'Shared regrip is free');
+  await click('gameUndo');
+  await chord('KeyV', 'KeyI');
+  assert.deepEqual(await positions('moving'), [13, 31, 45, 57]);
+  await click('gameUndo');
+  async function dragOn(selector, u, v, touch = false) {
+    const r = await evaluate(`document.querySelector('${selector}').getBoundingClientRect().toJSON()`);
+    const x = Math.round(r.x + u * r.width), y = Math.round(r.y + v * r.height);
+    if (touch) {
+      await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await call('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 8, y: y + 38 }] });
+      await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 8, y: y + 38, button: 'left', buttons: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x - 8, y: y + 38, button: 'left', clickCount: 1 });
+    }
+  }
+  await dragOn(scene, 0.225, 0.27);
+  const twisted = await positions('moving');
+  assert.deepEqual(twisted, [13, 31, 45, 75]);
+  await click('gameUndo');
+  await set('gameBlend', 475);
+  await check(`${clean} && ${drawn(scene)}`, 'Intermediate fold is visible');
+  await screenshot('gameFold');
+  await click('gameProjection');
+  await check(drawn(tray), 'Outer tray is drawn');
+  await dragOn(tray, 0.25, 0.33, true);
+  assert.deepEqual(await positions('moving'), twisted, 'Touch on +W matches Physical drag');
+  await click('gameUndo');
+  await dragOn(scene, 0.5, 0.21);
+  assert.notDeepEqual(await positions('moving'), original, 'Projected sticker drag');
+  await click('gameUndo');
+  await chord('Digit2', 'KeyF', 'KeyI');
+  assert.deepEqual(await positions('moving'), [13, 37, 51, 57], 'Middle grip turns once');
+  await click('gameUndo');
+  await chord('Digit1', 'Digit2', 'KeyD', 'KeyI');
+  await check("document.querySelector('#gameMoves').textContent==='1'", 'Wide grip is one move');
+  await click('gameUndo');
+  await click('gameSplit');
+  await check(`document.querySelectorAll('#gameBoards .scene').length===2 &&
+    ${drawn('#gameBoards [data-field=active] .tray canvas')} &&
+    ${drawn('#gameBoards [data-field=stack] .tray canvas')}`, 'Both split fields own a +W inset');
+  await screenshot('gameSplit');
+  await resize(320, 568);
+  await checkGameHud('Split projection and full queue on a short phone');
+  await labelsFit('#gameBoards [data-field=active] .cellLabels');
+  await labelsFit('#gameBoards [data-field=stack] .cellLabels');
+  await click('gameLarge');
+  await resize(320, 740);
+  await checkGameHud('Split projection with compact HUD');
+  await check(`document.documentElement.scrollWidth<=innerWidth && ${clean} &&
+    [...document.querySelectorAll('#gameBoards .scene')].every(c=>c.offsetWidth && c.offsetHeight)`,
+    'Expanded split projection fits at 320 px');
+  await click('gameSettings');
+  await set('profile', 'active', 'change');
+  await check("document.querySelector('#controls').scrollWidth<=document.querySelector('#controls').clientWidth+1",
+    'Game settings fit at 320 px');
+  await close('preferences');
+  await resize(1440, 900);
+  await click('gameLarge');
+  await click('gameSplit');
+
+  // Inject a staging failure before presentation. Keep both visible images
+  // and offer a retry, just as in a temporarily lost canvas context.
+  await check(`(() => {
+    const frames=()=>[...document.querySelectorAll('#gameBoards canvas')].map(c=>c.toDataURL()).join();
+    const before=frames(), proto=CanvasRenderingContext2D.prototype;
+    const clear=proto.clearRect;
+    let failed=false;
+    try {
+      proto.clearRect=function(...args){
+        if (!this.canvas.isConnected && !failed) {
+          failed=true;
+          throw Error('Simulated game frame loss');
+        }
+        return clear.apply(this,args);
+      };
+      document.querySelector('#gameLabels').click();
+      return failed && before===frames() && !!document.querySelector('#gameBoards .retryFrame');
+    } finally {proto.clearRect=clear}
+  })()`, 'Failed frame retains the board and +W');
+  await tap('#gameBoards .retryFrame');
+  await wait(clean, 'game frame retry');
+  await click('gameLabels');
+  await click('gameSettings');
+  await set('find', '7104');
+  await click('setting-7104');
+  await close('preferences');
+  await check(`(() => {
+    const buttons=document.querySelectorAll('#gamePlanes button');
+    buttons[4].click();
+    const pending=!!document.querySelector('#gameBoards [aria-busy]');
+    document.querySelector('#gameUndo').click();
+    return (pending || matchMedia('(prefers-reduced-motion: reduce)').matches) && ${clean};
+  })()`, 'Undo cancels an in-flight turn');
+  await click('gamePhysical');
+  await click('gameLayers');
+  await check(`!document.querySelector('#gameBoards .scene') && !document.querySelector('#gameMap').hidden`,
+    'Map interrupts an animated fold');
+  await click('gamePhysical');
+  await wait(`document.querySelector('#gameBlend').value==='0' && ${clean}`, 'physical game restored');
+  assert.deepEqual(await positions('moving'), original);
+  console.log('PASS: game meshes, folds, grips, mouse, touch, +W, split fields, settings and interrupted frames');
+}
+async function testGame() {
+  await wait("document.querySelectorAll('#gameMap .slot').length === 80", 'sparse game on the Pages route');
+  await check(
+    `document.querySelector('#mode').value === 'game' && !document.querySelector('#boards .viewport') &&
+    !localStorage.getItem('packing-studio-4d.v1') && document.querySelectorAll('#gameNext li').length === 5`,
+    'Game starts without mounting or saving a complete packing',
+  );
+  const positions = (cls) => evaluate(
+    `Array.from(document.querySelectorAll('#gameMap .slot.${cls}'), e => Number(e.dataset.position)).sort((a,b) => a-b)`,
+  );
+  const active = await positions('moving');
+  await testGameHud();
+  await chord('KeyH');
+  await check("document.querySelector('#gameHold').disabled", 'Hold is used');
+  await press('KeyZ', true, 2);
+  await press('KeyZ', false, 2);
+  assert.deepEqual(await positions('moving'), active);
+  await check("!document.querySelector('#gameHold').disabled", 'Undo restores Hold');
+  await click('gameNew');
+  await check(`[...document.querySelectorAll('#gamePool input:checked')].map(el=>el.value).join()==='1,2,10,11,7,8,9' &&
+    document.querySelectorAll('#gamePool input').length===8 && !document.querySelector('#gameEitherScrew').checked`,
+    'Seven default draws and one optional I');
+  await click('gameNone');
+  await check(
+    `document.querySelector('#gameStart').disabled && document.querySelector('#gamePool input[value="12"]').disabled &&
+    document.querySelector('#gameEitherScrew').disabled`, 'Empty bag, screws and Extrinsic I are disabled',
+  );
+  await click('gamePractice');
+  await tap('#gameSetup footer [data-close]');
+  assert.deepEqual(await positions('moving'), active, 'Cancelled draft preserves Active');
+  await click('gameNew');
+  await click('gameNone');
+  await tap('#gamePool input[value="10"]');
+  await tap('#gamePool input[value="9"]');
+  await set('gameSeed', 15);
+  await click('gameEitherScrew');
+  await screenshot('screwSetup');
+  await resize(320, 740);
+  await check(`document.querySelector('#gameSetup .scroll').scrollWidth<=document.querySelector('#gameSetup .scroll').clientWidth &&
+    document.querySelector('[data-rule-id="8106"]').title.includes('8106')`, 'Either-hand setup fits at 320 px');
+  await screenshot('screwSetupCompact');
+  await click('gameStart');
+  await check(`document.querySelector('#gameCurrent').textContent.includes('Either screw') &&
+    document.querySelector('#gameMessage').textContent.includes('Form either screw') &&
+    document.querySelectorAll('#gameCurrent canvas').length===2 &&
+    document.documentElement.scrollWidth<=innerWidth`, 'Both screw hands in Build at 320 px');
+  await screenshot('screwCompact');
+  await resize(1440, 900);
+  await click('gameHold');
+  await check(`document.querySelector('#gameHeld').textContent.includes('Either screw') &&
+    document.querySelectorAll('#gameHeld canvas').length===2`, 'Either-hand Hold preview');
+  await click('gameUndo');
+  await turn(1, 3, 4);
+  await turn(4, 1, 1);
+  await turn(3, 2, 5);
+  await check("document.querySelector('#gameMessage').textContent.includes('Right screw')",
+    'A left draw accepts and records a built right screw');
+  await check(`[...document.querySelectorAll('#gameCurrent [data-piece]')].map(s=>s.dataset.piece).join('')==='JL' &&
+    document.querySelectorAll('#gameCurrent canvas').length===2`, 'Combined J/L previews both orientations');
+  await turn(2, 1, 1);
+  await turn(1, 3, 1);
+  await turn(1, 2, 5);
+  assert.deepEqual(await positions('fixed'), [0, 3, 4, 5, 7, 13, 14, 16]);
+  await check(`document.querySelector('#gameScore').textContent==='200' &&
+    document.querySelector('#gameMessage').textContent.includes('J/L')`, 'Hook in the screw crook locks on turn six');
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'Screw and hook rendered');
+  await screenshot('screwCrook');
+  await click('gameNew');
+  await check("document.querySelector('#gameEitherScrew').checked", 'Either screw hand remains selected');
+  await click('gameDefaults');
+  await click('gamePractice');
+  await click('gameStart');
+  assert.deepEqual(await positions('moving'), [13, 31, 45, 69]);
+  await testGameViews(positions);
+  await click('gameAim');
+  assert.equal((await positions('target')).length, 4);
+  await click('gameNextFit');
+  await screenshot('game');
+  await resize(320, 740);
+  const fitsWidth = 'document.documentElement.scrollWidth <= innerWidth';
+  await check(fitsWidth, 'Game fits at 320 px');
+  await screenshot('gameCompact');
+  await click('gameNew');
+  await check("document.querySelector('#gameSetup .scroll').scrollWidth <= document.querySelector('#gameSetup .scroll').clientWidth",
+    'New game fits at 320 px');
+  await close('gameSetup');
+  await resize(1440, 900);
+  const count = await evaluate(`(() => {
+    const ids = new Set();
+    for (const axis of document.querySelectorAll('#gameAxis button')) {
+      axis.click();
+      for (const layer of document.querySelectorAll('#gameLayer button')) {
+        layer.click();
+        const wide = document.querySelector('#gameWide');
+        for (let k = 0; k < (wide.disabled ? 1 : 2); k++) {
+          for (const turn of document.querySelectorAll('#gamePlanes button')) ids.add(turn.dataset.turn);
+          if (!wide.disabled) wide.click();
+        }
+      }
+    }
+    return ids.size;
+  })()`);
+  assert.equal(count, 120, 'all directed layer turns available');
+  async function turn(axis, layer, key) {
+    await tap('#gameAxis button:nth-child(' + axis + ')');
+    await tap('#gameLayer button:nth-child(' + layer + ')');
+    await tap('#gamePlanes button:nth-child(' + key + ')');
+  }
+  await turn(2, 1, 5);
+  await turn(2, 2, 6);
+  await turn(4, 3, 5);
+  assert.deepEqual(await positions('fixed'), [31, 57, 66, 75]);
+  await check(
+    `document.querySelector('#gameScore').textContent === '100' && document.querySelector('#gameUndo').disabled &&
+    !document.querySelector('#gameHold').disabled && !document.querySelector('#gameMap .target')`,
+    'The I locks exactly once and clears the old guide',
+  );
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'I locks in Physical');
+  await click('gameSplit');
+  await screenshot('gameLocked');
+  await set('gameBlend', 1000);
+  await check(`document.querySelectorAll('#gameBoards .tray:not([hidden])').length===2 &&
+    !document.querySelector('#gameBoards .retryFrame')`, 'Projected Stack and Active after the lock');
+  await screenshot('gameLockedProjection');
+  await set('gameBlend', 550);
+  await click('gameSplit');
+  await check("!document.querySelector('#gameBoards .retryFrame')", 'Combined fold after the lock');
+  await set('gameBlend', 0);
+  assert.deepEqual(await positions('fixed'), [31, 57, 66, 75]);
+  // Each Intrinsic I consumes two of the eight 1C positions. Finish the
+  // practice bag so top-out is checked on a sparse board with many gaps.
+  for (const step of [
+    [1, 3, 4], [4, 3, 1], [1, 1, 3],
+    [1, 1, 4], [2, 1, 4], [1, 3, 3],
+    [2, 1, 6], [4, 1, 5], [2, 3, 5],
+  ]) await turn(...step);
+  assert.equal((await positions('fixed')).length, 16);
+  assert.deepEqual(await positions('moving'), []);
+  await check(
+    `document.querySelector('#gameScore').textContent === '400' && document.querySelector('#gameHold').disabled &&
+    document.querySelector('#gameCapacity').textContent === '16/80' && document.querySelector('#gameAimText').textContent.includes('1C') &&
+    document.querySelector('#gameMessage').textContent.includes('Top out')`,
+    'No fifth I can fit, even with 64 free positions',
+  );
+  await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'final Stack drawn at top-out');
+  await checkGameHud('Queue stays visible at top-out');
+  await screenshot('gameOver');
+
+  // A one-ticket bag and seed 307 give the ordered T used by the offline study.
+  await click('gameAgain');
+  await set('gameRule', 'extrinsic', 'change');
+  await click('gameNone');
+  await tap('#gamePool input[value="2"]');
+  await set('gameSeed', 307);
+  await click('gameStart');
+  await turn(1, 3, 5);
+  await turn(4, 1, 3);
+  await turn(3, 1, 2);
+  await turn(2, 2, 5);
+  await turn(3, 3, 3);
+  await check("!document.querySelector('#gameChoose').hidden", 'A tie still allows turns');
+  await click('gameLarge');
+  await click('gameChoose');
+  await checkGameHud('Queue stays visible during a compact placement choice');
+  await check(`(${onScreen})(document.querySelector('#gameConfirm'))`, 'Compact HUD keeps placement actions accessible');
+  await click('gameLarge');
+  await tap('#gameChoices button:nth-child(2)');
+  const wanted = await positions('target');
+  assert.equal(wanted.length, 4);
+  for (const fold of [450, 1000, 0]) {
+    await set('gameBlend', fold);
+    assert.deepEqual(await positions('target'), wanted);
+    await check("!document.querySelector('#gameBoards .retryFrame')", 'Pending choice survives folding');
+  }
+  await screenshot('gameChoice');
+  await set('mode', 'explorer', 'change');
+  await wait("document.querySelectorAll('#owners button').length === 20", 'deferred packing initialization');
+  await delay(240);
+  const saved = "localStorage.getItem('packing-studio-4d.v1')";
+  const packing = await evaluate(saved);
+  await set('mode', 'game', 'change');
+  assert.deepEqual(await positions('target'), wanted);
+  await click('gameConfirm');
+  assert.deepEqual(await positions('fixed'), wanted);
+  await delay(180);
+  assert.equal(await evaluate(saved), packing, 'Game leaves the packing save intact');
+  await set('mode', 'explorer', 'change');
+  console.log('PASS: Game bags, Hold, undo, fit guide, all turns, I lock, T choice and workspace isolation');
+}
 try {
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
   ({ sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }));
@@ -671,8 +1121,9 @@ try {
   await call('Page.enable');
   if (process.env.STUDIO_PIPE) await call('Fetch.enable', { patterns: [{ urlPattern: base + '*' }] });
   await resize(1440, 900);
-  const page = await call('Page.navigate', { url: base });
+  const page = await call('Page.navigate', { url: base + '#game' });
   assert(!page.errorText, page.errorText);
+  await testGame();
   await wait(
     "document.querySelectorAll('#owners button').length===20&&document.getElementById('connected').textContent.includes('20/20')",
     'initial packing',

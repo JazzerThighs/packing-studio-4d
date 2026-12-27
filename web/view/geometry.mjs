@@ -62,7 +62,7 @@ export function cellGroups(items) {
   return groups;
 }
 
-function physicalPoint(board, j) {
+export function physicalPoint(board, j) {
   const [x, y, z] = board.xyz[j];
   return [x - 3.5, y, z];
 }
@@ -198,11 +198,12 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
   const settled = dock(t) === 1;
   const spacing = 1 + style.gap / 150;
   for (const item of source.items) {
-    const model = pieceStyle(style, item.kind);
+    const model = pieceStyle(style.profiles?.[item.layer] ?? style, item.kind);
     const base = settled ? null : project(mul3(item.pos, spacing), cam.physical);
     const p = e.pts[item.j],
       active =
         motion &&
+        (!motion.movingOnly || item.layer === 'active' || item.layer === 'released') &&
         (motion.axis < 0 ||
           (motion.layers
             ? !!(motion.layers & (1 << (1 - p[motion.axis] * motion.side)))

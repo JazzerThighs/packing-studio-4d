@@ -51,8 +51,8 @@ export function swatch(L, C, h) {
   }
   return encode(color(lower));
 }
-export function wheel({ hue, lightness, chroma } = studioWheel) {
-  return Array.from({ length: 20 }, (_, i) => swatch(lightness / 100, chroma / 1000, hue + 18 * i));
+export function wheel({ hue, lightness, chroma } = studioWheel, count = 20) {
+  return Array.from({ length: count }, (_, i) => swatch(lightness / 100, chroma / 1000, hue + (360 / count) * i));
 }
 const distance = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
 export function closest(colors) {
@@ -112,7 +112,7 @@ export function maximize(colors, locks = [], { lightness, chroma, hue, spread = 
   // hide improvements when the user deliberately locks near-identical colors.
   function score(list) {
     const values = [];
-    for (let i = 0; i < 20; i++)
+    for (let i = 0; i < list.length; i++)
       for (let j = 0; j < i; j++) if (!locks[i] || !locks[j]) values.push(distance(list[i], list[j]));
     return values.sort((a, b) => a - b);
   }

@@ -22,13 +22,15 @@ function keyCode({ code, key }) {
   );
 }
 
-export function keyboard({ read, execute, preview, changeLayout, notify }) {
+export function keyboard({ read, execute, preview, changeLayout, notify, game = false }) {
   const held = new Set();
   let lastLayout;
-  const selector = $('keyboardLayout');
-  optionList(selector, keyboardLayouts);
-  $('keyboardHelp').append($('keyGuide').content.cloneNode(true));
-  $('keyboardGuide').append($('keyGuide').content.cloneNode(true));
+  const selector = game ? null : $('keyboardLayout');
+  if (selector) {
+    optionList(selector, keyboardLayouts);
+    $('keyboardHelp').append($('keyGuide').content.cloneNode(true));
+    $('keyboardGuide').append($('keyGuide').content.cloneNode(true));
+  }
   const context = () => {
     const { w, settings } = read();
     const layout = layoutFor(settings.keyboard, w);
@@ -75,7 +77,7 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
     held.clear();
     update();
   }
-  selector.onchange = () => {
+  if (selector) selector.onchange = () => {
     clear();
     changeLayout(selector.value);
     // A native select otherwise consumes letters as type-ahead.
@@ -127,13 +129,13 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
   }
   function sync() {
     const { settings } = read();
-    selector.value = settings.keyboard;
+    if (selector) selector.value = settings.keyboard;
     const { layout } = context();
     if (layout !== lastLayout) {
       lastLayout = layout;
       clear();
     }
-    $('keyboardName').textContent = keyboardLayouts[layout];
+    if (selector) $('keyboardName').textContent = keyboardLayouts[layout];
   }
   return { handle, clear, sync };
 }
