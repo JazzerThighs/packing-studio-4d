@@ -270,9 +270,7 @@ export function paintFrame(
         normal = normalOf(poly, orientation);
       if (!normal) continue;
       const depth = poly.reduce((sum, p) => sum + p[2], 0) / poly.length;
-      // Retain the local polygon for face picking, before perspective
-      // and camera rotations change the apparent normal.
-      faces.push({ poly, t, meshFace: face, depth, light: lighting(normal, style) });
+      faces.push({ poly, t, depth, light: lighting(normal, style) });
     }
     faces.sort((a, b) => a.depth - b.depth);
     return faces;

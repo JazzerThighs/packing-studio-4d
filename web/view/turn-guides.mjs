@@ -1,7 +1,7 @@
 import { puzzle } from '../core/geometry.mjs';
 import { cells, localPlane, naturalCell, turns } from '../core/moves.mjs';
 import { finSetup } from '../core/physical-controls.mjs';
-import { add3, mul3, sub3, spin, project, perspective, physicalPivot, rad } from './geometry.mjs';
+import { add3, mul3, sub3, spin, project, perspective, physicalPoint, physicalPivot, rad } from './geometry.mjs';
 
 const planes = ['YZ', 'XZ', 'XY'];
 const inks = ['#ff9579', '#64ebbd', '#70c4ff'];
@@ -53,42 +53,81 @@ export function turnFrame({ state, cam, style, controls }, cell, space, face = n
     rings: face == null ? rings : rings.filter((r) => r.axis !== face) };
 }
 
-// Intersect the pointer ray with the actual painted face. Polygon depth
-// is in model units, whereas the two canvas coordinates are CSS pixels.
-function surfacePoint({ poly, t, sphere }, x, y) {
-  const [sx, sy, sz] = t.screen,
-    scale = t.screenScale;
-  const dx = (x - sx) / scale,
-    dy = (sy - y) / scale;
-  let z = sz;
-  if (sphere) {
-    z += Math.sqrt(Math.max(0, (0.455 * t.meshScale) ** 2 - dx * dx - dy * dy));
-  } else {
-    const a = poly[0];
-    for (let k = 2; k < poly.length; k++) {
-      const u = sub3(poly[k - 1], a),
-        v = sub3(poly[k], a);
-      const det = u[0] * v[1] - u[1] * v[0];
-      if (Math.abs(det) < 1e-6) continue;
-      const s = ((x - a[0]) * v[1] - (y - a[1]) * v[0]) / det;
-      const r = ((y - a[1]) * u[0] - (x - a[0]) * u[1]) / det;
-      z = a[2] + s * u[2] + r * v[2];
-      break;
-    }
+// The turn target is the closed box around a cell. In Physical, the
+// two blocks, two slices and four fin strips each occupy a rectangular
+// section of the current layout. The other views show full 3x3x3 cells.
+const sections = new Map();
+function physicalSections(state) {
+  if (!sections.has(state.board)) {
+    const groups = cells.map(() => []);
+    const board = puzzle.boards[state.board];
+    board.xyz.forEach((_, j) => {
+      const cell = cells.indexOf(naturalCell(state, j));
+      groups[cell].push({ j, pos: physicalPoint(board, j) });
+    });
+    sections.set(state.board, groups);
   }
-  return [dx, dy, z - sz];
+  return sections.get(state.board);
 }
 
-export function grabPoint(frame, hit, x, y) {
-  const { cell, space, pivot, cam, style, spacing } = frame,
-    { t } = hit;
-  const delta = surfacePoint(hit, x, y);
-  if (space === 'physical') {
-    if (t.vertex) return sub3(mul3(unproject(t.parent, cam.physical), 1 / spacing), pivot);
-    return add3(sub3(t.pos, pivot), mul3(unproject(delta, cam.physical), 1 / spacing));
+// Use the published hit list to decide which cells are visible. Project
+// eight corners per section, independent of model and sticker shrink.
+export function turnSurfaces(view, space, hits, rect) {
+  const groups = space === 'physical' ? physicalSections(view.state) : null;
+  const targets = new Map();
+  for (const t of new Set(hits.map((hit) => hit.t))) {
+    const cell = pointingCell(view.state, t, space);
+    if (!targets.has(cell)) targets.set(cell, t);
   }
+  const surfaces = [];
+  for (const [cell, t] of targets) {
+    const frame = turnFrame(view, cell, space);
+    const slots = groups?.[cell];
+    const bounds = [0, 1, 2].map((k) => {
+      if (!slots) return [-1.5, 1.5];
+      const coords = slots.map(({ pos }) => pos[k] - frame.pivot[k]);
+      return [Math.min(...coords) - 0.5, Math.max(...coords) + 0.5];
+    });
+    const scale = t.screenScale;
+    const corners = Array.from({ length: 8 }, (_, index) => {
+      const [x, y, z] = frame.point(bounds.map((pair, k) => pair[(index >> k) & 1]));
+      return [rect.width / 2 + x * scale, rect.height / 2 - y * scale, z];
+    });
+    for (let axis = 0; axis < 3; axis++) {
+      const u = 1 << ((axis + 1) % 3), v = 1 << ((axis + 2) % 3);
+      for (const i of [0, 1 << axis]) {
+        const poly = [corners[i], corners[i | u], corners[i | u | v], corners[i | v]];
+        surfaces.push({ axis, poly, t, frame, slots });
+      }
+    }
+  }
+  return surfaces;
+}
+
+// Intersect both triangles of the projected face. Interpolate depth at
+// the cursor so overlapping sections are ordered correctly along edges.
+function surfaceDepth(poly, x, y) {
+  const a = poly[0];
+  for (let k = 2; k < poly.length; k++) {
+    const b = poly[k - 1], c = poly[k];
+    const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - a[0], vy = c[1] - a[1];
+    const det = ux * vy - uy * vx;
+    if (Math.abs(det) < 1e-6) continue;
+    const s = ((x - a[0]) * vy - (y - a[1]) * vx) / det;
+    const r = ((y - a[1]) * ux - (x - a[0]) * uy) / det;
+    if (s >= -1e-8 && r >= -1e-8 && s + r <= 1 + 1e-8)
+      return a[2] + s * (b[2] - a[2]) + r * (c[2] - a[2]);
+  }
+  return -Infinity;
+}
+
+export function grabPoint(frame, { t, poly }, x, y, depth = surfaceDepth(poly, x, y)) {
+  const { cell, space, pivot, cam, style, spacing } = frame;
+  const [sx, sy, sz] = t.screen;
+  const delta = [(x - sx) / t.screenScale, (sy - y) / t.screenScale, depth - sz];
+  if (space === 'physical')
+    return add3(sub3(t.pos, pivot), mul3(unproject(delta, cam.physical), 1 / spacing));
   if (space === 'tray') return add3(t.pos, unproject(delta, cam.hyper));
-  if (!t.settled) return t.lattice;
   // Back-project the hit along the 4D perspective ray to its signed cell.
   const normal = cell >> 1,
     sign = cell % 2 ? 1 : -1;
@@ -111,23 +150,30 @@ export function grabPoint(frame, hit, x, y) {
   return p.slice(0, 3);
 }
 
-// Grid, block and relief hits already identify their local face. A flat
-// Tengen surface can extend beyond a unit, so use the mesh plane itself.
-// Bevels and round markers use the nearest face of their own local cube.
-export function pointingFace(view, cell, space, hit, x, y) {
-  if (view.controls?.faceTurns === false || (space === 'physical' && cell > 1)) return null;
-  if (hit.axis != null) return hit.axis;
-  const { meshFace, t } = hit;
-  if (meshFace) {
-    const { vertices } = t.mesh;
-    const first = vertices[meshFace[0]];
-    for (let k = 0; k < 3; k++)
-      if (meshFace.every((id) => Math.abs(vertices[id][k] - first[k]) < 1e-7)) return k;
+// The nearest enclosing face supplies both the turn axis and its lever
+// arm. A shared physical grip still refers to the slot under that face.
+export function pickTurn(view, surfaces, x, y, preferred = null) {
+  let hit, depth = -Infinity;
+  for (const surface of surfaces) {
+    const z = surfaceDepth(surface.poly, x, y);
+    if (z > depth) {
+      hit = surface;
+      depth = z;
+    }
   }
-  const frame = turnFrame(view, cell, space);
-  const center = space === 'projection' ? t.lattice : sub3(t.pos, frame.pivot);
-  const delta = sub3(grabPoint(frame, hit, x, y), center).map(Math.abs);
-  return delta.indexOf(Math.max(...delta));
+  if (!hit) return null;
+  const { frame, slots, axis, t } = hit;
+  const local = grabPoint(frame, hit, x, y, depth);
+  let cell = frame.cell;
+  if (slots && preferred != null && preferred !== cell) {
+    const point = add3(local, frame.pivot);
+    const slot = slots.find(({ pos }) => pos.every((v, k) => Math.abs(v - point[k]) <= 0.500001));
+    if (slot) cell = pointingCell(view.state, slot, frame.space, preferred);
+    if (cell !== frame.cell)
+      return { cell, face: null, local: sub3(point, physicalPivot(view.state.board, cells[cell])), scale: t.screenScale };
+  }
+  const face = view.controls?.faceTurns !== false && frame.rings.length === 3 ? axis : null;
+  return { cell, face, local, scale: t.screenScale };
 }
 
 // On a face, compare the swipe to the two directions along the surface

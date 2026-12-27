@@ -12,7 +12,7 @@ import {
   smooth,
 } from './geometry.mjs';
 import { paint, paintFrame, present, hitAt } from './paint.mjs';
-import { pointingCell, pointingFace, turnFrame, grabPoint } from './turn-guides.mjs';
+import { pointingCell, turnSurfaces, pickTurn, turnFrame } from './turn-guides.mjs';
 import { dragTurn, dragMotion } from './turn-drag.mjs';
 import { CellLabels } from './cell-labels.mjs';
 import { dock, joinStickers, physicalSkin, trayOpacity } from './unfold.mjs';
@@ -23,17 +23,17 @@ import { darkText } from '../ui/oklab.mjs';
 
 // Capture the cell and contact point on press. Moving across another face
 // while dragging must not change the grip or compete with an orbit or pinch.
-export function pointerControls(canvas, { getHits, onTap, onDrag, onScrub, onEnd, onZoom, onGrab, onHover }) {
+export function pointerControls(canvas, { pickAt, onTap, onDrag, onScrub, onEnd, onZoom, onGrab, onHover }) {
   const pointers = new Map();
   const dist = () => {
     const [p, q] = [...pointers.values()];
     return Math.hypot(p.x - q.x, p.y - q.y);
   };
-  function pick(ev) {
+  function pick(ev, press = false) {
     const rect = canvas.getBoundingClientRect();
     const x = ev.clientX - rect.left,
       y = ev.clientY - rect.top;
-    return { hit: hitAt(getHits(), x, y), x, y, rect };
+    return { ...pickAt(x, y, rect, press), rect };
   }
   function resized(p) {
     const rect = canvas.getBoundingClientRect();
@@ -67,8 +67,8 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onScrub, onEnd
   canvas.oncontextmenu = (ev) => ev.preventDefault();
   canvas.onpointerdown = (ev) => {
     try { canvas.setPointerCapture(ev.pointerId); } catch { return; }
-    const { hit, x, y, rect } = pick(ev);
-    const grab = hit && !pointers.size ? onGrab?.(hit, x, y, ev.button, ev.pointerType) : null;
+    const { hit, target, rect } = pick(ev, true);
+    const grab = target && !pointers.size ? onGrab?.(target, ev.button, ev.pointerType) : null;
     if (grab) {
       window.addEventListener('blur', cancel);
       window.addEventListener('keydown', escape, true);
@@ -78,14 +78,14 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onScrub, onEnd
       p.pinch = true;
       finish(p, true);
     }
-    onHover?.(grab ? hit : null, x, y);
+    onHover?.(null, grab ? target : null);
   };
   canvas.onpointermove = (ev) => {
     const p = pointers.get(ev.pointerId);
     if (!p) {
       if (!pointers.size && !ev.buttons && ev.pointerType !== 'touch') {
-        const { hit, x, y } = pick(ev);
-        onHover?.(hit, x, y);
+        const { hit, target } = pick(ev);
+        onHover?.(hit, target);
       }
       return;
     }
@@ -102,12 +102,12 @@ export function pointerControls(canvas, { getHits, onTap, onDrag, onScrub, onEnd
   canvas.onpointerup = (ev) => {
     const p = pointers.get(ev.pointerId);
     pointers.delete(ev.pointerId);
-    if (!p || p.pinch || !p.hit) return;
+    if (!p || p.pinch || (!p.hit && !p.grab)) return;
     const cancelled = resized(p);
     if (!cancelled) scrub(p, ev.clientX, ev.clientY);
     finish(p, cancelled);
     onHover?.(null);
-    if (!cancelled && !p.moved) onTap(p.hit);
+    if (p.hit && !cancelled && !p.moved) onTap(p.hit);
   };
   canvas.onpointerleave = () => {
     if (!pointers.size) onHover?.(null);
@@ -168,33 +168,44 @@ export class Viewport {
       const tray = canvas === this.tray;
       const space = (view) => (tray ? 'tray' : view.blend < 0.5 ? 'physical' : 'projection');
       const cellAt = (hit, view) => pointingCell(view.state, hit.t, space(view), this.grip ?? this.labels?.pin);
+      let lastHits, surfaces;
       this.cancelPointers.push(pointerControls(canvas, {
-        getHits: () => (this.retry || this.animation || this.grab || this.drag ? [] : tray ? this.outer : this.hits),
+        pickAt: (x, y, rect, press) => {
+          if (this.retry || this.animation || this.grab || this.drag) return {};
+          const hits = tray ? this.outer : this.hits;
+          const view = read();
+          if (!view.canTurn || view.tour || !hits.length) return { hit: hitAt(hits, x, y) };
+          // Hover and drag share one continuous surface per visible
+          // section. Only taps need the individual painted polygons.
+          if (lastHits !== hits) {
+            surfaces = turnSurfaces(view, space(view), hits, rect);
+            lastHits = hits;
+          }
+          const target = pickTurn(view, surfaces, x, y, this.grip ?? this.labels?.pin);
+          return { hit: press ? hitAt(hits, x, y) : null, target };
+        },
         onTap: (hit) => handlers.select(hit.t.owner, cells[cellAt(hit, read())], hit.t),
         onDrag: (x, y) => { if (!this.grab) handlers.drag(x, y); },
         onZoom: (factor) => { if (!this.grab) handlers.zoom(factor); },
-        onGrab: (hit, x, y, button, pointerType) => {
+        onGrab: ({ cell, face, local, scale }, button, pointerType) => {
           const view = read();
           if (!view.canTurn || view.tour || this.animation) return null;
           const binding = pointerType === 'mouse' ? view.game?.settings.turnButton : null;
           if (button === 0 ? binding === 'right' : button !== 2 || !['both', 'right'].includes(binding)) return null;
-          const cell = cellAt(hit, view);
           if (this.grip != null && this.grip !== cell) return null;
-          const face = pointingFace(view, cell, space(view), hit, x, y);
           const frame = turnFrame(view, cell, space(view), face);
           const grab = {
-            frame, local: grabPoint(frame, hit, x, y), scale: hit.t.screenScale,
+            frame, local, scale,
             controls: view.controls, pose: this.pose, blend: view.blend,
           };
           this.grab = grab;
           return grab;
         },
-        onHover: (hit, x, y) => {
+        onHover: (hit, target) => {
           const view = read();
           if (this.animation || this.drag || view.tour || this.main.hidden) return;
-          const cell = this.grab?.frame.cell ?? (hit ? cellAt(hit, view) : null);
-          const face = this.grab ? this.grab.frame.face :
-            hit && view.canTurn && view.style.hoverRings ? pointingFace(view, cell, space(view), hit, x, y) : null;
+          const cell = target?.cell ?? (hit ? cellAt(hit, view) : null);
+          const face = target?.face ?? null;
           if (this.hover === cell && this.hoverFace === face) return;
           this.hover = cell;
           this.hoverFace = face;

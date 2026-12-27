@@ -774,6 +774,75 @@ async function testGameHud() {
   assert.equal(await queue(), before, 'HUD changes preserve the current deal, Hold and score');
 }
 
+// Drag on the cell, inspect the actual mesh. A front-on gap has no
+// underlying polygon, while oblique seams can expose side walls.
+async function testCellSurfaces() {
+  const result = await evaluate(`(async()=>{
+    const {Viewport} = await import('./view/viewport.mjs');
+    const {shapeExample} = await import('./core/workspace.mjs');
+    const {defaults} = await import('./ui/startup-defaults.mjs');
+    const {cameras,camera} = await import('./view/geometry.mjs');
+    const {turnFrame} = await import('./view/turn-guides.mjs');
+    const {hitAt} = await import('./view/paint.mjs');
+    const root = document.getElementById('viewport').content.firstElementChild.cloneNode(true);
+    root.style.cssText = 'position:fixed;top:0;left:0;width:960px;height:620px;z-index:9999';
+    document.body.append(root);
+    const controls = defaults();
+    const style = {...controls.explorer, modelShape:'angular', focus:'solid', cellLabels:false};
+    const view = {state:{...shapeExample(),board:0}, style, cam:cameras(style), controls,
+      quality:1, blend:0, view:'model', selected:1, canTurn:true};
+    const log = window.cellTest = {taps:[], turns:[], orbits:0};
+    const v = log.viewport = new Viewport(root, () => view, {
+      select:owner => log.taps.push(owner), turn:c => log.turns.push(c?.action), drag:() => log.orbits++,
+    });
+    v.observer.disconnect();
+    v.refresh();
+    const rect = v.main.getBoundingClientRect();
+    const point = local => {
+      const [x,y] = turnFrame(view,1,'physical').point(local), scale = v.hits[0].t.screenScale;
+      return {x:rect.left + rect.width/2 + scale*x, y:rect.top + rect.height/2 - scale*y};
+    };
+    const hover = local => {
+      const {x,y} = point(local);
+      v.main.dispatchEvent(new PointerEvent('pointermove',{clientX:x,clientY:y,pointerType:'mouse'}));
+      return [v.hover,v.hoverFace].join('/');
+    };
+    const faces = new Set();
+    for (const gap of [0,20]) {
+      style.gap = gap;
+      v.draw();
+      for (let k=-120; k<=120; k++) faces.add(hover([k/100,0.09,1.5]));
+    }
+    const side = hover([1.5,0,0]);
+    view.cam.physical = camera(0,0);
+    v.draw();
+    const seam = point([0.5,0,1.5]), unit = point([0,0,1.5]);
+    const raw = p => hitAt(v.hits,p.x-rect.left,p.y-rect.top);
+    return {faces:[...faces], side, seam, unit, empty:!raw(seam), owner:raw(unit)?.t.owner};
+  })()`);
+  try {
+    assert.deepEqual(result.faces, ['1/2']);
+    assert.equal(result.side, '1/0');
+    assert(result.empty && result.owner != null);
+    const mouse = (type, point) => call('Input.dispatchMouseEvent', {
+      type, ...point, button:'left', buttons:type==='mouseReleased'?0:1, clickCount:type==='mouseMoved'?0:1,
+    });
+    for (const point of [result.seam, result.unit]) {
+      await mouse('mousePressed', point);
+      await mouse('mouseReleased', point);
+    }
+    await mouse('mousePressed', result.seam);
+    const end = {...result.seam, x:result.seam.x+105};
+    await mouse('mouseMoved', end);
+    await mouse('mouseReleased', end);
+    assert.deepEqual(await evaluate('[cellTest.taps,cellTest.turns,cellTest.orbits,!!cellTest.viewport.grab]'),
+      [[result.owner], ['Right-ZX'], 0, false]);
+  } finally {
+    await evaluate('cellTest.viewport.stop(); cellTest.viewport.root.remove(); delete window.cellTest');
+  }
+  console.log('PASS: Tengen face continuity, turning across an empty gap and separate piece taps');
+}
+
 // Hover three different faces of the same Right cell, then drag across
 // another face. Count the visible guides on the published game canvas.
 async function testFaceTurns() {
@@ -840,7 +909,9 @@ async function testLiveTurns(positions) {
     'Both snap angles default to 28 degrees');
   await close('preferences');
   const physical = await frames(scene);
-  const grab = () => pressAt(scene, 0.225, 0.27);
+  // Start inside the Outer slice. The visible Active marker extends
+  // across its projected boundary with Left at the default camera angle.
+  const grab = () => pressAt(scene, 0.19, 0.27);
   let pointer = await grab();
   await pointer.move(38);
   const small = await frames(scene);
@@ -924,6 +995,7 @@ async function testGameViews(positions) {
   await check(`${drawn(scene)} && ${drawn('#gameCurrent canvas')} &&
     document.querySelectorAll('#gameNext canvas').length===5`, 'Physical and queue meshes have pixels');
   await labelsFit('#gameBoards .cellLabels');
+  await testCellSurfaces();
   await testFaceTurns();
   await testLiveTurns(positions);
   // Isolate mesh and pick ownership at an overlapping position. The live
@@ -1024,7 +1096,7 @@ async function testGameViews(positions) {
       await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x - 20, y: y + 95, button: 'left', clickCount: 1 });
     }
   }
-  await dragOn(scene, 0.225, 0.27);
+  await dragOn(scene, 0.19, 0.27);
   const twisted = await positions('moving');
   assert.deepEqual(twisted, [13, 31, 45, 75]);
   await click('gameUndo');

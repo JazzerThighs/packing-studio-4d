@@ -40,7 +40,7 @@ import { tengenMeshes } from '../dist/view/angular.mjs';
 import { enabled, merges } from '../dist/view/outlines.mjs';
 import { hitAt } from '../dist/view/paint.mjs';
 import { bulkSections, paintBulkGrid } from '../dist/view/bulk-grid.mjs';
-import { pointingCell, pointingFace, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
+import { pointingCell, turnSurfaces, pickTurn, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
 import { dragMotion, dragTurn } from '../dist/view/turn-drag.mjs';
 
 test('all 32 identity models are closed, outward and normalized, with polar duals', () => {
@@ -800,16 +800,13 @@ test('the clicked face offers two in-plane axes and the first clear swipe locks 
       if (space === 'tray' && cell !== 7) continue;
       const all = turnFrame(view, cell, space).rings;
       for (const face of [0, 1, 2]) {
-        const hit = { axis: face };
-        const picked = pointingFace(view, cell, space, hit, 0, 0);
-        const frame = turnFrame(view, cell, space, picked);
-        assert.equal(pointingFace(unrestricted, cell, space, hit, 0, 0), null);
+        const frame = turnFrame(view, cell, space, face);
         assert.deepEqual(turnFrame(unrestricted, cell, space, face).rings, all);
         if (all.length === 1) {
           assert.deepEqual(frame.rings, all);
           continue;
         }
-        assert.equal(picked, face);
+        assert.equal(frame.face, face);
         assert.deepEqual(frame.rings, all.filter((r) => r.axis !== face));
         const local = [0.8, 0.62, 1.32];
         local[face] = 1.44;
@@ -829,18 +826,59 @@ test('the clicked face offers two in-plane axes and the first clear swipe locks 
   }
 });
 
-test('flat mesh faces and round markers map to local faces of the picked unit', () => {
+test('turns contact the front of each complete cell across physical layouts, projection and +W', () => {
+  const controls = defaults(), state = { ...shapeExample(), board: 0 };
+  const style = { ...controls.explorer, gap: 23, cull: false, xw: 25, yw: -17, zw: 12 };
+  const cam = { physical: camera(31, 28), hyper: spinCamera(camera(-152, 24), 620, 440, 0.3) };
+  const view = { state, style, cam, controls };
+  const rect = { width: 900, height: 600 }, scale = 60;
+  const screen = ([x, y, z]) => [450 + x * scale, 300 - y * scale, z];
+  for (const space of ['physical', 'projection', 'tray']) {
+    const layouts = space === 'physical' ? puzzle.boards.length : 1;
+    for (let board = 0; board < layouts; board++) {
+      state.board = board;
+      const pose = model(state), scene = space === 'physical' ? null : stickerScene(pose, 1, cam, style);
+      const tiles = !scene ? pose.items : space === 'tray' ? scene.tray : scene.items;
+      for (const [cell, group] of Map.groupBy(tiles, (t) => pointingCell(state, t, space))) {
+        const frame = turnFrame(view, cell, space);
+        const hits = group.map((t) => {
+          const local = space === 'projection' ? t.lattice : sub3(t.pos, frame.pivot);
+          return { t: { ...t, screenScale: scale, screen: screen(frame.point(local)) } };
+        });
+        const surfaces = turnSurfaces(view, space, hits, rect);
+        assert.equal(surfaces.length, 6);
+        for (const { t } of hits) {
+          const [x, y, z] = t.screen;
+          const result = pickTurn(view, surfaces, x, y);
+          assert.equal(result.cell, cell);
+          const [u, v, depth] = screen(frame.point(result.local));
+          assert(Math.hypot(u - x, v - y) < 1e-7 && depth > z);
+          if (frame.rings.length === 1) assert.equal(result.face, null);
+          else assert(Math.abs(Math.abs(result.local[result.face]) - 1.5) < 1e-7);
+        }
+      }
+    }
+  }
+});
+
+test('turn picking uses the nearest section, retains shared grips and respects the three-axis option', () => {
   const controls = defaults(), state = { ...shapeExample(), board: 0 };
   const view = { controls, state, style: { ...controls.explorer, gap: 0 }, cam: { physical: camera(0, 0) } };
-  const vertices = [[0.4, -0.5, -0.5], [0.4, 0.5, -0.5], [0.4, 0.5, 0.5]];
-  const flat = { t: { mesh: { vertices } }, meshFace: [0, 1, 2] };
-  assert.equal(pointingFace(view, 1, 'physical', flat, 0, 0), 0);
-  const [x, y, z] = turnFrame(view, 1, 'physical').pivot;
-  const t = { pos: [x + 1, y - 1, z], screen: [100, 100, 0], screenScale: 100, meshScale: 1 };
-  const pick = (u, v) => pointingFace(view, 1, 'physical', { t, sphere: true }, u, v);
-  assert.equal(pick(100, 100), 2);
-  assert.equal(pick(144, 100), 0);
-  assert.equal(pick(100, 56), 1);
+  const hits = model(state).items.map((t) => {
+    const [x, y, z] = t.pos;
+    return { t: { ...t, screen: [450 + x * 80, 300 - y * 80, z], screenScale: 80 } };
+  });
+  const surfaces = turnSurfaces(view, 'physical', hits, { width: 900, height: 600 });
+  const pick = (x, y, pin) => pickTurn(view, surfaces, 450 + x * 80, 300 - y * 80, pin);
+  assert.equal(pick(-3.5, 0).cell, cells.indexOf('Front')); // Fin covers the Outer slice.
+  assert.equal(pick(0.5, 0).cell, cells.indexOf('Inner'));
+  assert.equal(pick(2.5, 0, cells.indexOf('Front')).cell, cells.indexOf('Front'));
+  assert.equal(pick(2.5, 0, cells.indexOf('Back')).cell, cells.indexOf('Right'));
+  assert.equal(pick(2.5, 0).face, 2);
+  assert.equal(pick(4.01, 0), null);
+  controls.faceTurns = false;
+  assert.equal(pick(2.5, 0).face, null);
+  assert.deepEqual(pick(2.5, 0).local, [0, 0, 1.5]);
 });
 
 test('a Right cell grip cannot jump between sides of the same projected ring', () => {

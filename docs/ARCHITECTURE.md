@@ -212,7 +212,9 @@ Add the profile offset to these local setting IDs. Models use 18–22 and 24–2
 
 ## Pointer controls
 
-[turn-guides.mjs](../web/view/turn-guides.mjs) uses the displayed physical section or projected sticker to choose a cell. A pinned label or keyboard grip can select a shared physical cell. For three-axis cells the hover guides and drag candidates exclude the axis perpendicular to the clicked face by default (General 122, Game 7122). Grid and block hits record the local face directly. Flat mesh faces use their local polygon plane. Bevels and rounded markers use the largest component of the contact offset from the picked unit's center. Single-axis physical turns and keyboard commands keep their full move sets.
+[turn-guides.mjs](../web/view/turn-guides.mjs) builds a closed box for each visible cell in the published frame. The physical layout supplies the bounds of each block, slice and fin strip. Projected cells and the +W inset use a full 3×3×3 box. The viewport caches the projected faces until the next frame. Hover and drag use the nearest surface at the pointer, so seams, bevels and sticker size cannot change the axis or the contact depth. Taps still hit the painted polygons for piece inspection.
+
+A pinned label or keyboard grip can select a shared physical cell at the surface slot. For three-axis cells the hover guides and drag candidates exclude the axis perpendicular to the clicked face by default (General 122, Game 7122). Single-axis physical turns and keyboard commands keep their full move sets.
 
 On press the viewport captures the face, contact point, camera, scale and board pose. The first clear displacement past the drag threshold selects a ring by comparing the swipe to the projected directions along the surface. Only that ring stays visible. Its axis stays fixed through a reversal or a return to the starting point, even with the face limit disabled.
 
