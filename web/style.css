@@ -416,38 +416,8 @@ aside {
   text-align: center;
   line-height: 1.8;
 }
-#keyboardLayout {
-  max-width: 65%;
-}
 #hint.grip {
   color: var(--mint);
-}
-#labelControls {
-  display: flex;
-  gap: 5px;
-  position: absolute;
-  left: 16px;
-}
-#labelControls button {
-  min-height: 32px;
-  padding: 5px 9px;
-  font-size: 13px;
-}
-#labelControls svg {
-  width: 17px;
-  height: 17px;
-}
-@container (max-width: 640px) {
-  #labelControls {
-    left: 5px;
-  }
-  #labelControls button {
-    padding: 5px 6px;
-    gap: 4px;
-  }
-  #labelControls:not(.paired) span {
-    display: none;
-  }
 }
 .viewActions {
   position: absolute;
@@ -456,40 +426,21 @@ aside {
   align-items: center;
   gap: 4px;
 }
-#keepView {
-  min-height: 32px;
-  padding: 5px 8px;
-  font-size: 13px;
-}
-.large #keepView {
-  display: none;
-}
 #expand {
   color: var(--muted);
 }
-@container (max-width: 740px) {
-  #keepView span {
-    display: none;
-  }
-}
 @container (max-width: 525px) {
-  #labelControls,
   .viewActions {
     position: static;
   }
   .viewActions {
     margin-right: 4px;
   }
-  #labelControls {
-    margin-left: 4px;
-  }
   .viewBar > .segments {
     margin-inline: auto;
   }
 }
 @container (max-width: 380px) {
-  #labelControls button,
-  #keepView,
   #expand {
     width: 28px;
     padding: 3px;
@@ -1136,9 +1087,7 @@ dialog footer {
   justify-content: flex-start;
   text-align: left;
 }
-#preferences {
-  width: min(620px, calc(100% - 24px));
-}
+
 .prefsHead input {
   flex: 1;
 }
@@ -1262,7 +1211,6 @@ dialog footer {
   }
 }
 @media (max-width: 1120px) {
-  #graphics span,
   #files span {
     display: none;
   }
@@ -1396,9 +1344,6 @@ dialog footer {
     padding: 5px;
     gap: 0;
   }
-  #graphics {
-    display: none;
-  }
   #mode {
     font-size: 13px;
     margin-left: 3px;
@@ -1484,11 +1429,6 @@ dialog footer {
   #endpoints:not([hidden]) {
     display: flex;
     margin-top: 5px;
-  }
-  #stage:has(#endpoints:not([hidden]) #aTab[aria-pressed='true']) #targetLabels,
-  #stage:has(#endpoints:not([hidden]) #bTab[aria-pressed='true']) #cellLabels,
-  #labelControls.paired span {
-    display: none;
   }
   .viewport.inactive,
   .viewport .boardLabel {
@@ -1680,22 +1620,6 @@ dialog footer {
     font-size: 12px;
   }
 }
-#appearanceShortcuts {
-  gap: 6px;
-  margin-top: -9px;
-  margin-bottom: 15px;
-}
-#appearanceShortcuts button {
-  flex: 1;
-  min-height: 31px;
-}
-#appearanceTabs {
-  margin: 12px 20px 0;
-  flex: none;
-}
-#appearanceTabs button {
-  flex: 1;
-}
 #preferences .scroll {
   overscroll-behavior: contain;
 }
@@ -1832,14 +1756,6 @@ dialog footer {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     row-gap: 10px;
   }
-  #appearanceTabs {
-    margin: 10px 12px 0;
-    gap: 1px;
-  }
-  #appearanceTabs button {
-    font-size: 12px;
-    padding: 3px 5px;
-  }
   .paletteGrid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -1972,9 +1888,6 @@ dialog footer {
     font-size: 12px;
     gap: 2px;
   }
-  #demoHighlight span {
-    display: none;
-  }
   #demoBar {
     gap: 4px;
   }
@@ -1994,4 +1907,219 @@ dialog footer {
   #demo svg {
     display: none;
   }
+}
+
+/* Settings stays modal for keyboard and pointer input, with an unobscured
+   preview of the live canvas and an independently scrollable page. */
+#preferences::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+#preferences {
+  --inset: 16px;
+  width: min(540px, calc(100vw - 16px));
+  height: min(720px, calc(100dvh - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: hidden;
+  box-shadow: 0 10px 34px #0005, 0 1px 5px #0004;
+}
+#settingsHandle {
+  padding: 7px 10px;
+  gap: 5px;
+  flex: none;
+}
+#settingsTitle {
+  margin: 0;
+  flex: 1;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#settingsHandle button {
+  padding: 5px;
+  min-width: 34px;
+}
+#settingsNav, #settingsNavToggle { display: none; }
+#preferences .prefsHead {
+  padding: 9px var(--inset);
+  gap: 8px;
+}
+#find { width: 0; }
+#settingsCount {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#settingsCount:empty { display: none; }
+.settingsBody, .settingsPage {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.settingsPage {
+  flex-direction: column;
+  container-type: inline-size;
+}
+#preferences .scroll {
+  flex: 1;
+  padding: 8px var(--inset) 16px;
+}
+#settingsPath {
+  padding: 10px var(--inset) 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#settingsPath button {
+  font-size: inherit;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  padding: 2px 0;
+  min-height: 23px;
+}
+#settingsPath button:hover { color: var(--mint); }
+#settingsPath svg { width: 15px; height: 15px; }
+#settingsPath strong {
+  flex-basis: 100%;
+  font-size: 16px;
+  color: var(--ink);
+  outline: none;
+}
+#settingsWarning, .settingDependency {
+  padding: 8px var(--inset);
+  font-size: 13px;
+  color: var(--warn);
+}
+.settingDependency { padding-inline: 0; }
+#preferences :is(.settingsChild, .settingsReset, .settingHit, .settingDependency button, #settingsNav button) {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#controls :is(.settingsChild, .settingHit) {
+  margin-bottom: 7px;
+  padding: 11px 12px;
+  width: 100%;
+  justify-content: space-between;
+}
+#controls .settingsChild svg { color: var(--muted); }
+.settingsShortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.settingsShortcuts strong {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.settingsShortcuts button {
+  font-size: 13px;
+  padding: 6px 10px;
+  color: var(--mint);
+  white-space: normal;
+}
+#controls .settingHit {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.settingHit small { grid-column: 1/-1; font-size: 12px; font-weight: 450; }
+.settingHit span { color: var(--mint); font-size: 12px; }
+#controls .settingsReset {
+  color: var(--muted);
+  margin-top: 15px;
+  font-size: 13px;
+}
+#settingDefault {
+  border-top: 1px solid var(--line);
+  display: flex;
+  padding: 7px var(--inset);
+  color: var(--muted);
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  font-size: 12px;
+}
+#settingDefault button { flex-shrink: 0; color: var(--ink); }
+#preferences .match { background-color: var(--faint); outline: 1px solid var(--mint); outline-offset: 2px; }
+#controls .setting { scroll-margin: 8px; }
+#controls .setting label { overflow-wrap: anywhere; }
+#controls .setting label .sid { flex: none; }
+#controls .setting input[type='range'] { flex: 1 1 125px; }
+#controls .setting small { overflow-wrap: anywhere; }
+#controls .setting select { text-overflow: ellipsis; }
+#controls .paletteOptions .setting { grid-template-columns: minmax(0, 1fr) 48px minmax(80px, 1fr); }
+@container (max-width: 465px) {
+  #controls .paletteGrid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #controls .paletteOptions .setting { display: flex; }
+  #controls .paletteEditor .actions button { white-space: normal; font-size: 12px; }
+  #controls .colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 900px) {
+  #preferences {
+    position: fixed;
+    width: 614px;
+    height: min(680px, 80dvh);
+    margin: 0;
+    inset: min(8dvh, 70px) auto auto calc(100vw - 634px);
+  }
+  #preferences.hideNav { width: 430px; left: calc(100vw - 450px); }
+  #settingsHandle { cursor: grab; user-select: none; touch-action: none; }
+  #settingsHandle.moving { cursor: grabbing; }
+  #settingsTitle::after {
+    content: '';
+    height: 10px;
+    width: 38px;
+    margin-left: auto;
+    margin-right: auto;
+    background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 0 / 6px 5px;
+  }
+  #settingsNavToggle { display: inline-flex; }
+  #preferences:not(.hideNav) #settingsNav {
+    display: block;
+    background: var(--stage);
+    width: 184px;
+    padding: 8px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-right: 1px solid var(--line);
+  }
+  #settingsNav button {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    padding: 7px 6px 7px calc(8px + var(--level, 0) * 10px);
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    min-height: 34px;
+  }
+  #settingsNav button:hover { color: var(--ink); background-color: var(--raised); }
+  #settingsNav button[aria-current] { color: var(--mint); background: var(--faint); }
+}
+@media (max-width: 530px), (max-height: 480px) {
+  #preferences { --inset: 11px; }
+  #preferences .prefsHead { padding-block: 5px; }
+  #settingsHandle { padding: 3px 6px; }
+  #settingsPath { padding-block: 4px; font-size: 11px; }
+  #settingsPath strong { font-size: 14px; }
+  #find { font-size: 13px; }
+}
+@media (max-height: 480px) {
+  #preferences { height: calc(100dvh - 16px); top: 8px; }
+  #settingsPath strong { flex-basis: auto; }
+  #settingDefault { padding-block: 3px; }
+  #settingsPath button { min-height: 20px; }
 }

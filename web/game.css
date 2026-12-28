@@ -1,6 +1,6 @@
 /* One edge-to-edge game surface. The queue never enters a scrolling region. */
-body:not(.gaming) :is(#gameHelp, #gameSession, #gameNew, #gameSettings, #gameUndo, #gameLarge),
-.gaming .top :is(#files, #help, #settings, #graphics) {
+body:not(.gaming) :is(#gameHelp, #gameSession, #gameNew, #gameUndo),
+.gaming .top :is(#files, #help) {
   display: none;
 }
 body.gaming {
@@ -347,6 +347,24 @@ body:not(.noDots) .gameStage::before {
 .slot.moving, .slot.collision, .slot.released {
   color: #0e1920;
 }
+/* One clock for the map, including fragments newly moved into a slot. */
+@property --game-pulse {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes game-pulse {
+  from { --game-pulse: 0.76; }
+  to { --game-pulse: 1.04; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #gameMap.pulsing {
+    animation: game-pulse 1.6s cubic-bezier(0.3642, 0, 0.6358, 1) -0.8s infinite alternate;
+  }
+  #gameMap.pulsing .slot:is(.moving, .released)::before {
+    transform: scale(var(--game-pulse));
+  }
+}
 .slot.moving::before, .slot.ghost::before, .slot.released::before {
   content: '';
   position: absolute;
@@ -468,12 +486,6 @@ body:not(.noDots) .gameStage::before {
 }
 #game .gameViews .segments button:not([aria-pressed='true'], :hover) {
   background: transparent;
-}
-#game .gameViews #gameSplit {
-  flex: none;
-  min-width: 40px;
-  min-height: 40px;
-  padding-inline: 9px;
 }
 .gameControls {
   grid-area: controls;
@@ -853,9 +865,6 @@ body:not(.noDots) .gameStage::before {
   #game .gameViews button {
     min-height: 34px;
   }
-  #game .gameViews #gameSplit {
-    min-height: 42px;
-  }
   .gameViews .segments svg {
     display: block;
   }
@@ -939,9 +948,6 @@ body:not(.noDots) .gameStage::before {
   #game .gameQueue {
     gap: 2px;
   }
-  #game .gameViews #gameSplit {
-    padding-inline: 6px;
-  }
 }
 @media (max-height: 530px) {
   .gaming .top {
@@ -984,9 +990,6 @@ body:not(.noDots) .gameStage::before {
   #game.expanded .gameQueue {
     max-width: 400px;
   }
-  #game .gameViews #gameSplit {
-    padding-inline: 4px;
-  }
   #gameTools :is(#gamePlus, #gameMinus) {
     min-width: 36px;
   }
@@ -1017,9 +1020,6 @@ body:not(.noDots) .gameStage::before {
   }
   #game .gameViews button {
     min-height: 30px;
-  }
-  #game .gameViews #gameSplit {
-    min-height: 38px;
   }
   #gamePanels {
     padding-block: 2px;
@@ -1062,9 +1062,6 @@ body:not(.noDots) .gameStage::before {
   }
   #game .gameViews button, #gamePanels button {
     min-height: 28px;
-  }
-  #game .gameViews #gameSplit {
-    min-height: 36px;
   }
   .gameStatus {
     min-height: 30px;

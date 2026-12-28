@@ -10,7 +10,7 @@ import { cellOutline, outlinePass, enabled } from './outlines.mjs';
 import { departure, dock } from './unfold.mjs';
 import { drawRings } from './turn-guides.mjs';
 import { colorFor, pieceStyle } from '../ui/startup-defaults.mjs';
-import { paintGrid, paintGameMarks, physicalGameScale } from './game-grid.mjs';
+import { fragmentOffsets, paintGrid, paintGameMarks, physicalGameScale } from './game-grid.mjs';
 import { paintBulkGrid } from './bulk-grid.mjs';
 
 // Mesh each style independently, then use one depth order for painting,
@@ -89,6 +89,8 @@ export function paintFrame(
     choice = null,
     tour = null,
     game = null,
+    pulse = 1,
+    backdrop = null,
     frame = null,
     rect,
   },
@@ -110,6 +112,10 @@ export function paintFrame(
   c.resetTransform();
   c.clearRect(0, 0, canvas.width, canvas.height);
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  // With X-ray enabled the moving fragments always paint last. Restore
+  // just the grid and Stack, retaining their original depth and hit data.
+  const cached = backdrop?.image && backdrop.width === w && backdrop.height === h && backdrop.ratio === ratio;
+  const stationary = (t) => t.layer === 'grid' || t.layer === 'stack';
   const spacing = mini || tray ? 1 : 1 + style.gap / 150;
   // Allow for the full sweep in the short dimension instead of changing
   // magnification as a protruding unit turns towards or away from the viewer.
@@ -143,21 +149,23 @@ export function paintFrame(
   const scale = viewScale();
   // Keep the unmasked camera envelope, then exclude filtered units from
   // meshes, silhouettes, labels, bonds and hit tests on both canvases.
+  const unfiltered = items;
   if (items.some((t) => t.ghost)) items = items.filter((t) => !t.ghost);
   const screen = (p) => [w / 2 + p[0] * scale, top + height / 2 - p[1] * scale, p[2]];
   const coords = (p) => screen(project(p, cam));
   const points = new Map(),
     copies = new Map(),
-    hits = [];
+    hits = cached ? backdrop.hits.slice() : [];
   const focus = mini || tour ? 'solid' : style.focus;
   const settled = fraction === 1 || items[0]?.settled,
     touching = !fraction && spacing === 1;
   // Batch by material, preserving the placement ID for joins and picks.
   const profileOf = (t) => style.profiles?.[t.layer] ?? style;
   const batches = new Map();
-  const gridHits = [];
+  const gridHits = cached ? backdrop.gridHits : [];
   const groups = new Map();
   for (const t of items) {
+    if (cached && stationary(t)) continue;
     const material = t.layer === 'grid' ? null : pieceStyle(profileOf(t), t.kind);
     if (!groups.has(material)) groups.set(material, []);
     groups.get(material).push(t);
@@ -166,6 +174,7 @@ export function paintFrame(
     if (material) batches.set(material, prepareModels(group, material, settled, touching));
     else blockSurfaces(group, (group[0].radius ?? 0.5) * 0.92, false);
   }
+  const offsets = pulse !== 1 && game ? fragmentOffsets(items, pulse) : null;
   const demoFocus = tour?.phase === 'playing' && tour.highlight;
   if (tour && !demoFocus) selected = undefined;
   for (const t of items) {
@@ -178,7 +187,12 @@ export function paintFrame(
   const rank = (t) => t.layer === 'grid' ? -1 :
     game?.settings.xray && (t.layer === 'active' || t.layer === 'released') ? 1 : 0;
   const sorted = items.slice().sort((a, b) => (game && rank(a) - rank(b)) || a.screen[2] - b.screen[2]);
-  if (!mini && !tray && fraction < 0.5) {
+  if (cached) {
+    c.save();
+    c.resetTransform();
+    c.drawImage(backdrop.image, 0, 0);
+    c.restore();
+  } else if (!mini && !tray && fraction < 0.5) {
     const floor = top + height * 0.84;
     const shadow = c.createRadialGradient(w / 2, floor, 0, w / 2, floor, Math.max(1, w * 0.43));
     shadow.addColorStop(0, '#03071266');
@@ -365,7 +379,7 @@ export function paintFrame(
       if (t.vertex) {
         normal = normalOf(poly, 1) || normalOf(poly, -1);
         if (!normal) continue;
-        const center = t.screen;
+        const center = t.fragmentCenter ?? t.screen;
         const dot =
           (poly[0][0] - center[0]) * normal[0] +
           (center[1] - poly[0][1]) * normal[1] +
@@ -379,6 +393,7 @@ export function paintFrame(
   const queue = [],
     surfaces = new Map();
   function prepare(t, profile) {
+    if (cached && stationary(t)) return;
     if (t.layer === 'grid') {
       const vectors = t.basis ? t.basis.map((v) => project(v, cam)) : cam;
       const faces = blockFaces(t, pointFor(t, vectors), vectors, profile);
@@ -403,7 +418,22 @@ export function paintFrame(
         ? style.cells[cells.indexOf(t.cell)]
         : piece;
     const vectors = vectorsFor(t, model);
-    const point = pointFor(t, vectors);
+    const projectPoint = pointFor(t, vectors);
+    let point = projectPoint;
+    if (offsets && (t.layer === 'active' || t.layer === 'released')) {
+      // Work on this frame's vertices, leaving the mesh cache, slot
+      // coordinates and enclosing turn surfaces unchanged. Solids use
+      // their true radius for the perspective sphere silhouette.
+      t.fragmentScale = pulse;
+      if (model.solid) t.meshScale *= pulse;
+      else {
+        const shift = offsets.get(t);
+        if (shift) t.fragmentCenter = projectPoint(shift);
+        point = shift
+          ? ([x, y, z]) => projectPoint([x * pulse + shift[0], y * pulse + shift[1], z * pulse + shift[2]])
+          : (p) => projectPoint(mul3(p, pulse));
+      }
+    }
     const faces = model.mesh ? meshFaces(t, point, model) : blockFaces(t, point, vectors, model.style);
     hits.push(...faces);
     if (!opacity || !faces.length) return;
@@ -486,7 +516,16 @@ export function paintFrame(
   for (const t of sorted) if (!foreground || t.owner !== selected) prepare(t, profileOf(t));
   if (foreground) for (const t of sorted) if (t.owner === selected) prepare(t, profileOf(t));
   const main = c;
+  let capture = backdrop && !cached;
+  function saveBackdrop() {
+    backdrop.image ??= document.createElement('canvas');
+    present(backdrop.image, canvas);
+    Object.assign(backdrop, { width: w, height: h, ratio, gridHits,
+      hits: hits.filter(({ t }) => stationary(t)) });
+    capture = false;
+  }
   for (const unit of queue) {
+    if (capture && !stationary(unit.faces[0].t)) saveBackdrop();
     if (unit.opacity < 1 && unit.model.style.shader !== 'wire') {
       composite(main, ratio, unit, (layer) => {
         c = layer;
@@ -499,6 +538,7 @@ export function paintFrame(
       c.globalAlpha = 1;
     }
   }
+  if (capture) saveBackdrop();
   if (game) {
     for (const [profile, faces] of Map.groupBy(hits, (hit) => profileOf(hit.t)))
       outlinePass(c, faces, profile, w, h, { mini, selected, preview, shade, demoFocus });
@@ -506,8 +546,12 @@ export function paintFrame(
   // Only the folded board has a bulk. The existing skin blend fades its
   // lines during unfolding. Guides, unit labels and hit regions stay intact.
   if (!mini && !tray && !fraction && style.bulkGrid && style.bulkGridOpacity &&
-      (!game || style[(game.field ?? 'combined') + 'BulkGrid'] !== false))
-    paintBulkGrid(c, points, hits, cam, screen, spacing, style);
+      (!game || style[(game.field ?? 'combined') + 'BulkGrid'] !== false)) {
+    // Painter's class filter can hide every 1C used to locate the cuts.
+    // Keep their coordinates, but clip the lines only against visible fins.
+    const bulk = unfiltered === items ? points : new Map(unfiltered.map((t) => [t.j, t]));
+    paintBulkGrid(c, bulk, hits, cam, screen, spacing, style);
+  }
   // Long physical bond arcs would join unrelated copies during flight.
   const linkOpacity = 1 - smooth((fraction - 0.16) / 0.13) + dock(fraction);
   c.globalAlpha = linkOpacity;

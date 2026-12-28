@@ -1,481 +1,425 @@
 import { $, optionList } from './icons.mjs';
 import { solidEditor } from './solid-editor.mjs';
-import { solids } from '../view/solids.mjs';
 import { paletteEditor } from './palette-editor.mjs';
-import {
-  appearance,
-  models,
-  outlines,
-  bulkGrid,
-  gameBulkGrid,
-  merging,
-  generator,
-  projection,
-  common,
-  names,
-  gameNames,
-  gameLetters,
-  gameColors,
-  shapePalette,
-  gameCommon,
-  gameFields,
-  gameControls,
-  gameCenters,
-  gamePalette,
-  gameDefaults,
-  gameRuleIds,
-  gamePoolId,
-  pieceSlot,
-  offset,
-  looseOffset,
-  copyPieceStyle,
-  modelFields,
-  outlineFields,
-  defaults,
-} from './startup-defaults.mjs';
+import { gameLetters, gameColors, shapePalette, offset, looseOffset, copyPieceStyle, models } from './startup-defaults.mjs';
+import { painterKeys } from './painter-settings.mjs';
+import { puzzle } from '../core/geometry.mjs';
 import { signed } from '../core/moves.mjs';
-import { queueIds } from '../core/game/pieces.mjs';
-import { painterNames, painterKeys, painterSections, painterCommon, painterDefaults } from './painter-settings.mjs';
+import { paintColorEditor } from './paint-tools.mjs';
+import { owners, settingsById } from './settings-routes.mjs';
+import { settingsBrowser } from './settings-browser.mjs';
 
-export function settingsUI({ get, change, resetCamera, paintColors }) {
-  const profile = $('profile'),
-    find = $('find'),
-    controls = $('controls');
-  optionList(profile, { general: 'General', ...names });
-  let gaming = false, painting = false;
-  function make(row, key, quick = false, loose = false) {
-    const [id, k, label, , limits] = row;
-    const object = key === 'general' ? get() : loose ? get()[key].looseStyle : get()[key],
-      value = object[k];
-    const wrapper = document.createElement('div');
-    wrapper.className = 'setting';
-    const sid = (offset[key] || 0) + id + (loose ? looseOffset : 0);
-    const description = 'ID ' + sid + ' · ' + key + (loose ? '.looseStyle.' : '.') + k;
-    const name = document.createElement('label');
-    const input = document.createElement(
-      limits && typeof limits === 'object' && !Array.isArray(limits) ? 'select' : 'input',
-    );
-    input.id = (quick ? 'quick-' : 'setting-') + sid;
-    name.htmlFor = input.id;
-    name.textContent =
-      quick && k === 'modelShape' && get()[key].separateLoose ? (loose ? 'Loose model' : 'Whole model') : label;
-    const help = document.createElement('button');
-    help.type = 'button';
-    help.textContent = '(?)';
-    help.title = description;
-    help.className = 'sid';
-    help.setAttribute('aria-label', description);
-    const info = document.createElement('small');
-    info.hidden = true;
-    info.textContent = description;
-    help.onclick = (ev) => {
-      ev.preventDefault();
-      info.hidden = !info.hidden;
-    };
-    name.append(help);
-    wrapper.append(name);
-    const format = (x) =>
-      k === 'chroma' ? (x / 1000).toFixed(3) : k === 'spreadL' ? '±' + x + '%' : x + limits[3];
-    let valueLabel, hex;
-    if (Array.isArray(limits)) {
-      input.type = 'range';
-      [input.min, input.max, input.step] = limits;
-      valueLabel = document.createElement('output');
-      valueLabel.htmlFor = input.id;
-      valueLabel.textContent = format(value);
-      wrapper.append(valueLabel);
-    } else if (limits === 'color') {
-      input.type = 'color';
-      if (painting) {
-        hex = document.createElement('input');
-        hex.className = 'painterHex';
-        hex.setAttribute('aria-label', label + ' hex');
-        hex.value = value.toUpperCase();
-        hex.maxLength = 7;
-        hex.spellcheck = false;
-        hex.onchange = () => {
-          if (/^#[0-9a-f]{6}$/i.test(hex.value)) {
-            input.value = hex.value;
-            input.oninput();
-          } else hex.value = input.value.toUpperCase();
-        };
-        hex.onkeydown = (e) => { if (e.key === 'Enter') hex.blur(); };
-        wrapper.append(hex);
-      }
-    } else if (limits) optionList(input, limits);
-    else input.type = 'checkbox';
-    if (input.type === 'checkbox') input.checked = value;
-    else input.value = value;
-    input.oninput = () => {
-      const v =
-        input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
-      if (k === 'wireMergeSet' && !v) object.wireMergeAcross = false;
-      if (k === 'separateLoose' && v) object.looseStyle ??= copyPieceStyle(object);
-      object[k] = v;
-      if (hex) hex.value = v.toUpperCase();
-      if (valueLabel) valueLabel.textContent = format(v);
-      if (['yaw', 'pitch', 'hyaw', 'hpitch', 'zoom'].includes(k)) resetCamera(key);
-      change(quick && k !== 'separateLoose', key, k);
-      // The closed dialog can still have a profile from a different workspace.
-      if (quick) return;
-      if (k === 'palette' || k === 'separateLoose') build();
-      else dependencies();
-    };
-    wrapper.append(input, info);
-    return wrapper;
-  }
-
-  const navigation = $('appearanceTabs');
-  let page = 'Models';
-  const editors = new Map();
-  const opacity = appearance.filter(([, k]) => ['intact', 'loose', 'separateLoose'].includes(k));
-  const palette = appearance.filter(([, k]) => ['palette', 'colorBy'].includes(k));
-  const shared = appearance.filter(
-    (row) => !opacity.includes(row) && !modelFields.includes(row) && !palette.includes(row),
+function element(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function action(text, run) {
+  const b = element('button', text);
+  b.type = 'button';
+  b.onclick = run;
+  return b;
+}
+function select(label, options, value, change) {
+  const field = element('label', label, 'setting');
+  const input = element('select');
+  optionList(input, options);
+  input.value = value;
+  input.onchange = () => change(input.value);
+  field.append(input);
+  return field;
+}
+function make(item, object, change) {
+  const { id: sid, label, key: k, profile, owner, row, loose } = item;
+  const limits = row[4], value = object[k];
+  const wrapper = document.createElement('div');
+  wrapper.className = 'setting';
+  const description = 'ID ' + sid + ' · ' + (profile || owner) + (loose ? '.looseStyle.' : '.') + k;
+  const name = document.createElement('label');
+  const input = document.createElement(
+    limits && typeof limits === 'object' && !Array.isArray(limits) ? 'select' : 'input',
   );
-  const gridHeading = 'Physical bulk gridlines';
-  function sections(key) {
-    if (painting) return painterSections(key);
-    if (key === 'general') return gaming
-      ? [['Game fields', gameFields], [gridHeading, gameBulkGrid], ['Game view and controls', gameControls]]
-      : [['General', common]];
-    const separate = get()[key].separateLoose;
-    return [
-      ['Piece opacity', gaming ? [...opacity, gameCenters] : opacity],
-      [separate ? 'Whole pieces' : 'Models', modelFields],
-      ...(separate ? [['Loose pieces', modelFields, true]] : []),
-      ...(gaming ? [] : [['Appearance', shared.filter(([, k]) => key !== 'target' || k !== 'hoverRings')]]),
-      ['Palette', gaming ? gamePalette : palette],
-      ['Outlines', outlines.filter((row) => !separate || !outlineFields.includes(row))],
-      ...(separate
-        ? [
-            ['Whole outlines', outlineFields],
-            ['Loose outlines', outlineFields, true],
-          ]
-        : []),
-      ['Merging overlapping outlines', merging],
-      ...(gaming ? [] : [[gridHeading, bulkGrid]]),
-      ...(gaming ? [] : [['4D projection', projection]]),
-    ];
-  }
-  const tabs = {
-    Models: ['Piece opacity', 'Models', 'Whole pieces', 'Loose pieces', 'Appearance'],
-    Palette: ['Palette'],
-    Outlines: ['Outlines', 'Whole outlines', 'Loose outlines', 'Merging overlapping outlines', gridHeading],
-    '4D': ['4D projection'],
+  input.id = 'setting-' + sid;
+  name.htmlFor = input.id;
+  name.textContent = label;
+  const help = document.createElement('button');
+  help.type = 'button';
+  help.textContent = '(?)';
+  help.title = description;
+  help.className = 'sid';
+  help.setAttribute('aria-label', description);
+  const info = document.createElement('small');
+  info.hidden = true;
+  info.textContent = description;
+  help.onclick = (ev) => {
+    ev.preventDefault();
+    info.hidden = !info.hidden;
   };
-  for (const title of Object.keys(tabs)) {
-    const b = document.createElement('button');
-    b.textContent = title;
-    b.onclick = () => {
-      page = title;
-      find.value = '';
-      build();
-      controls.parentElement.scrollTop = 0;
-    };
-    navigation.append(b);
+  name.append(help);
+  wrapper.append(name);
+  const format = (x) =>
+    k === 'chroma' ? (x / 1000).toFixed(3) : k === 'spreadL' ? '±' + x + '%' : x + limits[3];
+  let valueLabel, hex;
+  if (Array.isArray(limits)) {
+    input.type = 'range';
+    [input.min, input.max, input.step] = limits;
+    valueLabel = document.createElement('output');
+    valueLabel.htmlFor = input.id;
+    valueLabel.textContent = format(value);
+    wrapper.append(valueLabel);
+  } else if (limits === 'color') {
+    input.type = 'color';
+    if (owner === 'paint') {
+      hex = document.createElement('input');
+      hex.className = 'painterHex';
+      hex.setAttribute('aria-label', label + ' hex');
+      hex.value = value.toUpperCase();
+      hex.maxLength = 7;
+      hex.spellcheck = false;
+      hex.onchange = () => {
+        if (/^#[0-9a-f]{6}$/i.test(hex.value)) {
+          input.value = hex.value;
+          input.oninput();
+        } else hex.value = input.value.toUpperCase();
+      };
+      hex.onkeydown = (e) => { if (e.key === 'Enter') hex.blur(); };
+      wrapper.append(hex);
+    }
+  } else if (limits) optionList(input, limits);
+  else input.type = 'checkbox';
+  if (input.type === 'checkbox') input.checked = value;
+  else input.value = value;
+  input.oninput = () => {
+    const v =
+      input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
+    if (k === 'wireMergeSet' && !v) object.wireMergeAcross = false;
+    if (k === 'separateLoose' && v) object.looseStyle ??= copyPieceStyle(object);
+    object[k] = v;
+    if (hex) hex.value = v.toUpperCase();
+    if (valueLabel) valueLabel.textContent = format(v);
+    change(k);
+  };
+  wrapper.append(input, info);
+  return wrapper;
+}
+
+function shapeReference(gaming) {
+  const legend = element('section', null, 'shapeReference');
+  const chips = element('div');
+  for (const code of gaming ? gameLetters : Object.keys(shapePalette)) {
+    const chip = element('span', code);
+    const value = gameColors[code];
+    chip.style.setProperty('--swatch', value);
+    chip.title = code + ' · ' + value.toUpperCase();
+    chips.append(chip);
   }
-  function dependencies() {
-    const key = profile.value;
-    if (!painting && (gaming ? key === 'general' : key !== 'general')) {
-      const enabled = (gaming ? get() : get()[key]).bulkGrid;
-      for (const [id] of (gaming ? gameBulkGrid : bulkGrid).slice(1)) {
-        const input = $('setting-' + ((offset[key] || 0) + id));
-        if (input) input.disabled = !enabled;
-      }
-    }
-    if (key === 'general') return;
-    const style = get()[key];
-    const reference = controls.querySelector('.shapeReference');
-    if (reference) reference.hidden = style.colorBy !== 'shape';
-    modelDependencies(style, key, false);
-    if (style.separateLoose) modelDependencies(style.looseStyle, key, true);
-    const mergeAcross = $('setting-' + (offset[key] + 49));
-    if (mergeAcross) {
-      mergeAcross.disabled = !style.wireMergeSet;
-      mergeAcross.checked = style.wireMergeAcross;
-    }
+  legend.append(element('p', gaming
+    ? 'Standard shape colors · D is the right screw and F is the left.'
+    : 'Standard shape colors · Mirror pairs use the displayed J/L, S/Z and F/D motifs.', 'settingNote'), chips);
+  return legend;
+}
+
+export function settingsUI({ sources, workspace, position, poseSet, painted, usePainted, painter }) {
+  const controls = $('controls');
+  const note = (text) => controls.append(element('p', text, 'settingNote'));
+  const state = new Map();
+  function editorState(key) {
+    if (!state.has(key)) state.set(key, {});
+    return state.get(key);
   }
-  function modelDependencies(obj, key, loose) {
-    function control(id) {
-      return $('setting-' + (offset[key] + id + (loose ? looseOffset : 0)));
-    }
-    for (const id of [20, 21, 22, 28]) {
-      const el = control(id);
-      if (el) el.closest('.setting').hidden = obj.modelShape !== 'angular' && !find.value;
-    }
-    const showSolids = obj.modelShape === 'solids' || !!find.value;
-    for (const id of painting ? [24] : [24, 25, 26]) {
-      const el = control(id);
-      if (el) el.closest('.setting').hidden = !showSolids;
-    }
-    if (control(25)) {
-      if (painting) control(25).closest('.setting').hidden =
-        key !== 'empty' && obj.colorBy !== 'uniform' && !find.value;
-      else control(25).disabled = obj.solidMode !== 'uniform';
-    }
-    const editor = editors.get(loose);
-    if (editor) {
-      editor.root.hidden = !showSolids;
-      if (showSolids) editor.draw();
-    }
-    if (control(21)) control(21).disabled = !obj.merge;
-    if (control(28)) control(28).disabled = !obj.merge;
-    if (control(22)) control(22).disabled = !obj.merge || !obj.oRing;
-    if (control(7)) {
-      control(7).disabled = ['gameboy', 'solids'].includes(obj.modelShape);
-      control(7).checked = obj.merge && !control(7).disabled;
-    }
-    if (control(10))
-      control(10).closest('.setting').hidden =
-        obj.modelShape !== 'blocks' && obj.shader !== 'wire' && !find.value;
+  function available(node) {
+    if (!node.route.startsWith('current/')) return true;
+    const id = workspace();
+    return node.owner === 'packing'
+      ? (node.profile === 'explorer' ? id === 'explorer' : id === 'solver')
+      : node.owner === id;
   }
-  function build() {
-    const term = find.value.trim().toLowerCase();
-    if (painting && /^\d{4,5}$/.test(term)) {
-      const base = Math.floor(Number(term) / 1000) * 1000;
-      const scope = painterKeys.find((k) => offset[k] === base);
-      if (scope || base === offset.painter) profile.value = scope || 'general';
+  let colorDraft;
+  // Keep game setup isolated until the rule draft pages own Apply and Start.
+  function rule(item) {
+    $('gameNew').click();
+    const help = document.querySelector('[data-rule-id="' + item.id + '"]');
+    const section = help?.closest('details');
+    if (section) section.open = true;
+    help?.focus();
+  }
+  const browser = settingsBrowser({
+    workspace, mount, rule, available, dirty: () => colorDraft?.dirty(),
+    dispose() { colorDraft = null; state.clear(); sources.clear(); },
+  });
+
+  function current(node, target) {
+    if (!available(node)) {
+      note('Open ' + (node.owner === 'packing' ? node.profile === 'explorer' ? 'Explorer' : 'A to B Solver'
+        : node.owner === 'paint' ? 'Packing Painter' : 'Stack It Up') + ' to edit this puzzle.');
+      return;
     }
-    if (gaming && /^\d{4}$/.test(term)) {
-      const scope = Object.keys(gameNames).find((k) => Math.floor(Number(term) / 1000) === offset[k] / 1000);
-      if (scope || Number(term) >= 7000) profile.value = scope || 'general';
+    const layouts = puzzle.boards.map((b) => b.name);
+    if (node.owner === 'paint') {
+      const { read, edit } = painter();
+      controls.append(select('Physical layout', layouts, read().draft.board,
+        (value) => edit({ ...read().draft, board: Number(value) })));
+      colorDraft = paintColorEditor(painter());
+      controls.append(colorDraft.form);
+      return { reveal() { (target.key === 'paintColor' ? $('paintWell') : controls.querySelector('select')).focus(); },
+        dispose() { colorDraft = null; } };
     }
-    const key = profile.value;
-    const count = key === 'general' ? 0 : get()[key].solids?.length ?? 0;
-    navigation.hidden = key === 'general';
-    for (const b of navigation.children) {
-      b.hidden = (gaming && b.textContent === '4D') ||
-        (painting && ['Palette', '4D'].includes(b.textContent));
-      b.setAttribute('aria-pressed', String(!term && b.textContent === page));
+    if (node.owner === 'game') {
+      note('With For Science enabled, use Game tools to replace Build, Hold or Next.');
+      controls.append(action('Open Game tools', () => { if (browser.close()) $('gameSession').click(); }));
+      return;
     }
-    editors.clear();
-    controls.replaceChildren();
-    if (gaming && key === 'general') {
-      const rules = [...Object.values(gameRuleIds),
-        ...Object.entries(queueIds).map(([letter, id]) => [gamePoolId(id), 'Bag · ' + letter])];
-      const rule = rules.find((row) => row.join(' ').toLowerCase().includes(term));
-      if (rule) {
-        const button = document.createElement('button');
-        button.textContent = term ? 'New game · ' + rule.join(' · ') : 'New game rules and bag';
-        button.onclick = () => {
-          $('preferences').close();
-          $('gameNew').click();
-          if (term) {
-            const help = document.querySelector('[data-rule-id="' + rule[0] + '"]');
-            const section = help?.closest('details');
-            if (section) section.open = true;
-            help?.focus();
-          }
-        };
-        controls.append(button);
+    const read = () => position(node.profile);
+    const index = node.profile === 'target' ? 1 : 0;
+    const layout = select('Physical layout', layouts, read().board, (v) => poseSet(+v, read().rotation, index));
+    const frame = select('Frame', puzzle.rotations.map((_, i) => 'R' + i), read().rotation,
+      (v) => poseSet(read().board, +v, index));
+    controls.append(layout, frame);
+    return { reveal(item) { (item.key === 'board' ? layout : frame).querySelector('select').focus(); } };
+  }
+
+  function mount(node, target, choose, rebuild) {
+    const { owner, profile, route, items } = node;
+    if (route.startsWith('current/')) return current(node, target);
+    if (route === 'rules' || route.startsWith('rules/')) {
+      const active = workspace() === 'game';
+      if (!active) note('Open Stack It Up to edit these rules. Changes to the bag or geometry require a new game.');
+      if (active && route === 'rules') {
+        controls.append(action('New game…', () => { if (browser.close()) $('gameNew').click(); }),
+          action('Current game…', () => {
+            if (!browser.close()) return;
+            $('gameSession').click();
+            $('gameLive').click();
+          }));
       }
-      if (!term || 'live rules for science save load share game'.includes(term)) {
-        const tools = document.createElement('button');
-        tools.textContent = 'Live rules, For Science and saved games';
-        tools.onclick = () => {
-          $('preferences').close();
-          $('gameSession').click();
-        };
-        controls.append(tools);
+      for (const item of items) {
+        const b = action(item.label + ' · #' + item.id, () => choose(item));
+        b.disabled = !active;
+        b.className = 'settingsChild';
+        b.classList.toggle('match', target === item);
+        controls.append(b);
       }
+      return;
     }
-    for (const [heading, fields, loose = false] of sections(key)) {
-      if (key !== 'general' && !term && !tabs[page].includes(heading)) continue;
-      const baseID = (offset[key] || 0) + (loose ? looseOffset : 0);
-      const matches = ([id, k, label, , choices]) =>
-        [
-          String(id + baseID),
-          k,
-          label,
-          heading,
-          ...(typeof choices === 'object' && !Array.isArray(choices) ? Object.values(choices) : []),
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(term);
-      const rows = fields.filter(matches);
-      const paletteHit =
-        heading === 'Palette' &&
-        (generator.some(matches) ||
-          'piece colors palette editor maximize contrast oklab oklch cell colors'.includes(term) ||
-          Array.from({ length: count }, (_, i) => [
-            offset[key] + 100 + pieceSlot(key, i),
-            ...(i < 8 ? [offset[key] + 200 + i] : []),
-          ])
-            .flat()
-            .some((n) => String(n).includes(term)));
-      const solidHit =
-        (fields === modelFields || (painting && key !== 'empty' && heading === 'Models')) &&
-        (!term ||
-          'balls & solids piece models'.includes(term) ||
-          Object.values(solids).some(({ name, group }) => (name + ' ' + group).toLowerCase().includes(term)) ||
-          Array.from({ length: count }, (_, i) => String(baseID + 70 + pieceSlot(key, i))).some((id) => id.includes(term)));
-      if (!rows.length && !paletteHit && !solidHit) continue;
-      const h = document.createElement('h2');
-      h.textContent = heading;
-      controls.append(h);
-      function note(text) {
-        const p = document.createElement('p');
-        p.className = 'settingNote';
-        p.textContent = text;
-        controls.append(p);
+    if (!owner || !items.length && !route.startsWith('appearance/')) return;
+    const source = sources.get(owner);
+    const settings = source.settings, style = profile ? settings[profile] : settings;
+    const painting = owner === 'paint';
+    const editors = new Map();
+    const getObject = (item) => item.commit === 'view' ? source : item.loose ? style.looseStyle : style;
+    const field = (item) => make(item, getObject(item), change);
+    const background = owner !== (['game', 'paint'].includes(workspace()) ? workspace() : 'packing');
+    const warning = $('settingsWarning');
+    if (sources.error(owner)) {
+      warning.textContent = sources.error(owner);
+      warning.hidden = false;
+    }
+    if (background && items.length)
+      note('Editing ' + owners[owner].title + '. Open that workspace to see these changes.');
+    function restoreAfterFailure() {
+      const message = warning.textContent;
+      rebuild();
+      warning.textContent = message;
+      warning.hidden = false;
+    }
+    function change(key) {
+      if (!sources.change(owner, profile, key)) return restoreAfterFailure();
+      if (key === 'separateLoose' || key === 'palette') {
+        rebuild();
+        const item = items.find((x) => x.key === key);
+        $('setting-' + item.id)?.focus({ preventScroll: true });
+      } else dependencies();
+    }
+    function resetGroup(graphics) {
+      const name = graphics ? owners[owner].title + ' graphics' : profile
+        ? node.scope + ' appearance' : owners[owner].title + ' shared settings';
+      const b = action('Reset ' + name, () => {
+        if (!confirm('Reset ' + name + ' to defaults? Puzzle positions will be kept.')) return;
+        if (!sources.reset(owner, graphics ? undefined : profile, graphics)) return restoreAfterFailure();
+        if (graphics) state.clear();
+        else if (profile) state.delete(profile);
+        rebuild();
+      });
+      b.id = graphics ? 'resetAll' : 'resetSettings';
+      b.className = 'settingsReset';
+      controls.append(b);
+    }
+    if (route === 'appearance/paint') {
+      const shape = settings.completed.modelShape;
+      const value = painterKeys.every((key) => settings[key].modelShape === shape) ? shape : 'mixed';
+      const row = select('Model for all three profiles', { mixed: 'Mixed', ...models[0][4] }, value, (v) => {
+        if (v === 'mixed') return;
+        for (const key of painterKeys) settings[key].modelShape = v;
+        change('modelShape');
+      });
+      row.querySelector('option').disabled = true;
+      controls.prepend(row);
+    }
+    if (node.children.length) {
+      if (route === 'appearance/' + owner) resetGroup(true);
+      else if (profile) resetGroup(false);
+      return { reveal() { controls.querySelector('select')?.focus(); } };
+    }
+
+    const generators = [], cells = [];
+    let paintedBox;
+    if (route.endsWith('/models') && !painting)
+      note(owner === 'game' ? 'Active markers use loose opacity. J/L and S/Z each share one style.'
+        : 'A whole piece has four units connected in 4D. It may look split in the physical view.');
+    if (route.endsWith('/bulk'))
+      note('These lines separate the Left and Right cells from the Inner and Outer slices in the physical view.');
+    if (route.endsWith('/outlines'))
+      note('Merge within the same set enables merging across sets. Set model opacity to zero for outlines alone.');
+    for (const loose of [false, true]) {
+      if (loose && !style.separateLoose) continue;
+      const rows = items.filter((item) => !!item.loose === loose);
+      if (!rows.length) continue;
+      if (loose) controls.append(element('h2', 'Loose pieces'));
+      for (const item of rows) {
+        if (item.key === 'cells') cells.push(item);
+        if (!item.row) continue;
+        if (style.separateLoose && !loose && item.key === 'modelShape') controls.append(element('h2', 'Whole pieces'));
+        if (item.row[0] >= 60 && item.row[0] <= 63) generators.push(field(item));
+        else controls.append(field(item));
       }
-      if (painting && heading === 'Appearance')
-        note({
-          completed: 'Four connected hypercubies form a completed piece, even when the physical layout splits it.',
-          incomplete: 'These settings apply to partly painted pieces and disconnected groups of four.',
-          empty: 'Unpainted positions keep this color until you assign a piece ID.',
-        }[key]);
-      if (heading === 'Piece opacity')
-        note(
-          gaming ? 'Active markers use loose opacity. J/L and S/Z each share one style. D and F are the right and left screws.'
-            : 'Whole pieces have four units connected in 4D, even when they span cells or look split in Physical. A turn can make a piece loose.',
-        );
-      controls.append(...(heading === 'Palette' ? fields : rows).map((r) => make(r, key, false, loose)));
-      if (heading === 'Palette' || (painting && key === 'completed' && heading === 'Appearance')) {
-        const legend = document.createElement('section');
-        legend.className = 'shapeReference';
-        const caption = document.createElement('p');
-        caption.className = 'settingNote';
-        caption.textContent = gaming
-          ? 'Standard shape colors · J/L shares orange and S/Z shares green. D is the right screw and F is the left.'
-          : 'Standard shape colors · Mirror pairs use the displayed J/L, S/Z and F/D motifs. Piece ID colors stay saved.';
-        const swatches = document.createElement('div');
-        for (const code of gaming ? gameLetters : Object.keys(shapePalette)) {
-          const chip = document.createElement('span');
-          const value = gameColors[code];
-          chip.style.setProperty('--swatch', value);
-          chip.title = code + ' · ' + value.toUpperCase();
-          chip.textContent = code;
-          swatches.append(chip);
-        }
-        legend.append(caption, swatches);
-        controls.append(legend);
-      }
-      if (solidHit) {
-        const editor = solidEditor(key, get(), change, loose, painting ? paintColors() : undefined);
+      if (rows.some((item) => item.key === 'solids')) {
+        const editor = solidEditor(profile, settings, () => change('solids'), loose,
+          painting ? sources.paintColors() : undefined, editorState(profile + (loose ? '/loose' : '/solid')));
         editors.set(loose, editor);
         controls.append(editor.root);
       }
-      if (heading === 'Palette') {
-        const style = get()[key];
-        const sync = () => {
-          for (const row of fields) {
-            const input = $('setting-' + (offset[key] + row[0]));
-            if (input) input.value = style[row[1]];
-          }
-          change(false, key, 'colorBy');
-          dependencies();
-        };
-        controls.append(
-          paletteEditor(
-            key,
-            get(),
-            generator.map((row) => make(row, key)),
-            sync,
-          ),
-        );
-        const label = document.createElement('h2');
-        label.textContent = 'Cell colors';
-        const box = document.createElement('div');
-        box.className = 'colors';
-        style.cells.forEach((v, i) => {
-          const field = document.createElement('label'),
-            item = document.createElement('input');
-          field.textContent = signed(i);
-          item.type = 'color';
-          item.value = v;
-          item.title = 'Cell ' + signed(i) + ' · ID ' + (offset[key] + 200 + i);
-          item.id = 'setting-' + (offset[key] + 200 + i);
-          item.oninput = () => {
-            style.cells[i] = item.value;
-            change();
-          };
-          field.append(item);
-          box.append(field);
-        });
-        controls.append(label, box);
+    }
+    if (route.endsWith('/palette')) {
+      if (items.some((x) => x.commit === 'session')) {
+        if (!background && position(profile)?.pieceColors) {
+          const label = element('label', 'Use painted colors', 'setting');
+          paintedBox = element('input');
+          paintedBox.type = 'checkbox';
+          paintedBox.oninput = () => usePainted(profile, paintedBox.checked);
+          label.append(paintedBox);
+          controls.prepend(label);
+        } else if (target?.commit === 'session') note('Open a packing with embedded colors on this board first.');
       }
-      if (heading === 'Outlines')
-        note('Silhouettes are independent of block edges. Set model opacity to zero for outlines alone.');
-      if (heading === gridHeading)
-        note('Three lines separate the Left and Right cells from the Inner and Outer slices on the physical puzzle.');
-      if (heading === 'Merging overlapping outlines')
-        note(
-          'Merge within the same set also joins disconnected units. Turn it on to merge across sets. Merge across projected cell views joins overlapping signed cells on one projection.',
-        );
+      if (!painting || profile === 'completed') controls.append(shapeReference(owner === 'game'));
+      if (!painting) {
+        const sync = () => {
+          for (const k of ['palette', 'colorBy']) $('setting-' + items.find((x) => x.key === k).id).value = style[k];
+          change('colorBy');
+        };
+        controls.append(paletteEditor(profile, settings, generators, sync, editorState(profile)));
+        const box = element('div', null, 'colors');
+        for (const { index, id, label } of cells) {
+          const name = element('label', signed(index)), input = element('input');
+          input.type = 'color';
+          input.value = style.cells[index];
+          input.id = 'setting-' + id;
+          input.title = label + ' · ID ' + id;
+          input.oninput = () => { style.cells[index] = input.value; change('cells'); };
+          name.append(input);
+          box.append(name);
+        }
+        controls.append(element('h2', 'Cell colors'), box);
+      }
     }
-    if (!controls.children.length) controls.textContent = 'No settings found in this profile.';
+    if (!profile) resetGroup(false);
     dependencies();
-    if ((gaming || painting) && /^\d{4,5}$/.test(term)) {
-      const item = $('setting-' + term);
-      if (item?.matches('.solidGrid button, .paletteGrid button')) item.click();
-      item?.scrollIntoView({ block: 'nearest' });
+
+    function dependencies() {
+      const reference = controls.querySelector('.shapeReference');
+      if (reference) reference.hidden = style.colorBy !== 'shape';
+      if (paintedBox) paintedBox.checked = painted(profile);
+      for (const item of items) {
+        if (!item.row) continue;
+        const el = $('setting-' + item.id);
+        if (!el) continue;
+        const obj = getObject(item), k = item.key;
+        const row = el.closest('.setting');
+        let disabled = false, hidden = false;
+        if (route.endsWith('/bulk') && k !== 'bulkGrid') disabled = !style.bulkGrid;
+        if (k === 'pulseFragments') disabled = !settings.animate;
+        if (k === 'wireMergeAcross') {
+          disabled = !style.wireMergeSet;
+          el.checked = style.wireMergeAcross;
+        }
+        if (['bevel', 'oRing', 'opening', 'preserveShape'].includes(k)) {
+          hidden = obj.modelShape !== 'angular';
+          disabled = k !== 'bevel' && (!obj.merge || k === 'opening' && !obj.oRing);
+        }
+        if (['solidMode', 'solidColor', 'solidFixed', 'emptySolid'].includes(k))
+          hidden = obj.modelShape !== 'solids';
+        if (k === 'solidColor') disabled = obj.solidMode !== 'uniform';
+        if (k === 'color') hidden = profile !== 'empty' && obj.colorBy !== 'uniform';
+        if (k === 'merge') {
+          disabled = ['gameboy', 'solids'].includes(obj.modelShape);
+          el.checked = obj.merge && !disabled;
+        }
+        if (k === 'edge') hidden = obj.modelShape !== 'blocks' && obj.shader !== 'wire';
+        row.hidden = hidden;
+        el.disabled = disabled;
+        const hex = row.querySelector('.painterHex');
+        if (hex) hex.disabled = disabled;
+      }
+      for (const [loose, editor] of editors) {
+        editor.root.hidden = (loose ? style.looseStyle : style).modelShape !== 'solids';
+        if (!editor.root.hidden) editor.draw();
+      }
+      const result = target?.id && $('setting-' + target.id);
+      if (result && !result.disabled && !result.closest('[hidden]'))
+        controls.querySelector('.settingDependency')?.remove();
     }
-  }
-  function open(key = 'general', section = 'Models') {
-    gaming = !!get().active;
-    painting = !!get().completed;
-    $('preferences').querySelector('h1').textContent = painting ? 'Painter appearance' : 'Settings';
-    optionList(profile, painting ? { ...painterNames, general: 'Painter view' }
-      : gaming ? { general: 'Game', ...gameNames } : { general: 'General', ...names });
-    page = section;
-    profile.value = key;
-    find.value = '';
-    build();
-    $('preferences').showModal();
-    controls.parentElement.scrollTop = 0;
-  }
-  profile.onchange = () => {
-    find.value = '';
-    build();
-    controls.parentElement.scrollTop = 0;
-  };
-  find.oninput = build;
-  $('resetSettings').onclick = () => {
-    const key = profile.value,
-      settings = get();
-    const initial = painting ? painterDefaults() : gaming ? gameDefaults() : defaults();
-    if (key === 'general') {
-      for (const [, k] of painting ? painterCommon : gaming ? gameCommon : common) settings[k] = initial[k];
-      if (gaming || painting) resetCamera(key);
-    } else {
-      settings[key] = initial[key];
-      if (!gaming && !painting) resetCamera(key);
+    function reveal(item) {
+      const el = item.commit === 'session' ? paintedBox : $('setting-' + item.id);
+      if (!el || el.disabled || el.closest('[hidden]')) {
+        let prerequisite;
+        const obj = getObject(item);
+        const base = (offset[profile] || 0) + (item.loose ? looseOffset : 0);
+        if (item.loose && !style.separateLoose) prerequisite = offset[profile] + 27;
+        else if (item.key === 'pulseFragments') prerequisite = 7104;
+        else if (route.endsWith('/bulk')) prerequisite = items[0].id;
+        else if (item.key === 'wireMergeAcross') prerequisite = base + 48;
+        else if (item.key === 'color') prerequisite = base + 2;
+        else if (el?.closest('[hidden]') || item.key === 'merge') prerequisite = base + 18;
+        else if (item.key === 'solidColor') prerequisite = base + 24;
+        else if (item.key === 'opening' && obj.merge) prerequisite = base + 21;
+        else if (item.id) prerequisite = base + 7;
+        const required = settingsById.get(prerequisite);
+        if (required) {
+          const box = element('div', item.label + ' depends on ', 'settingDependency');
+          const link = action(required.label + ' · #' + required.id, () => choose(required));
+          box.append(link);
+          controls.prepend(box);
+          link.focus();
+        }
+        return;
+      }
+      if (el.matches('.solidGrid button, .paletteGrid button')) el.click();
+      (el.closest('.setting') || el).classList.add('match');
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'nearest' });
     }
-    build();
-    change();
-  };
-  return {
-    open,
-    quick(key) {
-      $('quick').replaceChildren(
-        ...opacity.map((row) => make(row, key, true)),
-        make(models[0], key, true),
-        ...(get()[key].separateLoose ? [make(models[0], key, true, true)] : []),
-        make(bulkGrid[0], key, true),
-        ...[...appearance, ...projection]
-          .filter(([, k]) => key !== 'target' || k !== 'hoverRings')
-          .filter(([, k]) =>
-            [
-              'colorBy',
-              'cellLabels',
-              'hoverOutline',
-              'hoverRings',
-              'gap',
-              'distance',
-              'spread',
-              'size',
-              'tray',
-              'xw',
-              'yw',
-              'zw',
-              'cull',
-            ].includes(k),
-          )
-          .map((r) => make(r, key, true)),
-      );
-    },
-  };
+    function reset(item) {
+      const input = $('setting-' + item.id);
+      if (!input || input.disabled) return;
+      if (input.matches('button')) {
+        const obj = getObject(item);
+        if (item.key === 'colors') {
+          input.click();
+          const well = $('colorWell');
+          well.value = item.defaultValue;
+          well.onchange();
+        } else {
+          obj.solids[item.index] = item.defaultValue;
+          change('solids');
+          input.click();
+        }
+      } else {
+        if (input.type === 'checkbox') input.checked = item.defaultValue;
+        else input.value = item.defaultValue;
+        input.oninput();
+      }
+    }
+    return { reveal, reset, dispose() { for (const editor of editors.values()) editor.dispose(); } };
+  }
+  return browser;
 }

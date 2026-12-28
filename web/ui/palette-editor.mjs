@@ -3,7 +3,7 @@ import { closest, darkText, wheel, maximize, lab } from './oklab.mjs';
 import { label as number } from './icons.mjs';
 
 const hexPattern = /^#[\da-f]{6}$/i;
-export function paletteEditor(key, profiles, settings, onChange) {
+export function paletteEditor(key, profiles, settings, onChange, state = {}) {
   const style = profiles[key];
   const count = style.colors.length;
   const label = profiles.active ? (i) => gameLetters[i] : number;
@@ -33,8 +33,8 @@ export function paletteEditor(key, profiles, settings, onChange) {
     hex = el('.hex'),
     keep = el('#keepColor');
   const undo = el('#undoPalette'),
-    history = [];
-  let index = 0;
+    history = state.history ??= [];
+  let index = state.index ?? 0;
   const colors = (source = style) =>
     source.palette === 'custom'
       ? source.colors
@@ -47,7 +47,7 @@ export function paletteEditor(key, profiles, settings, onChange) {
     b.id = 'setting-' + colorId(i);
     b.textContent = label(i);
     b.onclick = () => {
-      index = i;
+      state.index = index = i;
       render();
     };
     el('.paletteGrid').append(b);
@@ -93,14 +93,19 @@ export function paletteEditor(key, profiles, settings, onChange) {
     render();
     onChange();
   }
-  function edit(value) {
+  function edit(value, start = true) {
     const list = colors().slice();
-    if (!hexPattern.test(value) || list[index] === value) return;
-    remember();
+    if (!hexPattern.test(value) || list[index] === value) return false;
+    if (start) remember();
     list[index] = value.toLowerCase();
     apply(list);
+    return true;
   }
-  well.onchange = () => edit(well.value);
+  // Preview every color while the picker is open. One drag uses one Undo.
+  let picking = false;
+  well.oninput = () => { if (edit(well.value, !picking)) picking = true; };
+  well.onchange = () => { edit(well.value, !picking); picking = false; };
+  well.onblur = () => { picking = false; };
   hex.onchange = () => {
     edit(hex.value.trim());
     render();

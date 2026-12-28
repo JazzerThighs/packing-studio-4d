@@ -5,7 +5,7 @@ import { camera } from '../view/geometry.mjs';
 import { paint } from '../view/paint.mjs';
 import { painterNames } from './painter-settings.mjs';
 
-export function solidEditor(key, settings, change, loose = false, paintColors) {
+export function solidEditor(key, settings, change, loose = false, paintColors, state = {}) {
   const root = document.createElement('section'),
     profile = settings[key],
     style = loose ? profile.looseStyle : profile,
@@ -56,7 +56,7 @@ export function solidEditor(key, settings, change, loose = false, paintColors) {
     return { button, canvas };
   });
   function select(i) {
-    selected = i;
+    state.selected = selected = i;
     title.textContent = 'Piece ' + label(i) + ' · ID ' + modelId(i);
     choice.value = style.solids[i];
     tiles.forEach(({ button }, j) => button.setAttribute('aria-pressed', String(i === j)));
@@ -100,6 +100,6 @@ export function solidEditor(key, settings, change, loose = false, paintColors) {
     update(style.solids.map((_, i) => key === 'active' ? 'sphere' : solidDefaults[pieceSlot(key, i)]));
   root.querySelector('#' + id('solidCopy')).onclick = () =>
     update(pieceStyle(settings[source.value], loose ? null : undefined).solids);
-  select(0);
-  return { root, draw };
+  select(state.selected ?? 0);
+  return { root, draw, dispose: () => cancelAnimationFrame(frame) };
 }

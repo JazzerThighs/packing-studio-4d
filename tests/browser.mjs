@@ -224,6 +224,38 @@ const check = async (expr, msg) => {
 };
 const close = (id) => evaluate("document.getElementById('" + id + "').close()");
 const tap = (selector) => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()');
+async function showSetting(id) {
+  if (!(await evaluate("document.getElementById('preferences').open"))) await click('settings');
+  await set('find', '#' + id);
+  await tap('#controls [data-hit="' + id + '"]');
+}
+async function editSetting(id, value) {
+  await showSetting(id);
+  if (value === undefined) await click('setting-' + id);
+  else await set('setting-' + id, value);
+  await tap('#preferences [data-close]');
+}
+async function settingsPage(route) {
+  if (!(await evaluate("document.getElementById('preferences').open"))) await click('settings');
+  await evaluate("document.querySelector('#settingsPath [data-route=\"\"]')?.click()");
+  let path = '';
+  for (const part of route.split('/')) {
+    path = path ? path + '/' + part : part;
+    await tap('#controls button[data-route="' + path + '"]');
+  }
+}
+async function resetAppearance(profile = '') {
+  await settingsPage('appearance/packing' + (profile ? '/' + profile : ''));
+  const selector = profile ? '#resetSettings' : '#resetAll';
+  await evaluate(`(() => {
+    const ask = window.confirm;
+    let prompt;
+    window.confirm = (text) => { prompt = text; return true; };
+    try { document.querySelector('${selector}').click(); } finally { window.confirm = ask; }
+    if (!prompt?.includes('${profile ? 'Explorer appearance' : 'Explorer & Solver graphics'}')) throw Error(prompt);
+  })()`);
+  await tap('#preferences [data-close]');
+}
 // Check canvas pixels as well as button state. A pin must survive pointer
 // leave and another cell's preview without changing the board.
 const label = (name) => '.cellLabels [data-cell=' + name + ']';
@@ -267,7 +299,7 @@ async function chord(...codes) {
 }
 async function keyboardTests() {
   await tap('[data-tab="turns"]');
-  await set('keyboardLayout', 'auto', 'change');
+  await editSetting(115, 'auto');
   await set('blend', 0);
   const moves = () => evaluate("document.getElementById('moves').textContent");
   await press('KeyF');
@@ -308,13 +340,13 @@ async function keyboardTests() {
   await chord('KeyJ');
   await press('KeyE', false);
   assert.equal(await moves(), '4 moves');
-  await set('keyboardLayout', 'rkt', 'change');
+  await editSetting(115, 'rkt');
   await chord('KeyE');
   assert.equal(await moves(), '5 moves');
-  await set('keyboardLayout', 'off', 'change');
+  await editSetting(115, 'off');
   await chord('KeyF', 'KeyK');
   assert.equal(await moves(), '5 moves');
-  await set('keyboardLayout', 'auto', 'change');
+  await editSetting(115, 'auto');
   await click('settings');
   await chord('KeyW', 'KeyI');
   await close('preferences');
@@ -376,8 +408,7 @@ async function testLabels() {
 // Pixel positions used by the drag and silhouette tests assume this camera.
 // Exercise a known view even when the published defaults hide the +W tray.
 async function referenceProjection(firstSetting = 1030) {
-  await click('modelsButton');
-  await tap('#appearanceTabs button:nth-child(4)');
+  await showSetting(firstSetting);
   const reference = [10, 4.2, 79, true, 0, 0, 0, true, 40, 32];
   for (const [i, value] of reference.entries()) {
     const id = 'setting-' + (firstSetting + i);
@@ -498,7 +529,7 @@ async function testPiecePresentation() {
     'Demo spin keeps a partly unfolded puzzle in frame',
   );
   await resize(320, 680);
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   await set('setting-1018', 'angular');
   if (!(await evaluate("document.getElementById('setting-1027').checked"))) await click('setting-1027');
   await set('setting-1318', 'solids');
@@ -510,10 +541,10 @@ async function testPiecePresentation() {
   await click('setting-1027');
   await click('setting-1027');
   await check("document.querySelector('#setting-1318').value==='solids'", 'Reactivate saved loose style');
-  await click('resetSettings');
+  await resetAppearance('explorer');
   await close('preferences');
-  const pinned = await evaluate("document.getElementById('keepView').ariaPressed==='true'");
-  if (!pinned) await click('keepView');
+  const pinned = await evaluate("document.querySelector('#workspace').classList.contains('keepView')");
+  if (!pinned) await editSetting(119);
   await tap('[data-tab="turns"]');
   await evaluate('window.scrollTo(0,document.documentElement.scrollHeight)');
   await delay(130);
@@ -530,25 +561,25 @@ async function testPiecePresentation() {
   await tap('#magnet button:enabled');
   await check("document.getElementById('moves').textContent==='1 move'", 'Move while the Explorer is pinned');
   await click('undo');
-  if (!pinned) await click('keepView');
+  if (!pinned) await editSetting(119);
   await tap('[data-tab="pieces"]');
   await evaluate('window.scrollTo(0,0)');
   await resize(1440, 900);
 }
 async function testShapeRules() {
   await set('mode', 'explorer', 'change');
-  await click('graphics');
+  await resetAppearance();
   await click('files');
   await click('shapeExample');
   await set('shapeRule', 'extrinsic', 'change');
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   const preserve = await evaluate(
     "import('./ui/startup-defaults.mjs').then(m=>m.defaults().explorer.preserveShape)",
   );
   assert.equal(await evaluate("document.getElementById('setting-1028').checked"), preserve);
   if (!preserve) await click('setting-1028');
   await close('preferences');
-  await tap('[data-focus="solo"]');
+  await editSetting(1003, 'solo');
   await check("document.getElementById('shape').textContent==='J / L'", 'Example starts at the grid elbow');
   const pixels = () => evaluate("document.querySelector('.scene').toDataURL()");
   const elbow = await pixels();
@@ -593,7 +624,7 @@ async function testShapeRules() {
     'Folded square at a fin',
   );
   const split = await pixels();
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   await check("document.getElementById('setting-1028').checked", 'Tengen fold preservation stays enabled');
   await click('setting-1028');
   await close('preferences');
@@ -671,8 +702,125 @@ const onScreen = `(el) => {
     r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 &&
     el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
 }`;
+async function testSettingsBrowser() {
+  const saved = () => evaluate('JSON.stringify({...localStorage})');
+  const before = await saved();
+  const rect = () => evaluate("document.querySelector('#preferences').getBoundingClientRect().toJSON()");
+  await click('settings');
+  await check(`(() => {
+    const win = document.querySelector('#preferences');
+    const backdrop = getComputedStyle(win, '::backdrop');
+    return win.open && backdrop.backgroundColor === 'rgba(0, 0, 0, 0)' && backdrop.backdropFilter === 'none' &&
+      document.querySelector('#settingsNav').offsetWidth && document.querySelectorAll('#controls .settingsChild').length === 6;
+  })()`, 'Unobscured puzzle and desktop navigation');
+  await screenshot('settings-home');
+  const start = await rect();
+  await check("document.querySelectorAll('.settingsShortcuts button').length===3", 'Visible game profiles on Home');
+  await tap('.settingsShortcuts [data-route="appearance/game/active"]');
+  await check("!!document.querySelector('#controls [data-route=\"appearance/game/active/models\"]')", 'Active shortcut');
+  await chord('Escape');
+  await evaluate("document.querySelector('#settingsTitle').focus()");
+  for (const type of ['keyDown', 'keyUp'])
+    await call('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', modifiers: 8 });
+  assert.equal((await rect()).x, start.x - 48);
+  const resetPosition = () => evaluate("document.querySelector('#settingsTitle').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+  await resetPosition();
+  assert.equal((await rect()).x, start.x);
+  async function moveTitle(dx, dy) {
+    const title = await evaluate("document.querySelector('#settingsTitle').getBoundingClientRect().toJSON()");
+    for (const type of ['mousePressed', 'mouseMoved', 'mouseReleased']) {
+      const move = type !== 'mousePressed';
+      await call('Input.dispatchMouseEvent', {
+        type, x: title.x + 60 + (move ? dx : 0), y: title.y + 10 + (move ? dy : 0),
+        button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: move ? 0 : 1,
+      });
+    }
+  }
+  await moveTitle(-470, 65);
+  const moved = await rect();
+  assert(Math.abs(moved.x - start.x + 470) < 2 && Math.abs(moved.y - start.y - 65) < 2);
+  await tap('#preferences [data-close]');
+  await click('settings');
+  assert.equal((await rect()).x, moved.x);
+  assert.equal((await rect()).y, moved.y);
+  await set('find', 'bulk');
+  await check(`[1054,2054,3054,7054,12054].every(id=>document.querySelector('[data-hit="'+id+'"]')) &&
+    !document.querySelector('#controls input')`, 'Search all owners without mounting editors');
+  await evaluate("document.querySelector('[data-hit=\"12054\"]').focus()");
+  await tap('[data-hit="12054"]');
+  await check("document.activeElement.id==='setting-12054' && !document.querySelector('#painter .viewport')",
+    'An unopened owner has editable preferences without a draft');
+  assert.equal((await rect()).left, moved.left);
+  await chord('Escape');
+  await check("document.querySelector('#find').value==='bulk' && document.activeElement.dataset.hit==='12054'",
+    'Back restores the search hit');
+  await chord('Escape');
+  await check("!document.querySelector('#find').value && document.querySelector('#preferences').open", 'Escape clears the search');
+  await showSetting(1318);
+  await check("!!document.querySelector('.settingDependency button') && !document.querySelector('#setting-1318')",
+    'A search never enables a separate loose style');
+  await tap('.settingDependency button');
+  await check("document.activeElement.id==='setting-1027' && !document.activeElement.checked", 'Reveal the prerequisite');
+  await showSetting(6102);
+  await check("document.querySelectorAll('.paletteEditor').length===1 && location.hash==='#game'", 'Open one editor in place');
+  await click('settingsNavToggle');
+  assert((await rect()).width < moved.width);
+  await screenshot('settings-drag');
+  await click('settingsNavToggle');
+  await moveTitle(1000, 800);
+  await resize(970, 590);
+  const clamped = await rect();
+  assert(clamped.x >= 0 && clamped.right <= 971 && clamped.y >= 0 && clamped.bottom <= 591);
+  for (const [w, h] of [[320,568],[568,320]]) {
+    await resize(w, h);
+    await check(`!document.querySelector('#settingsNav').offsetWidth &&
+      ['#settingsBack','#settingsHandle [data-close]','#find'].every(s => (${onScreen})(document.querySelector(s))) &&
+      ['#preferences','#controls','#preferences .scroll'].every(s=>{
+        const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1;
+      })`, 'Phone navigation and palette at ' + w);
+    await screenshot('settings-' + w);
+  }
+  await resize(1440, 900);
+  await resetPosition();
+  await tap('#preferences [data-close]');
+  await wait("document.activeElement.id==='settings'", 'Closing restores focus to the shared gear');
+  assert.equal(await saved(), before, 'No writes while visiting settings from a direct game launch');
+  await click('settings');
+  await check("document.getElementById('setting-6102') && !document.querySelector('#boards .viewport')",
+    'Reopen the last page without initializing packings');
+  await showSetting(7120);
+  await set('setting-7120', 54);
+  await call('Input.dispatchKeyEvent', { type:'keyDown', key:'Backspace', code:'Backspace', modifiers:1 });
+  await call('Input.dispatchKeyEvent', { type:'keyUp', key:'Backspace', code:'Backspace' });
+  await check("document.querySelector('#setting-7120').value==='28'", 'Alt + Backspace resets the focused setting');
+  await tap('#preferences [data-close]');
+  await editSetting(12055, 2.5);
+  await check("!localStorage.getItem('packing-studio-4d.paint.v1') && !localStorage.getItem('packing-studio-4d.v1')",
+    'No partial draft or packing save after an inactive edit');
+  console.log('PASS: draggable settings, constrained resize, responsive pages, search, default reset and focus');
+}
 async function testPainterTargets() {
   await set('mode', 'paint', 'change');
+  await showSetting(12055);
+  await check("document.getElementById('setting-12055').valueAsNumber===2.5", 'Painter adopts staged settings');
+  await checkBulkToggle('setting-12054', '#painter .scene');
+  await check("!localStorage.getItem('packing-studio-4d.paint.v1.settings.v1')", 'Painter removes staged preferences after a full save');
+  await settingsPage('current/paint');
+  const initial = await evaluate("document.getElementById('paintHex').value");
+  await set('paintHex', '#102030');
+  await evaluate(`(() => {
+    const ask = window.confirm;
+    window.confirm = () => false;
+    try { document.querySelector('#preferences [data-close]').click(); } finally { window.confirm = ask; }
+  })()`);
+  await check("document.getElementById('preferences').open && document.getElementById('paintHex').value==='#102030'",
+    'Declining discard preserves unapplied document colors');
+  await tap('#paintColorForm .primary');
+  await tap('#preferences [data-close]');
+  await check("JSON.parse(localStorage.getItem('packing-studio-4d.paint.v1')).pieceColors[0]==='#102030'",
+    'Apply commits a painted color through Painter');
+  await click('paintUndo');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('packing-studio-4d.paint.v1')).pieceColors[0]"), initial);
   // A transparent sizing box can swallow every gesture even when the
   // renderer's own polygon hit tests work. Check the browser's target.
   for (const [width, height] of [[1280, 720], [390, 844]]) {
@@ -698,7 +846,7 @@ async function checkGameHud(label) {
     const next = [...document.querySelectorAll('#gameNext li')];
     return page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight &&
       board.left === 0 && board.height >= 175 && board.width >= 260 &&
-      ['gameBuild','gameHold','gameScore','gameUndo','gameLarge','gamePhysical','gameProjection','gameLayers','gameSplit']
+      ['gameBuild','gameHold','gameScore','gameUndo','settings','gamePhysical','gameProjection','gameLayers']
         .every(id => shown(document.getElementById(id))) &&
       next.length === 5 && next.every(el => shown(el) && el.querySelector('canvas') &&
         [...el.querySelectorAll('canvas')].every(shown));
@@ -721,32 +869,33 @@ async function checkBulkToggle(id, selector, other = '') {
 }
 async function testGameBulkGrid() {
   const field = (name) => '#gameBoards [data-field=' + name + '] .scene';
-  await click('gameSettings');
+  // Compare static pixels without sampling two different points of a pulse.
+  await editSetting(7024);
+  await showSetting(7009);
   await click('setting-7009');
-  await set('find', 'bulk');
+  await showSetting(7058);
   await checkBulkToggle('setting-7058', field('combined'));
   await click('setting-7054');
   await check("document.querySelector('#setting-7055').disabled && document.querySelector('#setting-7059').disabled",
     'Game master switch disables just the bulk settings');
   await click('setting-7054');
-  await set('find', '');
+  await showSetting(7009);
   await click('setting-7009');
   await close('preferences');
-  await click('gameSplit');
-  await click('gameSettings');
+  await editSetting(7006);
+  await showSetting(7059);
   await checkBulkToggle('setting-7059', field('active'), field('stack'));
   await checkBulkToggle('setting-7060', field('stack'), field('active'));
   await close('preferences');
-  await click('gameSplit');
+  await editSetting(7006);
+  await editSetting(7024);
   console.log('PASS: physical bulk with the slot grid off and independent split fields');
 }
 async function testSolverBulkGrid() {
   const start = '#boards .viewport:first-child .scene', target = '#boards .viewport:last-child .scene';
-  await click('modelsButton');
-  await set('profile', 'start', 'change');
-  await tap('#appearanceTabs button:nth-child(3)');
+  await showSetting(2054);
   await checkBulkToggle('setting-2054', start, target);
-  await set('profile', 'target', 'change');
+  await showSetting(3054);
   await checkBulkToggle('setting-3054', target, start);
   await close('preferences');
   console.log('PASS: independent physical bulk on Start A and Target B');
@@ -759,7 +908,7 @@ async function testGameHud() {
   await check(`document.querySelector('#gameBoards').clientWidth >= innerWidth * .7 &&
     document.querySelector('#gameBoards').clientHeight >= innerHeight * .85`, 'Board fills the desktop workspace');
   await screenshot('hudDesktop');
-  await click('gameLarge');
+  await editSetting(7025);
   await checkGameHud('Compact HUD keeps the queue in the title bar');
   await check(`document.querySelector('#gameBoards').clientWidth === innerWidth &&
     !document.querySelector('#gameTools').offsetHeight`, 'Compact HUD uses the whole width');
@@ -769,8 +918,8 @@ async function testGameHud() {
   await check("document.querySelector('#gameHeld canvas') && document.querySelector('#gameHold').disabled",
     'Compact Hold keeps the original preview');
   await click('gameUndo');
-  await chord('Escape');
-  await check("document.querySelector('#gameLarge').getAttribute('aria-pressed')==='false'", 'Escape restores tools');
+  await editSetting(7025);
+  await check("!document.querySelector('#game').classList.contains('expanded')", 'Full HUD restores tools');
   for (const [w,h] of [[1024,768], [568,320], [390,844], [320,568]]) {
     await resize(w,h);
     await checkGameHud('Full HUD at ' + w + ' × ' + h);
@@ -786,9 +935,9 @@ async function testGameHud() {
   await checkGameHud('Layer map keeps all five previews');
   await tap('#gamePanels [data-panel=turns]');
   await click('gamePhysical');
-  await click('gameLarge');
+  await editSetting(7025);
   await checkGameHud('Compact phone queue');
-  await click('gameLarge');
+  await editSetting(7025);
   await resize(1440,900);
   assert.equal(await queue(), before, 'HUD changes preserve the current deal, Hold and score');
 }
@@ -894,12 +1043,12 @@ async function testFaceTurns() {
   await mouse('mouseMoved', 0, -82);
   assert.equal(await guides(), 'held');
   await mouse('mouseReleased', 0, 0);
-  await click('gameSettings');
+  await showSetting(7122);
   await click('setting-7122');
   await close('preferences');
   await hover(0.645, 0.65);
   assert.equal(await guides(), 'XYZ', 'Disabling the face limit restores all three axes');
-  await click('gameSettings');
+  await showSetting(7122);
   await click('setting-7122');
   await close('preferences');
   console.log('PASS: Right cell face selection, locked ring and three-axis override');
@@ -922,8 +1071,10 @@ async function testLiveTurns(positions) {
     await mouse('mousePressed');
     return { move: (dy) => mouse('mouseMoved', dy), release: (dy) => mouse('mouseReleased', dy) };
   }
-  await click('gameSettings');
+  await editSetting(7024);
+  await showSetting(7051);
   for (const id of [7051, 7052]) await click('setting-' + id);
+  await showSetting(7120);
   await check("document.querySelector('#setting-7120').value==='28' && document.querySelector('#setting-7121').value==='28'",
     'Both snap angles default to 28 degrees');
   await close('preferences');
@@ -951,7 +1102,7 @@ async function testLiveTurns(positions) {
   await pointer.release(95);
   await wait(rest, 'Escape cancels the captured turn');
   assert.deepEqual(await positions('moving'), original);
-  await click('gameSettings');
+  await showSetting(7120);
   await set('setting-7120', 85);
   await close('preferences');
   pointer = await grab();
@@ -959,7 +1110,7 @@ async function testLiveTurns(positions) {
   await pointer.release(95);
   await wait(rest, 'Configured higher snap angle rejects the same drag');
   assert.deepEqual(await positions('moving'), original);
-  await click('gameSettings');
+  await showSetting(7120);
   await set('setting-7120', 28);
   await close('preferences');
   pointer = await grab();
@@ -993,9 +1144,10 @@ async function testLiveTurns(positions) {
     assert.deepEqual(await positions('moving'), original);
   }
   await set('gameBlend', 0);
-  await click('gameSettings');
+  await showSetting(7051);
   for (const id of [7051, 7052]) await click('setting-' + id);
   await close('preferences');
+  await editSetting(7024);
   console.log('PASS: live physical, projection and +W drag, return, cancellation, threshold setting and snap');
 }
 
@@ -1048,32 +1200,31 @@ async function testGameViews(positions) {
     return true;
   })()`, 'Stack, Released and overlapping Active units keep independent meshes and hit regions');
 
-  await click('gameSettings');
-  await set('find', '4018');
+  await showSetting(4018);
   await check(`document.querySelector('#setting-4018').value==='solids' &&
     document.querySelector('label[for=setting-4018] .sid').title.includes('4018')`, 'Active model setting');
   await set('setting-4018', 'blocks');
-  await set('find', '5018');
+  await showSetting(5018);
   await set('setting-5018', 'gameboy');
-  await set('find', '6018');
+  await showSetting(6018);
   await check("document.querySelector('#setting-6018').value==='angular'", 'Independent Stack model');
-  await set('find', '4018');
+  await showSetting(4018);
   await check("document.querySelector('#setting-4018').value==='blocks'", 'Independent Active model');
   await set('setting-4018', 'solids');
-  await set('find', '5018');
+  await showSetting(5018);
   await check("document.querySelector('#setting-5018').value==='gameboy'", 'Independent Released model');
-  await set('find', '4079');
+  await showSetting(4079);
   await check(`document.querySelectorAll('#controls .solidGrid button').length===8 &&
     document.querySelector('#setting-4079').getAttribute('aria-pressed')==='true' &&
     document.querySelector('#setting-4079').textContent==='I'`, 'Resolve I by its solid ID');
-  await set('find', '6109');
+  await showSetting(6109);
   await check(`document.querySelectorAll('#controls .paletteGrid button').length===8 &&
     document.querySelector('#setting-6102').textContent==='J/L' &&
     document.querySelector('#setting-6104').textContent==='S/Z' &&
     document.querySelector('#setting-6109').textContent==='I'`, 'One palette entry per planar family');
   await click('evenPalette');
   await click('undoPalette');
-  await set('find', '7012');
+  await showSetting(7012);
   for (const plane of ['XZ', 'XW', 'YZ', 'YW', 'ZW', 'XY']) {
     await set('setting-7012', plane);
     assert.deepEqual(await positions('moving'), original);
@@ -1081,14 +1232,13 @@ async function testGameViews(positions) {
       new Set([...document.querySelectorAll('#gameMap .slot')].map(el=>el.dataset.position)).size===80`,
       'Map plane ' + plane);
   }
-  await set('find', '7104');
+  await showSetting(7104);
   await click('setting-7104');
   await evaluate("document.querySelector('#find').focus()");
   await chord('KeyV','KeyI');
   await chord('KeyH');
   await check("document.querySelector('#gameUndo').disabled", 'Keyboard focus belongs to settings');
-  await set('find', '8102');
-  await tap('#controls button');
+  await showSetting(8102);
   await check(`document.querySelector('#gameSetup').open && document.activeElement.dataset.ruleId==='8102'`,
     'Game rule search focuses priority help');
   await tap('[data-rule-id="8102"]');
@@ -1136,7 +1286,7 @@ async function testGameViews(positions) {
   await chord('Digit1', 'Digit2', 'KeyD', 'KeyI');
   await check("document.querySelector('#gameMoves').textContent==='1'", 'Wide grip is one move');
   await click('gameUndo');
-  await click('gameSplit');
+  await editSetting(7006);
   await check(`document.querySelectorAll('#gameBoards .scene').length===2 &&
     ${drawn('#gameBoards [data-field=active] .tray canvas')} &&
     ${drawn('#gameBoards [data-field=stack] .tray canvas')}`, 'Both split fields own a +W inset');
@@ -1145,21 +1295,21 @@ async function testGameViews(positions) {
   await checkGameHud('Split projection and full queue on a short phone');
   await labelsFit('#gameBoards [data-field=active] .cellLabels');
   await labelsFit('#gameBoards [data-field=stack] .cellLabels');
-  await click('gameLarge');
+  await editSetting(7025);
   await resize(320, 740);
   await checkGameHud('Split projection with compact HUD');
   await check(`document.documentElement.scrollWidth<=innerWidth && ${clean} &&
     [...document.querySelectorAll('#gameBoards .scene')].every(c=>c.offsetWidth && c.offsetHeight)`,
     'Expanded split projection fits at 320 px');
-  await click('gameSettings');
-  await set('profile', 'active', 'change');
+  await showSetting(4018);
   await check("document.querySelector('#controls').scrollWidth<=document.querySelector('#controls').clientWidth+1",
     'Game settings fit at 320 px');
   await close('preferences');
   await resize(1440, 900);
-  await click('gameLarge');
-  await click('gameSplit');
+  await editSetting(7025);
+  await editSetting(7006);
 
+  await showSetting(7023);
   // Inject a staging failure before presentation. Keep both visible images
   // and offer a retry, just as in a temporarily lost canvas context.
   await check(`(() => {
@@ -1175,15 +1325,15 @@ async function testGameViews(positions) {
         }
         return clear.apply(this,args);
       };
-      document.querySelector('#gameLabels').click();
+      document.querySelector('#setting-7023').click();
       return failed && before===frames() && !!document.querySelector('#gameBoards .retryFrame');
     } finally {proto.clearRect=clear}
   })()`, 'Failed frame retains the board and +W');
+  await close('preferences');
   await tap('#gameBoards .retryFrame');
   await wait(clean, 'game frame retry');
-  await click('gameLabels');
-  await click('gameSettings');
-  await set('find', '7104');
+  await editSetting(7023);
+  await showSetting(7104);
   await click('setting-7104');
   await close('preferences');
   await check(`(() => {
@@ -1203,9 +1353,7 @@ async function testGameViews(positions) {
   console.log('PASS: game meshes, folds, grips, mouse, touch, +W, split fields, settings and interrupted frames');
 }
 async function testGameResolution(positions, turn) {
-  await click('gameSettings');
-  await set('find', '8135');
-  await tap('#controls button');
+  await showSetting(8135);
   await check(`document.querySelector('#gameReleaseRules').open &&
     document.activeElement.dataset.ruleId === '8135'`, 'Rule search opens folded release options');
   await close('gameSetup');
@@ -1257,14 +1405,14 @@ async function testGameResolution(positions, turn) {
   await turn(3, 1, 3);
   await check(`document.querySelector('#gameMessage.blocked')?.textContent.includes('R1') &&
     document.querySelectorAll('#gameMap .slot.blocked').length === 4`, 'Split I identifies the blocking group');
-  await click('gameSplit');
+  await editSetting(7006);
   await set('gameBlend', 1000);
   await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'split released group in projection');
   await screenshot('releasedSplit');
   await click('gameUndo');
   assert.deepEqual(await positions('released'), piece);
   await check("!document.querySelector('#gameMessage.blocked')", 'Undo restores a valid released shape');
-  await click('gameSplit');
+  await editSetting(7006);
   await set('gameBlend', 0);
 
   // Seven hooks fill +W. The fifth leaves one unit at 33, which slides to 59,
@@ -1325,6 +1473,7 @@ async function testGame() {
     `Array.from(document.querySelectorAll('#gameMap .slot.${cls}'), e => Number(e.dataset.position)).sort((a,b) => a-b)`,
   );
   const active = await positions('moving');
+  await testSettingsBrowser();
   await testGameHud();
   await testGameBulkGrid();
   await chord('KeyH');
@@ -1433,14 +1582,14 @@ async function testGame() {
     'The I locks exactly once and clears the old guide',
   );
   await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'I locks in Physical');
-  await click('gameSplit');
+  await editSetting(7006);
   await screenshot('gameLocked');
   await set('gameBlend', 1000);
   await check(`document.querySelectorAll('#gameBoards .tray:not([hidden])').length===2 &&
     !document.querySelector('#gameBoards .retryFrame')`, 'Projected Stack and Active after the lock');
   await screenshot('gameLockedProjection');
   await set('gameBlend', 550);
-  await click('gameSplit');
+  await editSetting(7006);
   await check("!document.querySelector('#gameBoards .retryFrame')", 'Combined fold after the lock');
   await set('gameBlend', 0);
   assert.deepEqual(await positions('fixed'), [31, 57, 66, 75]);
@@ -1476,11 +1625,11 @@ async function testGame() {
   await turn(2, 2, 5);
   await turn(3, 3, 3);
   await check("!document.querySelector('#gameChoose').hidden", 'A tie still allows turns');
-  await click('gameLarge');
+  await editSetting(7025);
   await click('gameChoose');
   await checkGameHud('Queue stays visible during a compact placement choice');
   await check(`(${onScreen})(document.querySelector('#gameConfirm'))`, 'Compact HUD keeps placement actions accessible');
-  await click('gameLarge');
+  await editSetting(7025);
   await tap('#gameChoices button:nth-child(2)');
   const wanted = await positions('target');
   assert.equal(wanted.length, 4);
@@ -1530,14 +1679,16 @@ try {
     "document.getElementById('demoPause').textContent==='Resume'&&!document.getElementById('demoBar').hidden",
     'Pause Demo during generation',
   );
-  const wasHighlighted = await evaluate("document.getElementById('demoHighlight').ariaPressed");
-  await click('demoHighlight');
-  assert.notEqual(await evaluate("document.getElementById('demoHighlight').ariaPressed"), wasHighlighted);
+  await showSetting(118);
+  const wasHighlighted = await evaluate("document.getElementById('setting-118').checked");
+  await click('setting-118');
+  assert.notEqual(await evaluate("document.getElementById('setting-118').checked"), wasHighlighted);
   await check(
     "document.getElementById('demoPause').textContent==='Resume'",
     'Toggle highlighting without interrupting Demo',
   );
-  await click('demoHighlight');
+  await click('setting-118');
+  await close('preferences');
   await evaluate(`(()=>{
     document.getElementById('demoPause').click();
     document.getElementById('demoStop').click();
@@ -1581,11 +1732,13 @@ try {
   }
   await set('blend', 0);
   await tap('[data-tab="view"]');
-  await checkBulkToggle('quick-1054', '#boards .scene');
+  await showSetting(1054);
+  await checkBulkToggle('setting-1054', '#boards .scene');
+  await close('preferences');
   await tap('[data-tab="pieces"]');
   await testPiecePresentation();
   await referenceProjection();
-  if (!startup.explorer.cellLabels) await click('cellLabels');
+  if (!startup.explorer.cellLabels) await editSetting(1023);
   await testLabels();
   await keyboardTests();
   await dragPiece('.viewport:first-child .scene', 'physical drag');
@@ -1607,9 +1760,9 @@ try {
   );
   await tap(label('Outer'));
   await evaluate('delete window.beforeTray');
-  await click('cellLabels');
+  await editSetting(1023);
   await check(
-    "!document.querySelector('.cellLabels') && document.getElementById('cellLabels').ariaPressed==='false'",
+    "!document.querySelector('.cellLabels')",
     'Disable Explorer labels',
   );
   await dragPiece('.viewport:first-child .scene', 'projected drag');
@@ -1617,14 +1770,17 @@ try {
   await check("!document.querySelector('.tray').hidden", 'missing +W cell');
   await tap('[data-tab="view"]');
   const changedDistance = startup.target.distance === 12 ? 13 : 12;
-  await check("!document.getElementById('quick-1023').checked", 'View mirrors toolbar toggle');
-  await click('quick-1023');
-  await set('quick-1030', changedDistance);
-  await set('quick-1034', 15);
+  await showSetting(1023);
+  await check("!document.getElementById('setting-1023').checked", 'Explorer labels stay disabled');
+  await click('setting-1023');
+  await showSetting(1030);
+  await set('setting-1030', changedDistance);
+  await set('setting-1034', 15);
+  await close('preferences');
   await screenshot('view');
   await click('layers');
   await check(
-    "!document.querySelector('.cellLabels') && document.getElementById('labelControls').hidden",
+    "!document.querySelector('.cellLabels')",
     'No labels in layers',
   );
   await check(
@@ -1636,8 +1792,9 @@ try {
     "document.querySelectorAll('.viewport:first-child .layers button').length===80",
     'physical layers must show 80 units',
   );
-  await click('settings');
+  await showSetting(104);
   await click('setting-104');
+  await showSetting(107);
   await set('setting-107', 25);
   await close('preferences');
   await click('projection');
@@ -1665,8 +1822,8 @@ try {
   await click('shapeLock');
   await click('explode');
   await click('pieceNext');
-  await tap('[data-focus="ghost"]');
-  await click('cellLabels');
+  await editSetting(1003, 'ghost');
+  await editSetting(1023);
   await delay(260);
   const priorName = await evaluate("document.getElementById('name').textContent");
   await call('Page.reload', { ignoreCache: true });
@@ -1684,20 +1841,19 @@ try {
   await click('undo');
   await check("document.getElementById('moves').textContent==='1 move'", 'undo after reload');
   await click('reset');
-  await click('settings');
-  await set('profile', 'explorer', 'change');
+  await showSetting(1003);
   await screenshot('settings');
   await check("document.getElementById('setting-1003').value==='ghost'", 'reload selection preference');
   await check(
     "!document.getElementById('setting-1023').checked && !document.querySelector('.cellLabels')",
     'Reload saved cell label preference',
   );
-  await tap('#appearanceTabs button:nth-child(4)');
+  await showSetting(1030);
   await check(
     `document.getElementById('setting-1030').valueAsNumber===${changedDistance}`,
     'reload projection preference',
   );
-  await set('profile', 'target', 'change');
+  await showSetting(3030);
   await check(
     `document.getElementById('setting-2030')===null&&document.getElementById('setting-3030').valueAsNumber===${startup.target.distance}`,
     'independent profiles',
@@ -1742,8 +1898,8 @@ try {
   await click('swap');
   await set('mode', 'solver', 'change');
   await delay(150);
-  if (!startup.target.cellLabels) await click('targetLabels');
-  if (!startup.start.cellLabels) await click('cellLabels');
+  if (!startup.target.cellLabels) await editSetting(3023);
+  if (!startup.start.cellLabels) await editSetting(2023);
   await set('blend', 0);
   await testSolverBulkGrid();
   await labelsFit('.viewport:first-child .cellLabels');
@@ -1756,22 +1912,22 @@ try {
     'Pin on Target B leaves Start A active and untouched',
   );
   await evaluate('delete window.beforeStart');
-  await click('targetLabels');
+  await editSetting(3023);
   await check(
     "!document.querySelector('.viewport:last-child .cellLabels') && document.querySelector('.viewport:first-child .highlight')?.dataset.cell==='Up'",
     'Disable only Target B labels',
   );
-  await click('targetLabels');
+  await editSetting(3023);
   await check(
     "!document.querySelector('.viewport:last-child .cellLabels .highlight')",
     'Hiding B labels clears its pin',
   );
-  await click('cellLabels');
+  await editSetting(2023);
   await check(
     "!document.querySelector('.viewport:first-child .cellLabels') && document.querySelector('.viewport:last-child .cellLabels')",
     'Disable only Start A labels',
   );
-  await click('cellLabels');
+  await editSetting(2023);
   await click('bTab');
   await referenceProjection(3030);
   await set('blend', 1000);
@@ -1791,13 +1947,13 @@ try {
   await tap(label('Inner'));
   await click('aTab');
   await check(
-    "document.getElementById('cellLabels').offsetWidth>0 && !document.getElementById('targetLabels').offsetWidth",
-    'Only A toggle on mobile Start A',
+    "document.getElementById('settings').offsetWidth>0",
+    'Settings available on mobile Start A',
   );
   await labelsFit();
-  await click('cellLabels');
+  await editSetting(2023);
   await check("!document.querySelector('.viewport:first-child .cellLabels')", 'Disable mobile A labels');
-  await click('cellLabels');
+  await editSetting(2023);
   await resize(1280, 720);
   await set('blend', 0);
   await screenshot('solver');
@@ -1857,29 +2013,37 @@ try {
   );
   await set('mode', 'explorer', 'change');
   await tap('[data-tab="pieces"]');
-  await click('graphics');
+  await resetAppearance();
   await referenceProjection();
   await click('reset');
   await click('physical');
-  await click('paletteButton');
+  await settingsPage('appearance/packing/explorer/palette');
   await resize(320, 820);
   await screenshot('palette320');
   const noOverflow =
     "Array.from(document.querySelectorAll('#preferences,#preferences .scroll,#controls')).every(x=>x.scrollWidth<=x.clientWidth+1)";
   await check(noOverflow, 'Palette horizontal scroll at 320');
-  await tap('#appearanceTabs button:nth-child(3)');
+  await showSetting(1040);
   await check(noOverflow, 'Outlines horizontal scroll at 320');
-  await tap('#appearanceTabs button:nth-child(1)');
+  await showSetting(1018);
   await set('setting-1018', 'angular');
   await check(noOverflow, 'Models horizontal scroll at 320');
   await screenshot('models320');
   await set('setting-1018', 'solids');
   await check(noOverflow, 'Balls & Solids horizontal scroll at 320');
   await set('setting-1018', 'blocks');
-  await tap('#appearanceTabs button:nth-child(2)');
+  await showSetting(1001);
   await resize(1440, 900);
   await screenshot('palette');
   await check("document.querySelectorAll('.paletteGrid button').length===20", 'twenty editable swatches');
+  const oldColor = await evaluate("document.querySelector('#colorWell').value");
+  await set('colorWell', '#aa1100');
+  await set('colorWell', '#bb2200');
+  await check("document.querySelector('.palettePick .hex').value==='#bb2200' && document.querySelector('#setting-1001').value==='custom'",
+    'Live color updates before the picker closes');
+  await set('colorWell', '#bb2200', 'change');
+  await click('undoPalette');
+  assert.equal(await evaluate("document.querySelector('#colorWell').value"), oldColor, 'Picker drag uses one Undo');
   await set('colorWell', '#4499dd', 'change');
   await click('keepColor');
   await click('contrastPalette');
@@ -1898,7 +2062,7 @@ try {
   await click('keepColor');
   await click('contrastPalette');
   await close('preferences');
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   await set('setting-1018', 'solids');
   await check(
     "document.querySelectorAll('.solidGrid button').length===20 && document.querySelectorAll('#solidChoice option').length===32",
@@ -1968,7 +2132,7 @@ try {
   await screenshot('angular4');
   await dragPiece('.viewport:first-child .scene', 'Tengen projected drag');
   await click('physical');
-  await click('outlinesButton');
+  await settingsPage('appearance/packing/explorer/outlines');
   await click('setting-1040');
   await click('setting-1041');
   await set('setting-1042', 2.5);
@@ -1993,7 +2157,7 @@ try {
     'All pieces intact for outline comparison',
   );
   const separate = await inkPixels();
-  await click('outlinesButton');
+  await settingsPage('appearance/packing/explorer/outlines');
   await click('setting-1047');
   const whole = await inkPixels();
   assert(whole > 0 && whole < separate, 'whole pieces must lose their interior unit outlines');
@@ -2005,18 +2169,17 @@ try {
   await screenshot('angularMerged');
   const merged = await inkPixels();
   assert(merged > 0 && merged < whole, 'across-set merging must preserve the perimeter');
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   await set('setting-1011', 0);
   await close('preferences');
   await screenshot('outlineOnly');
   assert((await inkPixels()) > 100, 'zero model opacity still shows outlines');
   await click('projection');
-  await click('outlinesButton');
-  await tap('#appearanceTabs button:nth-child(4)');
+  await showSetting(1030);
   await set('setting-1031', 2.5);
   await set('setting-1032', 100);
   const cellPerimeters = await inkPixels();
-  await tap('#appearanceTabs button:nth-child(3)');
+  await showSetting(1040);
   await click('setting-1050');
   const acrossCells = await inkPixels();
   assert(acrossCells > 0 && acrossCells < cellPerimeters, 'overlapping projected cell outlines must merge');
@@ -2032,34 +2195,34 @@ try {
     "document.querySelectorAll('#owners button').length===20 && document.getElementById('busy').hidden && document.querySelector('#prev')?.title==='Resume previous session'",
     'reload new appearance profiles',
   );
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   await check(
     "document.getElementById('setting-1018').value==='angular'&&document.getElementById('setting-1022').value==='23'",
     'Tengen settings saved',
   );
-  await tap('#appearanceTabs button:nth-child(2)');
+  await showSetting(1001);
   await check("document.getElementById('setting-1001').value==='custom'", 'custom palette saved');
   const paletteValues =
     "Array.from(document.querySelectorAll('.paletteGrid button'),el=>el.style.getPropertyValue('--swatch'))";
   const explorerPalette = await evaluate(paletteValues);
-  await tap('#appearanceTabs button:nth-child(3)');
+  await showSetting(1040);
   await check(
     "document.getElementById('setting-1040').checked&&document.getElementById('setting-1043').value==='#ff0099'",
     'outline settings saved',
   );
-  await set('profile', 'target', 'change');
+  await showSetting(3040);
   await check("!document.getElementById('setting-3040').checked", 'B unaffected by Explorer settings');
-  await tap('#appearanceTabs button:nth-child(2)');
+  await showSetting(3001);
   await tap('.paletteSources button[data-source=explorer]');
   await check("document.getElementById('setting-3001').value==='custom'", 'B received a custom palette');
   assert.deepEqual(await evaluate(paletteValues), explorerPalette, 'copy all twenty Explorer swatches to B');
   await click('undoPalette');
   await check("document.getElementById('setting-3001').value==='studio'", 'restore B palette after copy');
   await close('preferences');
-  await click('graphics');
+  await resetAppearance();
   await referenceProjection();
   await click('physical');
-  await click('modelsButton');
+  await settingsPage('appearance/packing/explorer/models');
   await set('setting-1018', 'gameboy');
   await close('preferences');
   // Require at least two screws in a genuinely random packing.
@@ -2089,15 +2252,13 @@ try {
   await screenshot('gameboy4');
   await dragPiece('.viewport:first-child .scene', 'Gameboy projected drag');
   await set('mode', 'solver', 'change');
-  await click('modelsButton');
-  await set('profile', 'start', 'change');
+  await showSetting(2018);
   await set('setting-2018', 'angular');
-  await tap('#appearanceTabs button:nth-child(3)');
+  await showSetting(2040);
   await click('setting-2040');
   await click('setting-2046');
   await click('setting-2047');
-  await set('profile', 'target', 'change');
-  await tap('#appearanceTabs button:nth-child(1)');
+  await showSetting(3018);
   await set('setting-3018', 'gameboy');
   await close('preferences');
   await click('physical');
@@ -2112,9 +2273,11 @@ try {
   console.log('PASS: OKLab editor, outlines and merging, Tengen and Gameboy in both solver profiles');
   // Keyboard turns always affect A, including when inspecting Target B.
   await set('blend', 1000);
-  if (await evaluate("document.getElementById('cellLabels').ariaPressed==='true'")) await click('cellLabels');
-  if (await evaluate("document.getElementById('targetLabels').ariaPressed==='false'"))
-    await click('targetLabels');
+  await showSetting(2023);
+  if (await evaluate("document.getElementById('setting-2023').checked")) await click('setting-2023');
+  await showSetting(3023);
+  if (!(await evaluate("document.getElementById('setting-3023').checked"))) await click('setting-3023');
+  await close('preferences');
   await click('bTab');
   const savedBoards = () => evaluate("JSON.parse(localStorage.getItem('packing-studio-4d.v1')).solver.boards");
   await delay(250);

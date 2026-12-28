@@ -5,10 +5,9 @@ body.painting {
   overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.painting .top :is(#files, #help, #graphics) { display: none; }
+.painting .top :is(#files, #help) { display: none; }
 .painting #settings { font-size: 13px; }
-.painting #preferences .prefsHead > * { min-width: 0; }
-.painting #preferences .painterHex {
+#preferences .painterHex {
   font: 13px ui-monospace, monospace;
   width: 9ch;
   box-sizing: content-box;
@@ -128,7 +127,7 @@ body:not(.noDots) #painter::before {
   border-radius: 5px;
   background: var(--paint);
 }
-#paintColor svg { order: 1; color: var(--muted); }
+#paintColor { display: inline-flex; align-items: center; gap: 5px; }
 #paintCount { font-size: 13px; font-weight: 650; margin-right: 5px; }
 #paintInspect {
   color: var(--muted);
@@ -139,7 +138,7 @@ body:not(.noDots) #painter::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#paintModel, #paintGrip { width: 120px; }
+#paintGrip { width: 120px; }
 #paintTools { padding: 2px; }
 #paintTools button { gap: 5px; }
 #paintIds, #paintCopies {
@@ -190,7 +189,8 @@ body:not(.noDots) #painter::before {
 #painter.compact .paintDock { padding-block: 6px; width: min(740px, calc(100% - 12px)); }
 #painter.compact #paintIds { display: none; }
 #paintCopies { grid-template-columns: repeat(10, minmax(0, 1fr)); }
-#paintColorForm { overflow: auto; }
+#paintColorForm { margin-top: 12px; }
+#paintColorForm #paintCopies { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 #paintWell { width: 70px; height: 40px; }
 #paintHex { flex: 1; font-family: ui-monospace, monospace; }
 #paintSaveStatus { font-size: 13px; }
@@ -239,11 +239,11 @@ body:not(.noDots) #painter::before {
   .paintDock { max-width: 640px; }
   #paintIds { grid-template-columns: repeat(10, minmax(0, 1fr)); }
   #paintInspect { font-size: 12px; }
-  #paintModel, #paintGrip { width: 99px; }
+  #paintGrip { width: 99px; }
   #paintTools button { padding-inline: 6px; }
   .paintToolbar { flex-wrap: wrap; gap: 5px; }
   #paintInspect { order: 1; flex: 1 0 100%; }
-  #paintModel, #paintGrip { margin-left: auto; }
+  #paintGrip { margin-left: auto; }
   .paintBar { grid-template-columns: auto 1fr auto; }
   #paintClasses { justify-self: center; }
   #paintClasses span { display: none; }
@@ -258,8 +258,6 @@ body:not(.noDots) #painter::before {
   #paintActions { gap: 4px; }
   #paintActions button, .painting #settings { padding: 4px; min-width: 32px; min-height: 34px; }
   .painting #mode { min-width: 0; }
-  .painting #preferences .prefsHead { flex-wrap: wrap; }
-  .painting #preferences .prefsHead > * { flex: 1 1 170px; }
   #paintProgress { margin-right: 2px; font-size: 12px; }
   .paintBar { grid-template-columns: auto auto; gap: 4px; }
   #paintClasses { grid-area: 2 / 1 / auto / -1; }
@@ -287,7 +285,7 @@ body:not(.noDots) #painter::before {
   #paintClasses button { padding-inline: 8px; }
   #paintCamera button { padding-inline: 5px; }
   #paintViews button { padding-inline: 6px; }
-  #paintModel, #paintGrip { width: 88px; }
+  #paintGrip { width: 88px; }
 }
 @media (max-height: 550px) {
   .painting .top { height: 40px; }
@@ -297,7 +295,7 @@ body:not(.noDots) #painter::before {
   #paintIds button { min-height: 28px; font-size: 11px; gap: 2px; }
   .paintToolbar :is(button, select), .paintBar button { min-height: 27px; padding-block: 2px; }
   #paintInspect { display: none; }
-  #paintModel, #paintGrip { margin-left: auto; }
+  #paintGrip { margin-left: auto; }
   #paintMap { width: min(98cqw, 540px); }
   .painting #toast { top: 85px; }
 }

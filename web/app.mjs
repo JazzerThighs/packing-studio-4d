@@ -5,7 +5,6 @@ import {
   modes,
   packingModes,
   fresh,
-  storageKey,
   format,
   restore,
   legacy,
@@ -28,7 +27,7 @@ import {
 import { cameras, drag } from './view/geometry.mjs';
 import { Viewport } from './view/viewport.mjs';
 import { $, icon, optionList, download, mountIcons } from './ui/icons.mjs';
-import { defaults } from './ui/startup-defaults.mjs';
+import { settingsSources } from './ui/settings-sources.mjs';
 import { settingsUI } from './ui/settings.mjs';
 import { inspector } from './ui/inspector.mjs';
 import { picker, searchWorker } from './ui/picker.mjs';
@@ -48,7 +47,7 @@ let data,
   painting = false,
   timer,
   saveTimer,
-  protectedSave = false,
+  tool,
   morph = 0,
   goal = 1;
 function notify(text) {
@@ -61,22 +60,52 @@ function warning(text) {
   $('warning').hidden = !text;
   $('warning').textContent = text;
 }
+const activeOwner = () => painting ? 'paint' : inGame ? 'game' : 'packing';
+const gesture = () => tool ?? data.settings.gesture;
+const sources = settingsSources({
+  active: activeOwner,
+  live: (owner) => owner === 'paint' ? painter : owner === 'game' ? game?.views : data,
+  changed(owner, profile, field) {
+    const reset = ['yaw', 'pitch', 'hyaw', 'hpitch', 'zoom', 'graphics'].includes(field) ||
+      (field === 'reset' && (owner === 'packing' ? !!profile : !profile));
+    if (owner === 'paint') {
+      if (reset) painter.home();
+      return painter.changed();
+    }
+    if (owner === 'game') {
+      if (reset) game.views.home();
+      return game.views.changed(field);
+    }
+    if (reset) resetCamera(profile);
+    if (field === 'graphics') panel.reset();
+    if (field === 'gesture' || (field === 'reset' && !profile)) tool = null;
+    if (field === 'colorBy' && packingPosition(profile)?.pieceColors) standardPalette.add(profile);
+    if (profile && !mode().profiles.includes(profile)) return scheduleSave();
+    refresh(null, null, profile);
+  },
+  report(owner, message) {
+    if ($('preferences').open) {
+      $('settingsWarning').textContent = message;
+      $('settingsWarning').hidden = false;
+      if (owner !== activeOwner()) return;
+    }
+    if (owner === 'packing') warning(message);
+    else notify(message);
+  },
+});
 // Direct visits to the game or painter don't need generated positions.
 function loadPackings() {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (raw) data = restore(JSON.parse(raw));
-  } catch {
-    protectedSave = true;
-    warning(
-      'Could not restore this workspace. The existing save is protected. Use File to back up your work or load a workspace.',
-    );
+  const saved = sources.load('packing');
+  if (saved.record) {
+    try { data = restore(saved.record); }
+    catch {
+      sources.protect('packing', 'Could not restore this workspace. The existing save is protected. Use File to back up your work or load a workspace.');
+    }
   }
   const reopening = !!data;
   if (!data) {
-    try {
-      data = fresh();
-    } catch (error) {
+    try { data = fresh(saved.settings); }
+    catch (error) {
       warning(error.message);
       throw error;
     }
@@ -85,13 +114,7 @@ function loadPackings() {
   return reopening;
 }
 function save() {
-  if (!data || protectedSave) return;
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(data));
-    warning('');
-  } catch {
-    warning('Browser save unavailable. Use File to back up the workspace.');
-  }
+  if (data && sources.save('packing', data)) warning('');
 }
 function scheduleSave() {
   clearTimeout(saveTimer);
@@ -123,52 +146,40 @@ function read() {
   };
 }
 function resetCamera(key) {
-  if (painting) return painter.home();
-  if (inGame) return game.views.home();
   for (const [id, m] of Object.entries(packingModes))
     m.profiles.forEach((profile, i) => {
       if (!key || profile === key) data[id].cameras[i] = cameras(data.settings[profile]);
     });
 }
+function packingPosition(key) {
+  if (!data) return;
+  const id = key === 'explorer' ? 'explorer' : 'solver';
+  return data[id].boards[packingModes[id].profiles.indexOf(key)]?.current;
+}
+function poseSet(board, rotation, index = work().active) {
+  stop();
+  const b = work().boards[index];
+  b.current = { ...b.current, board, rotation };
+  refresh();
+}
 const settings = settingsUI({
-  get: () => painting ? painter.settings : inGame ? game.views.settings : data.settings,
-  paintColors: () => painter.colors,
-  change: (skip, key, field) => {
-    if (painting) return painter.changed();
-    if (inGame) return game.views.changed();
-    if (field === 'colorBy') {
-      for (const [id, m] of Object.entries(packingModes)) {
-        const i = m.profiles.indexOf(key);
-        if (i >= 0 && data[id].boards[i]?.current?.pieceColors) standardPalette.add(key);
-      }
-    }
-    demo?.stop(false);
-    solver.stop();
-    refresh(null, null, skip);
+  sources,
+  workspace: () => inGame ? 'game' : painting ? 'paint' : data.mode,
+  painter: () => painter,
+  position: packingPosition,
+  poseSet,
+  painted: (profile) => !standardPalette.has(profile),
+  usePainted(profile, enabled) {
+    if (enabled) standardPalette.delete(profile);
+    else standardPalette.add(profile);
+    refresh(null, null, profile);
   },
-  resetCamera,
 });
 const panel = inspector({
-  read,
-  change: () => refresh(),
-  select,
-  move,
+  read, change: () => refresh(), select, move, notify, poseSet,
   preview(map) {
     views[0].preview = map;
     views[0].invalidate();
-  },
-  setFocus: (value) => {
-    demo.stop(false);
-    data.settings[read().profile].focus = value;
-    refresh();
-  },
-  quick: settings.quick,
-  notify,
-  poseSet(board, rotation) {
-    stop();
-    const { w, s } = read();
-    w.boards[w.active].current = { ...s, board, rotation };
-    refresh();
   },
 });
 function playingFrame(old, id, duration) {
@@ -181,7 +192,6 @@ const solver = solverUI({ read, refresh, notify, playingFrame });
 demo = explorerDemo({
   read,
   refresh,
-  scheduleSave,
   notify,
   playingFrame,
   prepare: stop,
@@ -299,7 +309,7 @@ function mount(i) {
         quality: data.settings.quality,
         controls: data.settings,
         style: displayStyle(i),
-        canTurn: i === 0 && data.settings.gesture === 'turn' && !solver.playing() && !morph &&
+        canTurn: i === 0 && gesture() === 'turn' && !solver.playing() && !morph &&
           (w.blend === 0 || w.blend === 1),
       };
     },
@@ -346,10 +356,7 @@ const keys = keyboard({
     if (!views[0].animation) views[0].draw();
     syncProjection();
   },
-  changeLayout(layout) {
-    data.settings.keyboard = layout;
-    refresh();
-  },
+  packingGuide: true,
 });
 const compact = matchMedia('(max-width: 480px)');
 function modeNames() {
@@ -364,12 +371,6 @@ modeNames();
 $('fileHelp').onclick = () => {
   $('library').close();
   $('help').click();
-};
-$('paintPalette').onclick = () => {
-  const { profile } = read();
-  if (standardPalette.has(profile)) standardPalette.delete(profile);
-  else standardPalette.add(profile);
-  refresh();
 };
 $('openPair').onclick = () => {
   const w = work();
@@ -388,12 +389,7 @@ function pressed(id, value) {
 function syncProjection() {
   const w = work(),
     layers = !demo.active() && w.view !== 'model';
-  $('labelControls').hidden = layers;
-  $('keepView').hidden = paired();
-  pressed('keepView', data.settings.keepView);
   $('workspace').classList.toggle('keepView', !paired() && data.settings.keepView);
-  pressed('cellLabels', data.settings[mode().profiles[0]].cellLabels);
-  pressed('targetLabels', data.settings.target.cellLabels);
   pressed('physical', !layers && w.blend === 0);
   pressed('projection', !layers && w.blend === 1);
   pressed('layers', layers);
@@ -417,7 +413,7 @@ function syncProjection() {
         : w.view === 'grid'
           ? 'XY planes by Z and W · Select any unit to inspect its set'
           : 'Physical X slices · +Y up and +Z right'
-      : (data.settings.gesture === 'turn'
+      : (gesture() === 'turn'
           ? 'Drag a cell to turn · Right-drag to orbit'
           : 'Drag to orbit · Scroll or pinch to zoom') + ' · Tap to inspect');
 }
@@ -433,7 +429,7 @@ function status() {
   $('undo').disabled = !b.undo.length;
   $('redo').disabled = !b.redo.length;
 }
-function refresh(old = null, action = null, skipQuick = false) {
+function refresh(old = null, action = null, changedProfile = null) {
   const w = work(),
     m = mode(),
     prefs = data.settings;
@@ -441,11 +437,6 @@ function refresh(old = null, action = null, skipQuick = false) {
   document.body.classList.toggle('noDots', !prefs.dots);
   $('mode').value = data.mode;
   $('pair').hidden = $('solverBar').hidden = $('endpoints').hidden = !m.paired;
-  $('targetLabels').hidden = !m.paired;
-  $('labelControls').classList.toggle('paired', m.paired);
-  $('cellLabels').title = m.paired ? 'Toggle Start A cell labels' : 'Toggle cell labels';
-  $('cellLabels').setAttribute('aria-label', m.paired ? 'Start A cell labels' : 'Cell labels');
-  $('cellLabels').querySelector('span').textContent = m.paired ? 'A' : 'Cell labels';
   demo.controls();
   $('pin').hidden = m.paired;
   $('swap').title = m.paired ? 'Swap A and B' : 'Swap with ' + w.pin.name;
@@ -470,13 +461,14 @@ function refresh(old = null, action = null, skipQuick = false) {
       ? 'Return to Demo start'
       : 'Previous packing';
   $('prev').setAttribute('aria-label', $('prev').title);
-  pressed('turn', prefs.gesture === 'turn');
-  pressed('orbit', prefs.gesture === 'orbit');
+  pressed('turn', gesture() === 'turn');
+  pressed('orbit', gesture() === 'orbit');
   pressed('aTab', !w.active);
   pressed('bTab', !!w.active);
   syncProjection();
   $('zoom').textContent = Math.round(visibleCameras()[w.active].zoom) + '%';
   for (const [i, v] of views.entries()) {
+    if (changedProfile && m.profiles[i] !== changedProfile && !v.retry) continue;
     v.root.hidden = !w.boards[i];
     if (v.root.hidden) {
       v.stop();
@@ -495,9 +487,7 @@ function refresh(old = null, action = null, skipQuick = false) {
     v.refresh(i === 0 ? old : null, action, animated() ? prefs.turnMs : 0);
   }
   status();
-  $('paintPalette').hidden = !w.boards[w.active].current.pieceColors;
-  pressed('paintPalette', !standardPalette.has(m.profiles[w.active]));
-  panel.render(skipQuick);
+  panel.render();
   if (paired()) solver.show();
   scheduleSave();
 }
@@ -542,6 +532,11 @@ function openPainting({ groups, board, rotation, pieceColors }, selected, blend)
 }
 function go(id, route = true) {
   if (id && !Object.hasOwn(modes, id)) return;
+  if (!settings.close()) {
+    history.replaceState(null, '', '#' + $('mode').value);
+    return;
+  }
+  tool = null;
   stop();
   search.cancel();
   keys.clear();
@@ -549,7 +544,7 @@ function go(id, route = true) {
     v.removeLabels();
     v.root.hidden = true;
   }
-  game?.leave();
+  if (inGame) game.leave();
   if (painting) painter.leave();
   inGame = id === 'game';
   painting = id === 'paint';
@@ -561,13 +556,13 @@ function go(id, route = true) {
   if (route) history.replaceState(null, '', '#' + id);
   if (painting) {
     $('mode').value = id;
-    painter ??= painterUI({ notify, explorerSource, openPainting });
+    painter ??= painterUI({ notify, explorerSource, openPainting, sources });
     painter.show();
     return;
   }
   if (inGame) {
     $('mode').value = id;
-    game ??= gameUI({ notify, openSettings: () => settings.open() });
+    game ??= gameUI({ notify, sources });
     game.show();
     return;
   }
@@ -717,21 +712,6 @@ function foldTo(dest) {
   morph = requestAnimationFrame(step);
 }
 $('physical').onclick = () => foldTo(0);
-$('keepView').onclick = () => {
-  data.settings.keepView = !data.settings.keepView;
-  syncProjection();
-  scheduleSave();
-};
-function toggleLabels(i) {
-  const style = data.settings[mode().profiles[i]];
-  style.cellLabels = !style.cellLabels;
-  syncProjection();
-  if (!views[i].animation) views[i].draw();
-  if (work().active === i && !$('view').hidden) settings.quick(mode().profiles[i]);
-  scheduleSave();
-}
-$('cellLabels').onclick = () => toggleLabels(0);
-$('targetLabels').onclick = () => toggleLabels(1);
 $('projection').onclick = () => foldTo(1);
 $('foldPlay').onclick = () =>
   morph ? pause() : foldTo(work().blend === 1 ? 0 : work().blend === 0 ? 1 : goal);
@@ -756,7 +736,7 @@ for (const id of ['layers', 'grid', 'fold', 'gallery'])
   };
 for (const id of ['turn', 'orbit'])
   $(id).onclick = () => {
-    data.settings.gesture = id;
+    tool = id;
     refresh();
   };
 $('home').onclick = () => {
@@ -778,21 +758,6 @@ $('expand').onclick = () => {
   $('workspace').classList.toggle('large');
   $('expand').title = $('workspace').classList.contains('large') ? 'Exit large view' : 'Large view';
 };
-$('resetAll').onclick = () => {
-  $('preferences').close();
-  if (painting) return painter.reset();
-  if (inGame) return game.views.reset();
-  $('graphics').click();
-};
-$('graphics').onclick = () => {
-  stop();
-  const next = defaults();
-  for (const k of ['explorer', 'start', 'target', 'quality', 'theme', 'dots']) data.settings[k] = next[k];
-  resetCamera();
-  panel.reset();
-  refresh();
-  notify('Graphics reset · positions preserved');
-};
 for (const id of ['undo', 'redo'])
   $(id).onclick = () => {
     stop();
@@ -813,21 +778,14 @@ $('help').onclick = () => {
   $('guide').showModal();
 };
 $('settings').onclick = () => {
-  if (painting) return settings.open('completed');
-  pause();
+  if (!inGame && !painting) {
+    demo.pause();
+    if (solver.playing() || morph) pause();
+  }
   settings.open();
 };
-for (const id of ['Models', 'Palette', 'Outlines']) {
-  $(id.toLowerCase() + 'Button').onclick = () => {
-    pause();
-    settings.open(read().profile, id);
-  };
-}
-$('appearance').onclick = () => {
-  pause();
-  settings.open(read().profile);
-};
-document.querySelectorAll('[data-close]').forEach((el) => (el.onclick = () => el.closest('dialog').close()));
+document.querySelectorAll('dialog:not(#preferences) [data-close]').forEach((el) =>
+  el.onclick = () => el.closest('dialog').close());
 function files() {
   pause();
   $('shapeExample').hidden = paired();
@@ -890,7 +848,7 @@ $('file').onchange = async (ev) => {
       const next = restore(raw);
       if (!confirm('Replace both workspaces and settings with this backup?')) return;
       stop();
-      protectedSave = false;
+      sources.replace('packing');
       data = next;
       go(next.mode);
     } else {
@@ -940,7 +898,7 @@ window.addEventListener('keydown', (ev) => {
       $('workspace').classList.remove('large');
   }
   const key = {
-    t: data.settings.gesture === 'turn' ? 'orbit' : 'turn',
+    t: gesture() === 'turn' ? 'orbit' : 'turn',
     h: work().blend > 0.5 ? 'physical' : 'projection',
     '[': 'piecePrev',
     ']': 'pieceNext',

@@ -248,6 +248,7 @@ export const gameFields = [
   [7002, 'layerTint', 'Tint selected virtual layer', true],
   [7003, 'xray', 'Show moving units through Stack', true],
   [7004, 'classes', 'Mark Active units 1C to 4C', true],
+  [7024, 'pulseFragments', 'Pulse Active and Released fragments', true],
   [7006, 'split', 'Split Active and Stack', false],
   [7007, 'sideBySide', 'Split side by side on wide screens', false],
   [7009, 'combinedGrid', 'Combined grid', true],
@@ -267,7 +268,8 @@ export const gameControls = [
     ['gesture', 'unrestrictedTurns', 'faceTurns', 'snapAngle', 'halfSnapAngle', 'keyboard', 'sensitivity', 'animate', 'turnMs', 'foldMs', 'quality', 'cellLabels',
       'hoverOutline', 'hoverRings', 'gap', 'yaw', 'pitch', 'zoom', 'links'].includes(key) ||
       projection.some(([, field]) => field === key),
-  ).map(([id, key, label, ...rest]) => [7000 + id, key, key === 'gesture' ? 'Drag on a cell' : label, ...rest]),
+  ).map(([id, key, label, ...rest]) => [7000 + id, key,
+    key === 'gesture' ? 'Drag on a cell' : key === 'animate' ? 'Animate turns, folding and pulses' : label, ...rest]),
 ];
 export const gameCommon = [...gameFields, ...gameBulkGrid, ...gameControls];
 export const gameRuleIds = {

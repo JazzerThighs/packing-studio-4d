@@ -11,7 +11,7 @@ const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
 
 // Both panels read the same committed revision, pose, fold and cameras.
 // Overlays can change between inputs without replacing the moving mesh.
-export function gameViews({ read, turn, notify, openSettings, redraw, settings = gameDefaults(), saved, remember }) {
+export function gameViews({ read, turn, notify, redraw, settings = gameDefaults(), saved, remember }) {
   const host = $('gameBoards');
   const stage = host.closest('.gameStage');
   const game = $('game');
@@ -23,6 +23,9 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
   for (const button of tools) button.onclick = () => choosePanel(button.dataset.panel);
   const panels = [];
   let cam = cameras(settings), blend = 0, map = false, frame, goal, visible = false;
+  let tool;
+  const gesture = () => tool ?? settings.gesture;
+  game.classList.toggle('expanded', saved?.compact === true);
   if (Number.isFinite(saved?.blend) && saved.blend >= 0 && saved.blend <= 1) blend = saved.blend;
   map = saved?.map === true;
   const validBasis = (rows) => Array.isArray(rows) && rows.length === 3 && rows.every((row, i) =>
@@ -41,12 +44,14 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
     saveTimer = setTimeout(flush, 160);
   }
   let current, marks, selected = null, inspected = '';
-  const moving = () => settings.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const moving = () => settings.animate && !reducedMotion.matches;
   const blocked = () => !!read().pending || read().state.over;
   const mounted = () => panels.filter((v) => v.root.isConnected);
   const invalidate = () => {
     if (visible && !map) for (const v of mounted()) v.invalidate();
   };
+  reducedMotion.addEventListener('change', invalidate);
   const style = () => ({
     ...settings.stack, ...settings, profiles: settings, focus: 'solid', separateLoose: false, markers: false,
   });
@@ -81,9 +86,11 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
       state: read().state, shapeRule: read().state.rules.shapeRule, view: 'model',
       cam, blend, selected, style: style(), quality: settings.quality, controls: settings,
       canTurn: visible && !map && !frame && !blocked() && view.field !== 'stack' &&
-        settings.gesture === 'turn' && (blend === 0 || blend === 1),
+        gesture() === 'turn' && (blend === 0 || blend === 1),
       game: {
         ...current, marks, settings, physicalCamera: cam.physical, field: view.field, scene: view.scene,
+        pulsing: visible && !map && !frame && view.field !== 'stack' && !read().state.over &&
+          settings.pulseFragments && moving() && view.scene?.items.some((t) => t.layer === 'active' || t.layer === 'released'),
         makeScene: (s) => gameScene(s, view.field), motion: gameMotion,
       },
     }), {
@@ -141,14 +148,11 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
     host.hidden = $('gameViewTools').hidden = map;
     host.classList.toggle('separate', settings.split);
     host.classList.toggle('sideBySide', settings.sideBySide);
-    $('gameSplit').disabled = map;
     pressed('gamePhysical', !map && blend === 0);
     pressed('gameProjection', !map && blend === 1);
     pressed('gameLayers', map);
-    pressed('gameSplit', !map && settings.split);
-    pressed('gameDragTurn', settings.gesture === 'turn');
-    pressed('gameDragOrbit', settings.gesture === 'orbit');
-    pressed('gameLabels', settings.cellLabels);
+    pressed('gameDragTurn', gesture() === 'turn');
+    pressed('gameDragOrbit', gesture() === 'orbit');
     $('gameBlend').value = Math.round(blend * 1000);
     $('gamePercent').textContent = Math.round(blend * 100) + '%';
     $('gameGrip').disabled = blocked();
@@ -218,13 +222,15 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
     refresh();
     saveSoon();
   }
-  function settingsChanged() {
+  function settingsChanged(field) {
+    if (['gesture', 'reset', 'graphics'].includes(field)) tool = null;
     if (!visible) return;
     redraw();
     changed();
   }
   function leave() {
     flush();
+    tool = null;
     visible = false;
     keys.clear();
     stopFold();
@@ -243,26 +249,11 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
     map = true;
     changed();
   };
-  $('gameSplit').onclick = () => { settings.split = !settings.split; changed(); };
-  $('gameLabels').onclick = () => { settings.cellLabels = !settings.cellLabels; changed(); };
-  $('gameDragTurn').onclick = () => { settings.gesture = 'turn'; changed(); };
-  $('gameDragOrbit').onclick = () => { settings.gesture = 'orbit'; changed(); };
-  $('gameSettings').onclick = openSettings;
+  $('gameDragTurn').onclick = () => { tool = 'turn'; sync(); };
+  $('gameDragOrbit').onclick = () => { tool = 'orbit'; sync(); };
   $('gameHome').onclick = home;
   $('gameMinus').onclick = () => zoom(1 / 1.12);
   $('gamePlus').onclick = () => zoom(1.12);
-  $('gameLarge').onclick = () => {
-    // Keep the queue mounted, including all five previews and the Hold button.
-    const compact = game.classList.toggle('expanded');
-    const toggle = $('gameLarge');
-    pressed('gameLarge', compact);
-    toggle.title = compact ? 'Full HUD' : 'Compact HUD';
-    toggle.setAttribute('aria-label', toggle.title);
-    toggle.querySelector('span').textContent = toggle.title;
-    toggle.querySelector('svg').outerHTML = icon(compact ? 'collapse' : 'wide');
-    saveSoon();
-  };
-  if (saved?.compact === true) $('gameLarge').click();
   optionList($('gameGrip'), { '': 'Regrip', ...Object.fromEntries(physical.grips.map((id) => [id, id])) });
   $('gameGrip').onchange = (ev) => {
     const name = ev.target.value;
@@ -273,18 +264,14 @@ export function gameViews({ read, turn, notify, openSettings, redraw, settings =
   function handle(e) {
     if (e.key === 'Escape') {
       if (panels.some((v) => v.labels?.clear())) return true;
-      if (game.classList.contains('expanded')) { $('gameLarge').click(); return true; }
     }
     if (map || blocked()) return false;
     if (e.key === 'Home') { home(); return true; }
     return keys.handle(e);
   }
-  function reset() {
-    Object.assign(settings, gameDefaults());
-    home();
-    settingsChanged();
-  }
-  return { update, leave, changed: settingsChanged, home, handle, reset, settings, flush,
+  return { update, leave, changed: settingsChanged, home, handle, settings, flush,
+    get compact() { return game.classList.contains('expanded'); },
+    set compact(value) { game.classList.toggle('expanded', value); },
     busy: () => !!frame || mounted().some((v) => v.animation || v.grab || v.drag),
     cancel: () => { keys.clear(); stopFold(); panels.forEach((v) => v.stop()); } };
 }

@@ -220,6 +220,12 @@ All 4,336 placements were checked on all 16 physical layouts. This covers every 
 
 [physical-joins.mjs](../web/view/physical-joins.mjs) checks the 15 partitions of four units when building the pose. Each fragment must be face-connected and preserve all pairwise distances in the selected geometry. Prefer the most bonds and break ties by block and slice. This also catches bends within an already split set, in 848 extrinsic and 544 intrinsic cases. Tengen uses the partition before constructing beveled runs, so each cut receives closed ends. Setting 28 disables or enables the rule for the current style. Projected stickers and the +W tray keep their own per-cell joins.
 
+### Settings navigation and saves
+
+`web/ui/settings-routes.mjs` builds a searchable inventory from the existing schemas and generated slots. Each page has a stable path. Each preference identifies its owner and, when applicable, a profile and slot. Filters stay with the picker and inspector. `settings-browser.mjs` owns the modal dialog, navigation history, search and desktop placement. `settings.mjs` mounts one editor at a time and routes changes to the appropriate workspace. The dialog keeps puzzle shortcuts inactive and leaves the canvas visible for immediate feedback.
+
+`settings-sources.mjs` delegates visible edits to each workspace’s existing redraw and save logic. For an inactive workspace it reads the preference fields without initializing a puzzle, checks the saved version and patches changed fields only. When no record exists, edits use the owner’s storage key with a `.settings.v1` suffix until the first successful full save. A conflicting write pauses saving for that owner. Game preferences and compact mode remain separate from gameplay and recovery. Painter document colors use the draft’s normal undo path.
+
 ### Appearance settings
 
 The renderer uses the current 4D shape to classify every copy of a unit. A null shape means the owner is loose. A split in the folded layout or the absence of a common signed cell does not change a connected piece’s style. Whole and loose opacity use profile IDs 11 and 12. Enabling 27 initializes `looseStyle` from the current model and outline controls, with independent solid assignments and a local ID offset of 300. Disabling it preserves the copy. Mesh generation runs per style, followed by one shared depth order for shading, picking and outlines.

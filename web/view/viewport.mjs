@@ -12,6 +12,7 @@ import {
   smooth,
 } from './geometry.mjs';
 import { paint, paintFrame, present, hitAt } from './paint.mjs';
+import { fragmentPulse } from './game-grid.mjs';
 import { pointingCell, turnSurfaces, pickTurn, turnFrame } from './turn-guides.mjs';
 import { dragTurn, dragMotion } from './turn-drag.mjs';
 import { CellLabels } from './cell-labels.mjs';
@@ -292,11 +293,16 @@ export class Viewport {
   }
   // Pointer, layout and camera updates share a single animation frame. While
   // turning, only that frame can advance or repaint the visible puzzle.
-  invalidate() {
+  invalidate(earliest = 0) {
+    // Idle frames share the turn scheduler. Any input or resize can
+    // promote an already queued pulse to the very next display frame.
+    if (!earliest) this.earliest = 0;
     if (this.pending != null || this.root.hidden || this.main.hidden) return;
+    this.earliest = earliest;
     this.pending = requestAnimationFrame((now) => {
       this.pending = null;
-      this.draw(now);
+      if (now < this.earliest) return this.invalidate(this.earliest);
+      this.draw(now, this.earliest > 0);
     });
   }
   stop() {
@@ -305,6 +311,7 @@ export class Viewport {
       this.grab.peer.invalidate();
     }
     this.drag = this.grab = null;
+    this.pulseBase = null;
     for (const cancel of this.cancelPointers) cancel();
     if (this.pending != null) cancelAnimationFrame(this.pending);
     this.pending = null;
@@ -356,7 +363,7 @@ export class Viewport {
     this.stop();
     this.draw();
   }
-  draw(now) {
+  draw(now, idle = false) {
     if (!this.pose || this.main.hidden || this.root.hidden) return;
     if (!this.root.offsetWidth || !this.root.offsetHeight) {
       this.stop();
@@ -366,6 +373,12 @@ export class Viewport {
     const view = this.read();
     if (this.animation && this.turns[0].blend !== view.blend) this.stop();
     const turn = this.turns[0];
+    const pulsing = view.game?.pulsing && !this.grab && !this.drag;
+    // Reuse only consecutive idle frames. Input, camera changes, resizes
+    // and new commands all draw immediately and discard the old backdrop.
+    if (idle && pulsing && !turn && view.game.settings.xray && (view.blend === 0 || view.blend === 1))
+      this.pulseBase ??= { main: {}, tray: {} };
+    else this.pulseBase = null;
     if (turn && now == null) return;
     if (this.pending != null) cancelAnimationFrame(this.pending);
     this.pending = null;
@@ -398,7 +411,8 @@ export class Viewport {
       } else {
         // Hold the completed moving mesh at t=1 until the settled mesh,
         // tray and picking data have all been prepared on the next frame.
-        if (!this.render(view, turn?.target ?? this.pose)) return;
+        const pulse = pulsing && !turn ? fragmentPulse(now ?? performance.now()) : 1;
+        if (!this.render(view, turn?.target ?? this.pose, null, 0, pulse)) return;
         if (turn) {
           this.turns.shift();
           turn.done();
@@ -406,6 +420,7 @@ export class Viewport {
         }
       }
       if (this.animation) this.invalidate();
+      else if (pulsing) this.invalidate((now ?? performance.now()) + 32);
       this.retry?.remove();
       this.retry = null;
     } catch (error) {
@@ -430,13 +445,15 @@ export class Viewport {
     this.observer.observe(canvas);
     return null;
   }
-  render(view, pose, motion = null, u = 0) {
+  render(view, pose, motion = null, u = 0, pulse = 1) {
     const { cam, style, blend, selected, quality, tour } = view;
     const options = {
       style,
       selected,
       tour,
       game: view.game,
+      pulse,
+      backdrop: this.pulseBase?.main,
       frame: view.frame,
       quality,
       zoom: cam.zoom,
@@ -460,7 +477,11 @@ export class Viewport {
     if (!options.rect || (!outer.hidden && !trayRect)) return false;
     let items, tray, incoming;
     if (blend > 0) {
-      ({ items, tray, incoming } = stickerScene(pose, blend, cam, style, motion, u));
+      if (this.pulseBase) {
+        const scene = this.pulseBase.projection ??= stickerScene(pose, blend, cam, style);
+        items = scene.items.map((t) => ({ ...t }));
+        tray = scene.tray.map((t) => ({ ...t }));
+      } else ({ items, tray, incoming } = stickerScene(pose, blend, cam, style, motion, u));
       options.anchor = motion ? this.projectionAnchor : null;
     } else {
       // Painting attaches mesh, depth and picking information to each
@@ -471,7 +492,9 @@ export class Viewport {
     const active = this.grab?.frame.cell ?? this.grip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
     const face = this.grab ? this.grab.frame.face : active === this.hover ? this.hoverFace : null;
     const groupCells = (list) => cellGroups(view.game ? list.filter((item) => item.layer === 'grid') : list);
-    const groups = (this.labels || active != null) && groupCells(items);
+    // The idle pulse never changes a cell's footprint or label anchor.
+    const placeLabels = this.labels && !this.pulseBase?.main.image;
+    const groups = (placeLabels || active != null) && groupCells(items);
     const outline = active != null && style.hoverOutline;
     const rings =
       active != null && style.hoverRings && view.canTurn && !tour && (!motion || this.grab) &&
@@ -517,6 +540,7 @@ export class Viewport {
     if (!outer.hidden) {
       const trayOptions = {
         ...options,
+        backdrop: this.pulseBase?.tray,
         rect: trayRect,
         fraction: 0,
         tray: true,
@@ -530,7 +554,7 @@ export class Viewport {
         if (u > 0.5) outerHits = nextHits;
       }
     }
-    this.labels?.position(this.main, groups, outer.hidden ? null : outer, style.cells, active);
+    if (placeLabels) this.labels.position(this.main, groups, outer.hidden ? null : outer, style.cells, active);
     present(this.main, this.buffer);
     if (!outer.hidden) present(this.tray, this.trayBuffer);
     this.hits = hits;

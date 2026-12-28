@@ -39,7 +39,7 @@ function buttons(id, count, select) {
   });
 }
 
-export function gameUI({ notify, openSettings }) {
+export function gameUI({ notify, sources }) {
   const warnings = new Set();
   $('gameDismissWarning').onclick = () => { $('gameSaveWarning').hidden = true; };
   const storage = gameStorage((message) => {
@@ -48,14 +48,14 @@ export function gameUI({ notify, openSettings }) {
     $('gameSaveMessage').textContent = [...warnings].join(' ');
     $('gameSession').classList.add('saveWarning');
     $('gameSaveWarning').hidden = false;
-  });
+  }, sources);
   let session = storage.session ?? newGame();
   let axis = 3, side = 1, wide = false;
   let pool, choices, turns, preview, target;
   const map = gameMap($('gameMap'));
   const tickets = gamePreviews($('game'));
   const views = gameViews({
-    read: () => session, notify, openSettings, turn: (action) => dispatch('turn', { action }),
+    read: () => session, notify, turn: (action) => dispatch('turn', { action }),
     redraw: () => {
       hints.update(views.settings.placementGlow, choices);
       $('gameAgain').hidden = !session.state.over || !views.settings.topOutShortcut;

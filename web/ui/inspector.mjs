@@ -10,7 +10,7 @@ import { paint } from '../view/paint.mjs';
 import { motifNames } from '../view/gameboy.mjs';
 import { colorFor, pieceStyle } from './startup-defaults.mjs';
 
-export function inspector({ read, change, select, move, poseSet, preview, setFocus, quick, notify }) {
+export function inspector({ read, change, select, move, poseSet, preview, notify }) {
   let small = camera(),
     route;
   const fits = new WeakMap();
@@ -41,7 +41,6 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     $('owners').append(b);
     return b;
   });
-  for (const el of $('focus').children) el.onclick = () => setFocus(el.dataset.focus);
   $('shapeLock').onclick = () => {
     const { w, pose } = read(),
       i = w.selected;
@@ -63,16 +62,6 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     read().w.cell = $('cell').value;
     change();
   };
-  optionList(
-    $('board'),
-    e.boards.map((b) => b.name),
-  );
-  optionList(
-    $('rotation'),
-    e.rotations.map((_, i) => 'R' + i),
-  );
-  $('board').onchange = () => poseSet(+$('board').value, read().s.rotation);
-  $('rotation').onchange = () => poseSet(read().s.board, +$('rotation').value);
   $('best').onclick = () => {
     const { s } = read(),
       d = overview(s.groups),
@@ -244,8 +233,6 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     $('integrity').textContent = split ? (kind ? 'Split in this view' : 'Disconnected') : 'Intact';
     if (changed) $('integrity').textContent = 'Fold changes shape';
     $('integrity').classList.toggle('broken', !!(split || changed));
-    for (const el of $('focus').children)
-      el.setAttribute('aria-pressed', String(style.focus === el.dataset.focus));
     $('score').innerHTML = e
       .score(g)
       .map((n, j) => '<div><b>' + n + '</b>' + (4 - j) + 'C</div>')
@@ -294,8 +281,8 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
         'Pin · ' + w.pin.name + ' · ' + (m.ok ? 'Same family' : 'Different family (' + m.reason + ')');
     }
   }
-  function render(skipQuick = false) {
-    const { w, s, profile } = read();
+  function render() {
+    const { w, s } = read();
     for (const el of tabs) {
       const active = w.tab === el.dataset.tab;
       el.setAttribute('aria-selected', String(active));
@@ -306,9 +293,6 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
       const d = overview(s.groups);
       $('stats').textContent =
         d.fits.toLocaleString() + ' of 3,072 views intact · ' + d.best + ' split at best';
-      $('board').value = s.board;
-      $('rotation').value = s.rotation;
-      if (!skipQuick) quick(profile);
       $('projectInfo').textContent =
         '80 units · 216 stickers. The +W tray stays in its original frame while you rotate the projection.';
     } else pieces();

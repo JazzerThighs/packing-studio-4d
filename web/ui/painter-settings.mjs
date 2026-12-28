@@ -1,5 +1,5 @@
 import {
-  appearance, common, modelFields, outlines, merging, projection, offset, readFields, readSolids, values,
+  appearance, bulkGrid, common, modelFields, outlines, merging, projection, offset, readFields, readSolids, values,
 } from './startup-defaults.mjs';
 import { solids, solidDefaults } from '../view/solids.mjs';
 
@@ -13,8 +13,9 @@ const shared = [...common, ...appearance].filter(([, key]) =>
 const globalRows = (rows) => rows.map(([id, key, label, value, limits]) =>
   [offset.painter + id, key, key === 'animate' ? 'Animate turns' : label, key === 'markers' ? false : value, limits]);
 export const painterView = globalRows(shared);
+export const painterBulkGrid = globalRows(bulkGrid);
 export const painterProjection = globalRows(projection);
-export const painterCommon = [...painterView, ...painterProjection];
+export const painterCommon = [...painterView, ...painterBulkGrid, ...painterProjection];
 
 const solidNames = Object.fromEntries(Object.entries(solids).map(([id, s]) => [id, s.name]));
 const opacity = [11, 'intact', 'Opacity', 100, [0, 100, 1, '%']];
@@ -25,7 +26,11 @@ const outlineSettings = outlines.filter(([id]) => id !== 41 && id !== 45)
 // Each class supplies its own material. Geometry, sticker placement and
 // camera controls are common so the three classes remain on one lattice.
 export function painterSections(key) {
-  if (key === 'general') return [['Painter view', painterView], ['4D projection', painterProjection]];
+  if (key === 'general') return [
+    ['Painter view', painterView],
+    ['Physical bulk gridlines', painterBulkGrid],
+    ['4D projection', painterProjection],
+  ];
   const empty = key === 'empty', complete = key === 'completed';
   const colors = empty ? [[25, 'color', 'Empty color', '#ffffff', 'color']] : [
     [2, 'colorBy', 'Color by', 'piece', {
@@ -59,7 +64,7 @@ export function painterDefaults(saved, legacyModel) {
       profile.solids = [...solidDefaults];
       readSolids(profile, saved?.[key]?.solids);
     }
-    readFields(profile, saved?.[key] ?? { modelShape: legacyModel }, rows);
+    readFields(profile, { modelShape: legacyModel, ...saved?.[key] }, rows);
     if (!profile.wireMergeSet) profile.wireMergeAcross = false;
     settings[key] = profile;
   }

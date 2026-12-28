@@ -1,10 +1,9 @@
 import { $, label, icon, optionList } from './icons.mjs';
 import { palettes, keyboardLayouts } from './startup-defaults.mjs';
 import { keyboard } from './keyboard.mjs';
-import { painterDefaults, painterKeys } from './painter-settings.mjs';
 import { puzzle, physical } from '../core/geometry.mjs';
 import { layoutFor, supportsLayers } from '../core/keyboard.mjs';
-import { blankDraft, classFilter, draftFormat, paintKey, paintSlot, painterMove, readDraft } from '../core/painter.mjs';
+import { blankDraft, classFilter, draftFormat, paintSlot, painterMove, readDraft } from '../core/painter.mjs';
 import { cameras, drag } from '../view/geometry.mjs';
 import { painterScene, painterStyle, painterMotion } from '../view/painter-scene.mjs';
 import { hitAt } from '../view/paint.mjs';
@@ -15,10 +14,10 @@ const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
 const validSelection = (i) => Number.isInteger(i) && i >= 0 && i < 20 ? i : 0;
 const classCode = (e) => e.code && e.code !== 'Unidentified' ? e.code : e.key;
 
-export function painterUI({ notify, explorerSource, openPainting }) {
-  const settings = painterDefaults();
+export function painterUI({ notify, explorerSource, openPainting, sources }) {
+  const { record: saved, settings, error } = sources.load('paint');
   const filters = classFilter(), undo = [], redo = [];
-  const host = $('painter'), map = $('paintMap'), models = $('paintModel');
+  const host = $('painter'), map = $('paintMap');
   const classes = [...$('paintClasses').querySelectorAll('button')];
   const views = [...$('paintViews').children];
   const tools = [...$('paintTools').children], regrip = $('paintGrip');
@@ -28,35 +27,23 @@ export function painterUI({ notify, explorerSource, openPainting }) {
   const layout = () => layoutFor(settings.keyboard, { blend });
   const layerKeys = () => manipulating() && supportsLayers(layout(), settings.unrestrictedTurns);
   let scene, style, pointer, hovered, lastMask = 0;
-  let storage = '', protectedSave = false;
+  let storage = error || '';
   const read = () => ({ draft, selected, blend, storage });
   try {
-    const raw = localStorage.getItem(paintKey);
-    if (raw) {
-      const saved = JSON.parse(raw);
-      if (saved.format !== draftFormat) throw Error();
+    if (saved) {
       draft = readDraft(saved);
       selected = validSelection(saved.selected);
-      Object.assign(settings, painterDefaults(saved.settings, saved.model));
       blend = Number(saved.projection === 1);
       layers = saved.layers === true;
     }
   } catch {
-    protectedSave = true;
     storage = 'Could not load the saved painting. It is protected. Save a file to keep your edits.';
-    notify(storage);
+    sources.protect('paint', storage);
   }
   let cam = cameras(settings);
   function save() {
-    if (protectedSave) return;
-    try {
-      localStorage.setItem(paintKey, JSON.stringify({
-        format: draftFormat, ...draft, selected, projection: blend, layers, settings,
-      }));
-      storage = '';
-    } catch {
-      if (!storage) notify(storage = 'Browser save unavailable. Save the painting from File.');
-    }
+    storage = sources.save('paint', { format: draftFormat, ...draft, selected, projection: blend, layers, settings })
+      ? '' : sources.error('paint') || 'Browser save unavailable. Save the painting from File.';
   }
 
   const stage = $('paintStage');
@@ -123,7 +110,7 @@ export function painterUI({ notify, explorerSource, openPainting }) {
     if (!next) return notify('This move is unavailable in the current layout.');
     edit(next, selected, undefined, action);
   }
-  const palette = piecePalette({ select, read, edit });
+  const palette = piecePalette({ select, read });
   const drawMap = paintLayers({ pick, inspect });
   paintingFiles({ read, edit, explorerSource });
 
@@ -158,8 +145,6 @@ export function painterUI({ notify, explorerSource, openPainting }) {
     lastMask = filters.mask;
     scene = painterScene(draft, lastMask);
     style = painterStyle(settings, draft);
-    const model = settings.completed.modelShape;
-    models.value = painterKeys.every((key) => settings[key].modelShape === model) ? model : 'mixed';
     if (blend) style.links = 'none';
     const total = scene.items.filter((t) => !t.blank).length;
     const connected = scene.kinds.filter(Boolean).length;
@@ -176,7 +161,6 @@ export function painterUI({ notify, explorerSource, openPainting }) {
     const cursor = tools.find((b) => b.dataset.tool === tool).getAttribute('aria-label');
     view.main.setAttribute('aria-label', cursor + ' · Puzzle');
     view.tray.setAttribute('aria-label', cursor + ' · Outer +W cell');
-    models.hidden = tool === 'turn';
     regrip.hidden = tool !== 'turn';
     if (!regrip.hidden) for (const opt of regrip.options) {
       if (!opt.value) continue;
@@ -275,12 +259,6 @@ export function painterUI({ notify, explorerSource, openPainting }) {
     render();
     save();
   }
-  models.onchange = () => {
-    models.blur();
-    if (models.value === 'mixed') return;
-    for (const key of painterKeys) settings[key].modelShape = models.value;
-    changed();
-  };
   function zoom(factor) {
     if (layers) return;
     cam.zoom = Math.min(300, Math.max(30, cam.zoom * factor));
@@ -377,13 +355,8 @@ export function painterUI({ notify, explorerSource, openPainting }) {
   }
 
   return {
-    handle, settings, home, changed,
+    handle, settings, home, changed, read, edit,
     get colors() { return draft.pieceColors; },
-    reset() {
-      Object.assign(settings, painterDefaults());
-      home();
-      changed();
-    },
     show() {
       visible = true;
       measure();
@@ -397,7 +370,7 @@ export function painterUI({ notify, explorerSource, openPainting }) {
       pointer = hovered = view.preview = null;
       view.stop();
       root.hidden = true;
-      for (const id of ['paintGuide', 'paintColorDialog', 'paintFileDialog', 'preferences']) $(id).close();
+      for (const id of ['paintGuide', 'paintFileDialog']) $(id).close();
     },
   };
 }

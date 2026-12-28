@@ -32,7 +32,6 @@ export function explorerDemo({
   interrupt,
   playingFrame,
   animated,
-  scheduleSave,
   canvas,
 }) {
   let run = null,
@@ -42,7 +41,6 @@ export function explorerDemo({
     $('demo').hidden = !!run || read().paired;
     $('demoPause').textContent = run?.paused ? 'Resume' : 'Pause';
     if (!run) return;
-    $('demoHighlight').setAttribute('aria-pressed', String(run.settings.demoHighlight));
     const { current, completed, phase, paused } = run;
     const text =
       phase === 'playing' ? 'Piece ' + label(current.owner) + ' · ' + shapes[current.kind] : phases[phase];
@@ -253,13 +251,6 @@ export function explorerDemo({
     find();
   }
   $('demo').onclick = start;
-  $('demoHighlight').onclick = () => {
-    if (!run) return;
-    run.settings.demoHighlight = !run.settings.demoHighlight;
-    controls();
-    draw();
-    scheduleSave();
-  };
   $('demoStop').onclick = () => stop();
   $('demoPause').onclick = () => (run?.paused ? resume() : pause());
   return {

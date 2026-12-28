@@ -301,8 +301,7 @@ export function initialPositions(paired) {
   }
   throw Error('Could not find a starting packing. Reload to try again.');
 }
-export function fresh() {
-  const settings = defaults();
+export function fresh(settings = defaults()) {
   const [a, b] = initialPositions(true);
   const data = { format, settings, mode: 'explorer' };
   for (const [id, m] of Object.entries(packingModes)) {

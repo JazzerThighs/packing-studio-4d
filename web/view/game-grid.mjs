@@ -2,6 +2,24 @@ import { puzzle } from '../core/geometry.mjs';
 import { mapped } from '../core/game/lattice.mjs';
 import { banded } from '../core/game/rules.mjs';
 
+// Same 3.2 second breathing cycle as Stack It Up 3D.
+export const fragmentPulse = (now) => 0.9 + 0.14 * Math.sin(now * 2 * Math.PI / 3200);
+
+// The mesh builder has already split each group at physical gaps and
+// projection seams. Scale each joined surface about a single local center
+// so shrinking never opens holes where the internal faces were removed.
+export function fragmentOffsets(items, pulse) {
+  const offsets = new Map();
+  const released = items.filter((t) => t.layer === 'released');
+  for (const group of Map.groupBy(released, (t) => t.surface).values()) {
+    if (group.length < 2) continue;
+    const points = group.map((t) => t.lattice ?? t.pos);
+    const center = points[0].map((_, k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
+    group.forEach((t, i) => offsets.set(t, center.map((c, k) => (c - points[i][k]) * (1 - pulse))));
+  }
+  return offsets;
+}
+
 // Bound every physical layout in the same camera frame. The furthest
 // centers are 3.5 along X and 2 along one transverse axis, 1 along the
 // other. Using the whole set keeps the scale fixed as the fins move.
@@ -86,13 +104,14 @@ export function paintGameMarks(ctx, items, game, moving = false) {
     const showClass = settings.classes && layer === 'active' && settings.active.loose > 0 &&
       (t.count !== 1 || settings.active.centerOpacity > 0);
     if (!(target || ghost || alternative || shared || collision || showClass || released)) continue;
-    const [x, y] = t.screen;
+    const [x, y] = t.fragmentCenter ?? t.screen;
     const size = t.vertex ? t.radius * 2 : 1;
     const r = Math.max(4, t.screenScale * size * (target ? 0.54 : ghost ? 0.28 : 0.45));
     ctx.globalAlpha = t.alpha ?? 1;
     if (band) {
       ctx.beginPath();
-      ctx.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.4);
+      const half = r * (t.fragmentScale ?? 1);
+      ctx.roundRect(x - half, y - half, 2 * half, 2 * half, half * 0.4);
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#09151fd9';
       ctx.stroke();

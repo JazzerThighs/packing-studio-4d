@@ -143,6 +143,7 @@ export function gameMap(root) {
       setPlane(profiles.mapPlane, state.rules.virtualCore);
     root.style.setProperty('--map-scale', profiles.mapSize / 100);
     root.style.setProperty('--overlap', profiles.overlap + 'px');
+    root.classList.toggle('pulsing', profiles.animate && profiles.pulseFragments && !state.over);
     const stack = new Map(state.stack.flatMap((piece) => piece.positions.map((i) => [i, piece])));
     const released = new Map(state.released.flatMap((piece) => piece.positions.map((i) => [i, piece])));
     const moving = new Set(state.active);

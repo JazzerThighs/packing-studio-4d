@@ -1,4 +1,4 @@
-import { $, optionList } from './icons.mjs';
+import { $ } from './icons.mjs';
 import { keyboardLayouts } from './startup-defaults.mjs';
 import { cells, signed } from '../core/moves.mjs';
 import { heldGrip, isGripKey, keyboardMove, layoutFor, supportsLayers, twistKeys } from '../core/keyboard.mjs';
@@ -33,13 +33,10 @@ function keyCode({ code, key }) {
   );
 }
 
-export function keyboard({ read, execute, preview, changeLayout, notify }) {
+export function keyboard({ read, execute, preview, packingGuide = false, notify }) {
   const held = new Set();
   let lastLayout, lastUnrestricted;
-  // Game and Painter each keep their layout in their own settings.
-  const selector = changeLayout ? $('keyboardLayout') : null;
-  if (selector) {
-    optionList(selector, keyboardLayouts);
+  if (packingGuide) {
     $('keyboardHelp').append($('keyGuide').content.cloneNode(true));
     $('keyboardGuide').append($('keyGuide').content.cloneNode(true));
   }
@@ -80,12 +77,6 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
     held.clear();
     update();
   }
-  if (selector) selector.onchange = () => {
-    clear();
-    changeLayout(selector.value);
-    // A native select otherwise consumes letters as type-ahead.
-    selector.blur();
-  };
   window.addEventListener('blur', clear);
   document.addEventListener('visibilitychange', clear);
   document.addEventListener('focusin', (e) => {
@@ -133,14 +124,13 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
   }
   function sync() {
     const { settings } = read();
-    if (selector) selector.value = settings.keyboard;
     const { layout } = context();
     if (layout !== lastLayout || settings.unrestrictedTurns !== lastUnrestricted) {
       lastLayout = layout;
       lastUnrestricted = settings.unrestrictedTurns;
       clear();
     }
-    if (selector) $('keyboardName').textContent = keyboardLayouts[layout];
+    if (packingGuide) $('keyboardName').textContent = keyboardLayouts[layout];
   }
   return { handle, clear, sync };
 }

@@ -1,4 +1,4 @@
-import { $, label, download, optionList } from './icons.mjs';
+import { $, label, download } from './icons.mjs';
 import { darkText } from './oklab.mjs';
 import { colorFor } from './startup-defaults.mjs';
 import { puzzle } from '../core/geometry.mjs';
@@ -11,8 +11,7 @@ function swatch(button, color) {
   button.style.color = darkText(color) ? '#10191f' : '#fff';
 }
 
-export function piecePalette({ select, read, edit }) {
-  const well = $('paintWell'), hex = $('paintHex'), dialog = $('paintColorDialog');
+export function piecePalette({ select, read }) {
   const buttons = Array.from({ length: 20 }, (_, i) => {
     const button = document.createElement('button');
     button.textContent = label(i);
@@ -22,39 +21,18 @@ export function piecePalette({ select, read, edit }) {
     for (let k = 0; k < 4; k++) pips.append(document.createElement('i'));
     button.append(pips);
     $('paintIds').append(button);
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.textContent = label(i);
-    copy.title = 'Copy color from piece ' + label(i);
-    copy.setAttribute('aria-label', copy.title);
-    copy.onclick = () => { hex.value = well.value = read().draft.pieceColors[i]; };
-    $('paintCopies').append(copy);
-    return { button, pips, copy };
+    return { button, pips };
   });
-  well.oninput = () => { hex.value = well.value; };
-  hex.oninput = () => { if (validColor(hex.value)) well.value = hex.value; };
-  $('paintColor').onclick = () => {
-    const { draft, selected } = read();
-    $('paintColorTitle').textContent = 'Piece ' + label(selected) + ' color';
-    hex.value = well.value = draft.pieceColors[selected];
-    dialog.showModal();
-  };
-  $('paintColorForm').onsubmit = (ev) => {
-    ev.preventDefault();
-    const { draft, selected } = read();
-    edit(recolor(draft, selected, hex.value.toLowerCase()));
-    dialog.close();
-  };
   return (scene, erasing) => {
     const { draft, selected } = read();
     const { groups, pieceColors } = draft;
     $('paintColor').style.setProperty('--paint', pieceColors[selected]);
     $('paintColor').querySelector('strong').textContent = label(selected);
-    $('paintColor').setAttribute('aria-label', 'Edit color of piece ' + label(selected));
+    $('paintColor').setAttribute('aria-label', 'Piece ' + label(selected));
     const count = groups[selected].length;
     $('paintCount').textContent = count + '/4';
     $('paintCount').classList.toggle('disconnected', count === 4 && !scene.kinds[selected]);
-    buttons.forEach(({ button, pips, copy }, i) => {
+    buttons.forEach(({ button, pips }, i) => {
       const n = groups[i].length, loose = n === 4 && !scene.kinds[i];
       button.setAttribute('aria-pressed', String(i === selected && !erasing));
       button.classList.toggle('disconnected', loose);
@@ -62,10 +40,55 @@ export function piecePalette({ select, read, edit }) {
         (loose ? ' · Disconnected in 4D' : '') + ' · ' + pieceColors[i];
       button.setAttribute('aria-label', button.title);
       swatch(button, pieceColors[i]);
-      swatch(copy, pieceColors[i]);
       for (const [k, pip] of [...pips.children].entries()) pip.classList.toggle('filled', k < n);
     });
   };
+}
+
+// This is a document edit. Keep the draft color local until Apply, and use
+// Painter's normal edit path so Undo restores both the color and selection.
+export function paintColorEditor({ read, edit }) {
+  const form = document.createElement('form');
+  const { selected } = read();
+  form.id = 'paintColorForm';
+  form.innerHTML = `
+    <h2>Piece ${label(selected)} color</h2>
+    <div class="row">
+      <input type="color" id="paintWell" aria-label="Pick a color">
+      <input type="text" id="paintHex" aria-label="Hex color" spellcheck="false" maxlength="7"
+             pattern="#[a-fA-F0-9]{6}" title="Use a color like #87e2ba" required>
+    </div>
+    <p>Copy a color from another piece</p>
+    <div id="paintCopies"></div>
+    <p>Matching colors keep separate piece IDs and connections.</p>
+    <div class="row"><button type="button">Cancel</button><button class="primary">Apply color</button></div>`;
+  const well = form.querySelector('#paintWell'), hex = form.querySelector('#paintHex');
+  const copies = form.querySelector('#paintCopies');
+  const choose = (i) => { hex.value = well.value = read().draft.pieceColors[i]; };
+  function sync() {
+    choose(selected);
+    copies.replaceChildren();
+    read().draft.pieceColors.forEach((color, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label(i);
+      b.title = 'Copy color from piece ' + label(i);
+      b.setAttribute('aria-label', b.title);
+      swatch(b, color);
+      b.onclick = () => choose(i);
+      copies.append(b);
+    });
+  }
+  well.oninput = () => { hex.value = well.value; };
+  hex.oninput = () => { if (validColor(hex.value)) well.value = hex.value; };
+  form.querySelector('button[type=button]').onclick = sync;
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    edit(recolor(read().draft, selected, hex.value.toLowerCase()));
+    sync();
+  };
+  sync();
+  return { form, dirty: () => hex.value.toLowerCase() !== read().draft.pieceColors[selected].toLowerCase() };
 }
 
 // All 80 targets stay mounted, including during filtering and keyboard edits.
@@ -127,15 +150,12 @@ export function paintingFiles({ read, edit, explorerSource }) {
     error.textContent = 'Could not open this painting. ' + e.message;
     error.hidden = false;
   }
-  optionList($('paintLayout'), puzzle.boards.map((b) => b.name));
-  $('paintLayout').onchange = (e) => edit({ ...read().draft, board: +e.target.value });
   $('paintFiles').onclick = () => {
     const { draft, storage } = read();
     $('paintSaveStatus').textContent = storage || 'Your painting is saved automatically in this browser.';
     $('paintSave').querySelector('span').textContent =
       draft.groups.every((g) => g.length === 4) ? 'Save packing' : 'Save draft';
     $('paintClear').disabled = draft.groups.every((g) => !g.length);
-    $('paintLayout').value = draft.board;
     error.hidden = true;
     dialog.showModal();
   };

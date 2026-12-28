@@ -1,10 +1,8 @@
 import { gameFile, gameFormat, readGame, saveVersion } from '../core/game/session.mjs';
-import { cleanSettings } from './startup-defaults.mjs';
 import { shapeRules } from '../core/shapes.mjs';
 import { queueIds } from '../core/game/pieces.mjs';
 
 const current = 'stack-it-up-4d.game', previous = current + '.previous';
-const preferences = 'stack-it-up-4d.preferences';
 
 function readBags(input) {
   const bags = {};
@@ -19,9 +17,9 @@ function readBags(input) {
 
 // Only a previously accepted primary can replace the recovery copy.
 // A newer format or a second tab editing the same save disables writes.
-export function gameStorage(warn) {
-  let primary, good, backup, protectedGame = false, protectedPrefs = false;
-  let session, prefs;
+export function gameStorage(warn, sources) {
+  let primary, good, backup, protectedGame = false;
+  let session;
   const report = (message) => warn(message + ' Use Game → Save game to keep a file.');
   function decode(raw) {
     if (raw == null) return;
@@ -51,14 +49,8 @@ export function gameStorage(warn) {
     protectedGame = true;
     report('Game storage is unavailable.');
   }
-  try {
-    prefs = JSON.parse(localStorage.getItem(preferences));
-    if (prefs && prefs.version !== 1) {
-      protectedPrefs = true;
-      prefs = null;
-      warn('A different version of game preferences is protected.');
-    }
-  } catch { warn('Game preferences could not be restored.'); }
+  const prefs = sources.load('game');
+  if (prefs.error) warn(prefs.error);
 
   // Reading a valid primary may normalize property order. Merely
   // opening Game must not rotate away the previous good position.
@@ -83,13 +75,9 @@ export function gameStorage(warn) {
     } catch { report('Could not save this game in the browser.'); }
   }
   function savePreferences(settings, bags, view) {
-    if (protectedPrefs) return;
-    try { localStorage.setItem(preferences, JSON.stringify({ version: 1, settings, bags, view })); }
-    catch {
-      protectedPrefs = true;
-      warn('Game preferences could not be saved.');
-    }
+    if (!sources.save('game', { version: 1, settings, bags, view }))
+      warn(sources.error('game') || 'Game preferences could not be saved.');
   }
-  return { session, save, savePreferences, settings: cleanSettings(prefs?.settings, true),
-    bags: readBags(prefs?.bags), view: prefs?.view };
+  return { session, save, savePreferences, settings: prefs.settings,
+    bags: readBags(prefs.record?.bags), view: prefs.view };
 }
