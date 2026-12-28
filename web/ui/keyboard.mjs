@@ -22,10 +22,11 @@ function keyCode({ code, key }) {
   );
 }
 
-export function keyboard({ read, execute, preview, changeLayout, notify, game = false }) {
+export function keyboard({ read, execute, preview, changeLayout, notify }) {
   const held = new Set();
   let lastLayout;
-  const selector = game ? null : $('keyboardLayout');
+  // Game and Painter each keep their layout in their own settings.
+  const selector = changeLayout ? $('keyboardLayout') : null;
   if (selector) {
     optionList(selector, keyboardLayouts);
     $('keyboardHelp').append($('keyGuide').content.cloneNode(true));

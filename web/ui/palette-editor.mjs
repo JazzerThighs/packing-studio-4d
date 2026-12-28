@@ -1,4 +1,4 @@
-import { palettes, offset, names, gameNames, gameLetters, pieceSlot } from './startup-defaults.mjs';
+import { palettes, offset, names, gameNames, gameLetters, gameColors, pieceSlot } from './startup-defaults.mjs';
 import { closest, darkText, wheel, maximize, lab } from './oklab.mjs';
 import { label as number } from './icons.mjs';
 
@@ -123,6 +123,13 @@ export function paletteEditor(key, profiles, settings, onChange) {
     remember();
     const old = colors();
     apply(list.map((color, i) => (style.keepColors[i] ? old[i] : color)));
+  }
+  if (profiles.active) {
+    const reference = document.createElement('button');
+    reference.className = 'small';
+    reference.textContent = 'Standard';
+    reference.onclick = () => replaceUnlocked(gameLetters.map((letter) => gameColors[letter]));
+    el('.paletteSources').append(reference);
   }
   for (const [id, name] of Object.entries(profiles.active ? gameNames : names)) {
     if (id === key) continue;

@@ -73,6 +73,7 @@ export function model(s, shapeRule = defaultShapeRule) {
     items = [],
     links = [];
   const forms = T.map((g, i) => {
+      if (g.length < 4) return { kind: null, points: g.map((j) => e.pts[j]), options: [] };
       const form = pieceGeometry(g, shapeRule, s.interpretations?.[i]);
       // Some tees have three legal crossbars. Use the one that can join
       // on this scaffold if there is an exact match, without changing kind.
@@ -89,7 +90,8 @@ export function model(s, shapeRule = defaultShapeRule) {
     patterns = motifs(kinds),
     split = [];
   T.forEach((g, owner) => {
-    if (!board.valid.has(e.key(g))) split.push(owner);
+    if (!g.length) return;
+    if (g.length === 4 && !board.valid.has(e.key(g))) split.push(owner);
     const fragments = physicalFragments(g, board, forms[owner].points);
     g.forEach((j, unit) => {
       items.push({

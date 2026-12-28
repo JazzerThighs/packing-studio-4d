@@ -153,9 +153,13 @@ export function outlinePass(
   height,
   { mini, selected, preview, shade, demoFocus = false },
 ) {
-  const user = style.outlineWhole || style.outlineFragments;
+  // All painter classes share one depth mask. A blank in front must
+  // occlude the outline of a completed piece behind it.
+  const profileOf = (t) => style.profiles?.[t.layer] ?? style;
   const isMesh = (s) => s.modelShape === 'angular' || s.modelShape === 'solids';
-  if (!hits.length || (!user && (mini || (!isMesh(style) && !isMesh(pieceStyle(style, null)))))) return;
+  const needsPass = (s) => s.outlineWhole || s.outlineFragments ||
+    (!mini && (isMesh(s) || isMesh(pieceStyle(s, null))));
+  if (!hits.length || !(style.profiles ? hits.some(({ t }) => needsPass(profileOf(t))) : needsPass(style))) return;
   const raster = prepareMask(ctx, width, height);
   const { mask, w, h, scale } = raster;
   const items = [null],
@@ -169,18 +173,20 @@ export function outlinePass(
     y1 = 0;
   for (const hit of hits) {
     const t = hit.t;
-    const model = pieceStyle(style, t.kind);
-    if (last !== t || (model.outlineFollowShader && enabled(t, style))) {
+    const profile = profileOf(t);
+    const model = pieceStyle(profile, t.kind);
+    if (last !== t || (model.outlineFollowShader && enabled(t, profile))) {
       last = t;
       index = items.push(t) - 1;
-      const on = enabled(t, style),
+      const on = enabled(t, profile),
         hover = (demoFocus && t.owner === selected) || (preview && preview[t.j] !== t.j);
       const emphasis = isMesh(model) && !mini && (hover || (model.outline > 0 && t.owner === selected));
       let pen = null;
       if (on || emphasis) {
         const opacity =
           (t.alpha ?? 1) *
-          (on ? (t.kind ? style.outlineOpacityWhole : style.outlineOpacityFragments) / 100 : 1);
+          (on && !(style.profiles && emphasis && hover)
+            ? (t.kind ? profile.outlineOpacityWhole : profile.outlineOpacityFragments) / 100 : 1);
         const width = emphasis && hover ? 2.6 : on ? model.outlineWidth : model.outline + 0.3;
         let color = on ? model.outlineColor : hover ? '#ffea8b' : '#f4fffd';
         if (on && model.outlineFollowShader) color = shade(color, Math.round((hit.light || 0) * 16) / 16);
@@ -211,11 +217,12 @@ export function outlinePass(
     if (back && pens[back]) {
       const A = items[front],
         B = items[back];
-      if (enabled(A, style) && enabled(B, style)) {
-        if (merges(A, B, style)) return null;
-      } else if (A.owner === B.owner && pieceStyle(style, A.kind).merge) {
+      const profile = profileOf(A);
+      if (enabled(A, profile) && enabled(B, profileOf(B))) {
+        if (profile === profileOf(B) && merges(A, B, profile)) return null;
+      } else if (A.owner === B.owner && pieceStyle(profile, A.kind).merge) {
         // Keep the selection edge between separately capped Tengen fragments.
-        const model = pieceStyle(style, A.kind);
+        const model = pieceStyle(profile, A.kind);
         if (model.modelShape !== 'angular' || !model.preserveShape || A.cell || A.fragment === B.fragment)
           return null;
       }

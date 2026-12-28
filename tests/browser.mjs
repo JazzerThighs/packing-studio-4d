@@ -671,6 +671,25 @@ const onScreen = `(el) => {
     r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 &&
     el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
 }`;
+async function testPainterTargets() {
+  await set('mode', 'paint', 'change');
+  // A transparent sizing box can swallow every gesture even when the
+  // renderer's own polygon hit tests work. Check the browser's target.
+  for (const [width, height] of [[1280, 720], [390, 844]]) {
+    await resize(width, height);
+    for (const view of ['physical', 'projection', 'layers']) {
+      await tap('#paintViews [data-view="' + view + '"]');
+      const targets = view === 'layers' ? ['#paintMap button'] : ['#painter .scene'];
+      if (view === 'projection') targets.push('#painter .tray canvas');
+      for (const selector of targets) {
+        await check(`(() => {
+          const el = document.querySelector('${selector}');
+          return (${onScreen})(el) && (el.tagName !== 'CANVAS' || getComputedStyle(el).touchAction === 'none');
+        })()`, `Painter pointer target ${selector} in ${view} at ${width}px`);
+      }
+    }
+  }
+}
 async function checkGameHud(label) {
   await check(`(() => {
     const shown = ${onScreen};
@@ -2142,6 +2161,7 @@ try {
   );
   await close('picker');
   await testShapeRules();
+  await testPainterTargets();
   assert.deepEqual(errors, []);
   console.log('PASS: controls, persistent settings, worker, history and responsive boards');
 } finally {

@@ -1699,6 +1699,26 @@ dialog footer {
 #preferences .scroll {
   overscroll-behavior: contain;
 }
+.shapeReference > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 13px;
+  margin: 8px 0 12px;
+}
+.shapeReference span {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  gap: 5px;
+}
+.shapeReference span::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: var(--swatch);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
 #preferences .setting:has(input:disabled) {
   opacity: 0.52;
 }

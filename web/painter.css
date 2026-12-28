@@ -1,0 +1,307 @@
+/* A single edge-to-edge stage, with room for the two floating toolbars. */
+body.painting {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.painting .top :is(#files, #help, #graphics) { display: none; }
+.painting #settings { font-size: 13px; }
+.painting #preferences .prefsHead > * { min-width: 0; }
+.painting #preferences .painterHex {
+  font: 13px ui-monospace, monospace;
+  width: 9ch;
+  box-sizing: content-box;
+  padding: 5px 7px;
+  margin-left: auto;
+}
+.painting .top {
+  height: 54px;
+  gap: 7px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.painting .brand { font-size: 19px; }
+.painting .brand img { width: 30px; height: 30px; }
+.painting #mode { margin-left: 10px; }
+.painting .top svg { width: 18px; height: 18px; }
+#paintActions {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+#paintOpen { flex-direction: row-reverse; }
+#paintOpen:disabled { opacity: 0.55; }
+#paintProgress { margin-right: 7px; font-weight: 650; color: var(--mint); }
+#paintProgress.disconnected, #paintCount.disconnected, #paintFileError { color: var(--warn); }
+#painter {
+  --air: clamp(8px, 1.5vmin, 18px);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: var(--air) 0;
+  background: radial-gradient(ellipse at center, var(--raised), var(--stage) 82%);
+  font-variant-numeric: tabular-nums;
+}
+body:not(.noDots) #painter::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(var(--dot) 0.8px, transparent 0.9px) center / 20px 20px;
+  opacity: 0.68;
+  z-index: -1;
+}
+#paintStage {
+  /* This sizing box overlaps both canvases. Only the Layers map takes input. */
+  pointer-events: none;
+  order: 1;
+  display: flex;
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  width: 100%;
+  justify-content: center;
+  overflow: hidden;
+  container-type: size;
+}
+#painter .viewport { position: absolute; inset: 0; min-height: 0; padding: 0; }
+#painter .scene { width: 100%; }
+#painter canvas { cursor: crosshair; }
+#painter[data-tool='turn'] canvas, #painter[data-tool='orbit'] canvas { cursor: grab; }
+#painter[data-tool='pick'] canvas { cursor: copy; }
+#painter[data-tool='erase'] canvas { cursor: cell; }
+#painter canvas:active { cursor: grabbing; }
+#painter .tray {
+  width: clamp(60px, min(21cqw, var(--paint-height) * 0.37), 175px);
+  max-width: none;
+  bottom: calc(var(--paint-bottom) + 4px);
+  right: var(--air);
+}
+.paintBar {
+  z-index: 1;
+  pointer-events: none;
+  width: calc(100% - var(--air) * 2);
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 6px;
+}
+.paintBar .segments, .paintDock {
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  box-shadow: 0 3px 14px #0002;
+  border: 1px solid var(--line);
+}
+#paintViews { justify-self: start; }
+#paintCamera { justify-self: end; }
+#paintCamera[inert] { visibility: hidden; }
+#paintClasses span { font-size: 12px; color: var(--muted); margin: 0 7px; }
+#paintClasses button { padding-inline: 9px; }
+#paintClasses button:last-child { margin-left: 4px; }
+.paintDock {
+  z-index: 1;
+  order: 2;
+  width: min(944px, calc(100% - var(--air) * 2));
+  padding: 9px 12px 12px;
+  border-radius: var(--r);
+}
+.paintToolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.paintToolbar :is(button, select) {
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.paintToolbar button:has(> svg:only-child) { padding: 5px; }
+.paintToolbar svg { width: 16px; height: 16px; }
+#paintColor i {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: var(--paint);
+}
+#paintColor svg { order: 1; color: var(--muted); }
+#paintCount { font-size: 13px; font-weight: 650; margin-right: 5px; }
+#paintInspect {
+  color: var(--muted);
+  text-align: center;
+  font-size: 12.5px;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#paintModel, #paintGrip { width: 120px; }
+#paintTools { padding: 2px; }
+#paintTools button { gap: 5px; }
+#paintIds, #paintCopies {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+#paintIds button, #paintCopies button, #paintMap button {
+  background: var(--paint);
+  border: none;
+  min-height: 38px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 720;
+  border-radius: 7px;
+}
+#paintIds button {
+  position: relative;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.1;
+}
+#paintIds button[aria-pressed='true'], #paintMap button.current {
+  box-shadow: 0 0 0 2px var(--stage), 0 0 0 4px var(--ink);
+  z-index: 1;
+}
+:is(#paintIds, #paintCopies, #paintMap) button:is(:hover, :focus-visible):enabled {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+  filter: brightness(1.12);
+  z-index: 2;
+}
+#paintIds button span { display: flex; gap: 2px; }
+#paintIds button i { height: 3px; width: 4px; border-radius: 2px; background: currentColor; opacity: 0.2; }
+#paintIds button i.filled { opacity: 0.92; }
+#paintIds button.disconnected::after {
+  position: absolute;
+  content: '!';
+  background: #442118;
+  color: #ffcc9c;
+  border-radius: 50%;
+  width: 15px;
+  line-height: 15px;
+  top: -5px;
+  right: -3px;
+}
+#painter.compact .paintDock { padding-block: 6px; width: min(740px, calc(100% - 12px)); }
+#painter.compact #paintIds { display: none; }
+#paintCopies { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+#paintColorForm { overflow: auto; }
+#paintWell { width: 70px; height: 40px; }
+#paintHex { flex: 1; font-family: ui-monospace, monospace; }
+#paintSaveStatus { font-size: 13px; }
+#paintMap {
+  pointer-events: auto;
+  margin: auto;
+  width: min(96cqw, 85cqh, 630px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: clamp(5px, 1.3cqh, 14px);
+  padding: 7px;
+  max-height: 100%;
+  overflow: auto;
+}
+#paintMap > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+#paintMap small {
+  grid-column: 1 / -1;
+  text-align: center;
+  line-height: 1.2;
+  font-size: clamp(10px, 2cqh, 13px);
+}
+#paintMap button {
+  opacity: var(--paint-opacity, 1);
+  min-height: 24px;
+  height: clamp(22px, min(9cqw, 8.5cqh, (100cqh - 106px) / 9), 56px);
+  border-radius: 4px;
+  font-size: clamp(10px, 2.4cqh, 14px);
+}
+#paintMap button:disabled { visibility: hidden; pointer-events: none; }
+#paintMap button.current { box-shadow: 0 0 0 2px var(--ink); }
+.painting #toast { top: 130px; bottom: auto; font-size: 13px; pointer-events: none; }
+@media (max-width: 950px) {
+  .painting .brand { display: none; }
+  .painting #mode { margin: 0; }
+  #paintViews button { padding-inline: 8px; }
+  #paintViews svg { display: none; }
+  #paintClasses button { padding-inline: 6px; }
+  #paintIds { gap: 5px; }
+  #paintTools svg { display: none; }
+}
+@media (max-width: 790px) {
+  .paintDock { max-width: 640px; }
+  #paintIds { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  #paintInspect { font-size: 12px; }
+  #paintModel, #paintGrip { width: 99px; }
+  #paintTools button { padding-inline: 6px; }
+  .paintToolbar { flex-wrap: wrap; gap: 5px; }
+  #paintInspect { order: 1; flex: 1 0 100%; }
+  #paintModel, #paintGrip { margin-left: auto; }
+  .paintBar { grid-template-columns: auto 1fr auto; }
+  #paintClasses { justify-self: center; }
+  #paintClasses span { display: none; }
+  #paintCamera button { padding-inline: 6px; }
+  #paintActions button span { display: none; }
+}
+@media (max-width: 590px) {
+  .painting .top { padding: 0 7px; gap: 4px; height: 48px; }
+  .painting #mode { max-width: 135px; flex: 1; font-size: 13px; padding: 4px; }
+  .painting .top .grow { display: none; }
+  .painting .top { justify-content: space-between; }
+  #paintActions { gap: 4px; }
+  #paintActions button, .painting #settings { padding: 4px; min-width: 32px; min-height: 34px; }
+  .painting #mode { min-width: 0; }
+  .painting #preferences .prefsHead { flex-wrap: wrap; }
+  .painting #preferences .prefsHead > * { flex: 1 1 170px; }
+  #paintProgress { margin-right: 2px; font-size: 12px; }
+  .paintBar { grid-template-columns: auto auto; gap: 4px; }
+  #paintClasses { grid-area: 2 / 1 / auto / -1; }
+  #paintClasses span { display: inline; }
+  #paintClasses button { padding-inline: 10px; }
+  #paintIds, #paintCopies { gap: 5px; }
+  .paintDock { padding: 7px 9px 9px; }
+  .paintToolbar { flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+  .paintToolbar button { gap: 4px; padding: 4px 6px; }
+  #paintTools { order: 1; width: 100%; }
+  #paintTools button { flex: 1; min-width: 0; padding-inline: 1px; }
+  #paintInspect { order: 2; }
+  #paintIds { margin-top: 6px; }
+  #paintIds button, #paintCopies button { min-height: 33px; font-size: 12px; }
+  #paintIds button i { width: 3px; }
+  #paintMap { width: min(98cqw, max(310px, 85cqh)); }
+  #paintMap > div { gap: 3px; }
+  .painting #toast { top: 150px; }
+}
+@media (max-width: 390px) {
+  #paintActions { gap: 3px; }
+  #paintActions button, .painting #settings { min-width: 29px; }
+  #paintIds, #paintCopies { gap: 4px; }
+  #paintCount { margin-right: 0; }
+  #paintClasses button { padding-inline: 8px; }
+  #paintCamera button { padding-inline: 5px; }
+  #paintViews button { padding-inline: 6px; }
+  #paintModel, #paintGrip { width: 88px; }
+}
+@media (max-height: 550px) {
+  .painting .top { height: 40px; }
+  #painter { padding: 3px 0; }
+  .paintDock { padding: 4px 8px 6px; }
+  #paintIds { margin-top: 5px; }
+  #paintIds button { min-height: 28px; font-size: 11px; gap: 2px; }
+  .paintToolbar :is(button, select), .paintBar button { min-height: 27px; padding-block: 2px; }
+  #paintInspect { display: none; }
+  #paintModel, #paintGrip { margin-left: auto; }
+  #paintMap { width: min(98cqw, 540px); }
+  .painting #toast { top: 85px; }
+}
+@media (min-width: 600px) and (max-width: 790px) and (max-height: 550px) {
+  .paintDock { max-width: none; }
+  #paintIds { grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 4px; }
+}

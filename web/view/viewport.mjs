@@ -33,7 +33,7 @@ export function pointerControls(canvas, { pickAt, onTap, onDrag, onScrub, onEnd,
     const rect = canvas.getBoundingClientRect();
     const x = ev.clientX - rect.left,
       y = ev.clientY - rect.top;
-    return { ...pickAt(x, y, rect, press), rect };
+    return { ...pickAt(x, y, rect, press), rect, x, y };
   }
   function resized(p) {
     const rect = canvas.getBoundingClientRect();
@@ -84,8 +84,8 @@ export function pointerControls(canvas, { pickAt, onTap, onDrag, onScrub, onEnd,
     const p = pointers.get(ev.pointerId);
     if (!p) {
       if (!pointers.size && !ev.buttons && ev.pointerType !== 'touch') {
-        const { hit, target } = pick(ev);
-        onHover?.(hit, target);
+        const { hit, target, x, y } = pick(ev);
+        onHover?.(hit, target, { x, y });
       }
       return;
     }
@@ -107,7 +107,7 @@ export function pointerControls(canvas, { pickAt, onTap, onDrag, onScrub, onEnd,
     if (!cancelled) scrub(p, ev.clientX, ev.clientY);
     finish(p, cancelled);
     onHover?.(null);
-    if (p.hit && !cancelled && !p.moved) onTap(p.hit);
+    if (p.hit && !cancelled && !p.moved) onTap(p.hit, ev);
   };
   canvas.onpointerleave = () => {
     if (!pointers.size) onHover?.(null);
@@ -184,7 +184,7 @@ export class Viewport {
           const target = pickTurn(view, surfaces, x, y, this.grip ?? this.labels?.pin);
           return { hit: press ? hitAt(hits, x, y) : null, target };
         },
-        onTap: (hit) => handlers.select(hit.t.owner, cells[cellAt(hit, read())], hit.t),
+        onTap: (hit, ev) => handlers.select(hit.t.owner, cells[cellAt(hit, read())], hit.t, ev),
         onDrag: (x, y) => { if (!this.grab) handlers.drag(x, y); },
         onZoom: (factor) => { if (!this.grab) handlers.zoom(factor); },
         onGrab: ({ cell, face, local, scale }, button, pointerType) => {
@@ -201,8 +201,9 @@ export class Viewport {
           this.grab = grab;
           return grab;
         },
-        onHover: (hit, target) => {
+        onHover: (hit, target, pointer) => {
           const view = read();
+          if (handlers.hover && !view.canTurn) return handlers.hover(hit?.t, pointer && { ...pointer, tray });
           if (this.animation || this.drag || view.tour || this.main.hidden) return;
           const cell = target?.cell ?? (hit ? cellAt(hit, view) : null);
           const face = target?.face ?? null;
@@ -317,12 +318,12 @@ export class Viewport {
     this.labels = null;
   }
   refresh(old, action, duration, stages = []) {
-    const { state, blend, view, shapeRule, game } = this.read();
+    const { state, blend, view, shapeRule, game, scene, motion: sceneMotion } = this.read();
     // State changes replace the board position. Reuse its unpainted geometry
     // for camera/selection changes and as the source of the next turn.
     const previous = this.rule === shapeRule ? this.pose : null;
     const from = old && old === this.state ? previous : null;
-    this.pose = game ? game.scene : previous && state === this.state ? previous : model(state, shapeRule);
+    this.pose = scene ?? game?.scene ?? (previous && state === this.state ? previous : model(state, shapeRule));
     this.state = state;
     this.rule = shapeRule;
     this.main.hidden = view !== 'model';
@@ -339,7 +340,8 @@ export class Viewport {
     if (old && duration && (blend === 0 || blend === 1) && this.root.offsetWidth) {
       const source = from || (game ? game.makeScene(old) : model(old, shapeRule));
       const drag = this.drag?.accepted && this.drag.source === source ? this.drag : null;
-      const motion = drag ? drag.motion : game ? action != null && game.motion(old, source, action, blend) : blend
+      const makeMotion = sceneMotion ?? game?.motion;
+      const motion = drag ? drag.motion : makeMotion ? action != null && makeMotion(old, source, action, blend) : blend
         ? action?.layers
           ? action
           : inferMotion(source, this.pose)
@@ -435,6 +437,7 @@ export class Viewport {
       selected,
       tour,
       game: view.game,
+      frame: view.frame,
       quality,
       zoom: cam.zoom,
       preview: motion ? null : this.preview,
@@ -592,7 +595,7 @@ export class Viewport {
           const i = owner[j],
             cell = document.createElement('button');
           cell.className = i === selected ? 'sel' : 'dim';
-          const color = colorFor(style, i, kinds[i]);
+          const color = colorFor(style, i, kinds[i], undefined, patterns[i]);
           cell.style.setProperty('--c', color);
           cell.style.setProperty('--piece-opacity', String((kinds[i] ? style.intact : style.loose) / 100));
           cell.style.color = darkText(color) ? '#080c10' : '#fff';

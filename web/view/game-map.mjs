@@ -1,5 +1,7 @@
 import { puzzle } from '../core/geometry.mjs';
 import { axes } from '../core/moves.mjs';
+import { core, points, mapped } from '../core/game/lattice.mjs';
+import { banded } from '../core/game/rules.mjs';
 import { activeCode, motif, pieceKind, ticketCode } from '../core/game/pieces.mjs';
 import { gameColors as colors, gameLetters, colorFor } from '../ui/startup-defaults.mjs';
 import { camera } from './geometry.mjs';
@@ -101,7 +103,7 @@ export const layerName = (axis, side) => sign(side) + axes[axis];
 export function gameMap(root) {
   const game = root.closest('#game');
   const slots = [];
-  let plane;
+  let plane, hasCore;
   function append(parent, cls, text = '') {
     const node = document.createElement('div');
     node.className = cls;
@@ -109,8 +111,10 @@ export function gameMap(root) {
     parent.append(node);
     return node;
   }
-  function setPlane(next) {
+  function setPlane(next, virtualCore) {
     plane = next;
+    hasCore = virtualCore;
+    slots.length = 0;
     const [h, v, column, row] = [...plane, ...[...axes].filter((a) => !plane.includes(a))].map((a) => axes.indexOf(a));
     const point = [0, 0, 0, 0];
     root.replaceChildren();
@@ -123,7 +127,7 @@ export function gameMap(root) {
       for (point[column] of [-1, 0, 1]) {
         const sheet = append(root, 'gameSheet');
         for (point[v] of [1, 0, -1]) for (point[h] of [-1, 0, 1]) {
-          const i = puzzle.id(point);
+          const i = puzzle.id(point) ?? (virtualCore ? core : undefined);
           if (i === undefined) append(sheet, 'void').title = 'No central position';
           else {
             const slot = append(sheet, 'slot');
@@ -134,14 +138,15 @@ export function gameMap(root) {
       }
     }
   }
-  return ({ state, axis, side, wide, choices, focus, preview, blocked }, profiles) => {
-    if (plane !== profiles.mapPlane) setPlane(profiles.mapPlane);
+  return ({ state, axis, side, wide, choices, focus, preview, blocked, hint }, profiles) => {
+    if (plane !== profiles.mapPlane || hasCore !== state.rules.virtualCore)
+      setPlane(profiles.mapPlane, state.rules.virtualCore);
     root.style.setProperty('--map-scale', profiles.mapSize / 100);
     root.style.setProperty('--overlap', profiles.overlap + 'px');
     const stack = new Map(state.stack.flatMap((piece) => piece.positions.map((i) => [i, piece])));
     const released = new Map(state.released.flatMap((piece) => piece.positions.map((i) => [i, piece])));
     const moving = new Set(state.active);
-    const ghosts = new Set(preview ? [...state.active, ...released.keys()].map((i) => preview.map[i]) : []);
+    const ghosts = new Set(hint?.targets ?? (preview ? [...state.active, ...released.keys()].map((i) => mapped(preview.map, i)) : []));
     const lit = new Set(choices.flatMap((r) => r.positions));
     const targets = new Set(focus?.positions);
     const ticket = ticketCode(state.queue[0], state.rules.eitherScrew);
@@ -149,9 +154,11 @@ export function gameMap(root) {
     game.style.setProperty('--active', ticket === 'D/F'
       ? `color-mix(in srgb, ${activeColor('D')}, ${activeColor('F')})` : activeColor(ticket));
     for (const [i, slot] of slots.entries()) {
-      const p = puzzle.pts[i], owner = stack.get(i), active = moving.has(i), loose = released.get(i);
+      const p = points[i], owner = stack.get(i), active = moving.has(i), loose = released.get(i);
       const cls = ['slot'];
       const info = [p.map((n, k) => axes[k] + ' ' + n).join(', ')];
+      if (hint?.sources.includes(i)) cls.push('hintSource');
+      if (hint?.targets.includes(i)) cls.push('hintTarget');
       if (!state.over && (p[axis] === side || (wide && !p[axis]))) cls.push('layer');
       if (owner) {
         cls.push('fixed');
@@ -160,6 +167,10 @@ export function gameMap(root) {
       }
       if (loose) {
         cls.push('released');
+        if (banded(state.rules, loose)) {
+          cls.push('banded');
+          info.push('White band');
+        }
         if (blocked?.has(loose.groupId)) cls.push('blocked');
         if (owner) cls.push('collision');
         slot.style.setProperty('--released', colorFor(profiles.released, Math.max(0, gameLetters.indexOf(loose.letter)), null, puzzle.count[i]));
@@ -183,7 +194,7 @@ export function gameMap(root) {
       if (lit.has(i)) cls.push(choices.every((row) => row.positions.includes(i)) ? 'shared' : 'alternative');
       slot.className = cls.join(' ');
       slot.title = info.join(' · ');
-      slot.textContent = active ? puzzle.count[i] + 'C' : loose ? 'R' + loose.groupId : owner?.letter ?? '';
+      slot.textContent = active ? puzzle.count[i] + 'C' : loose ? 'R' + loose.groupId : owner?.letter ?? (i === core ? '0C' : '');
     }
   };
 }

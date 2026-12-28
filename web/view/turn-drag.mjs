@@ -139,10 +139,11 @@ export function dragTurn(grab, dx, dy) {
 
 // Build a display path only. No history, rule evaluation, deals or
 // workspace mutations are allowed until the pointer releases a valid turn.
-export function dragMotion({ state, game, blend, shapeRule }, source, choice, turnGrid = true) {
+export function dragMotion({ state, game, blend, shapeRule, motion }, source, choice, turnGrid = true) {
   const { action, direction } = choice;
   const command = typeof action === 'number' ? action : { physical: action, direction };
   if (game) return game.motion(state, source, command, blend, turnGrid);
+  if (motion) return motion(state, source, command, blend);
   if (blend) return turns[action]; // Already in the displayed frame.
   const next = preparedTurn(state, action);
   return next && physicalMotion(state, source, model(next, shapeRule), command);

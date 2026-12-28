@@ -5,8 +5,10 @@ import { positionMask } from './catalog.mjs';
 import { components, occupiedBy, removePositions, units } from './groups.mjs';
 import { everyTurn } from './rules.mjs';
 import { releaseGroups } from './release.mjs';
+import { core, edges, points } from './lattice.mjs';
 
 const order = ['-Y', '+Z', '+X', '-Z', '-X', '+Y', '-W', '+W', '0X', '0Y', '0Z', '0W'];
+const origin = 1n << BigInt(core);
 export const clearLayers = order.map((key) => {
   const axis = axes.indexOf(key[1]), side = key[0] === '+' ? 1 : key[0] === '-' ? -1 : 0;
   const positions = puzzle.pts.flatMap((p, i) => p[axis] === side ? [i] : []);
@@ -20,7 +22,8 @@ export function completedLayers(state) {
   const mask = occupiedBy(state.stack);
   return clearLayers.filter((layer) => layer.side
     ? (outerFull && (mask & layer.mask) === layer.mask) || (outerShell && (mask & layer.shell) === layer.shell)
-    : (middleFull || middleShell) && (mask & layer.mask) === layer.mask);
+    : (middleShell || (middleFull && (!state.rules.virtualCore || !!(mask & origin)))) &&
+      (mask & layer.mask) === layer.mask);
 }
 
 export function rollGravity(state) {
@@ -37,10 +40,9 @@ export function gravityTarget(state) {
   return clearLayers.find((layer) => layer.key === key) ?? null;
 }
 
-// Missing origin and exterior positions have no neighbor. Translation is
-// atomic for each layer or connected component, even when it has gaps.
-const neighbors = Array.from(axes, (_, axis) => puzzle.pts.map((p, i) =>
-  [-1, 1].map((d) => puzzle.edges[i].find((j) => puzzle.pts[j][axis] === p[axis] + d))));
+// Translation is atomic, including a step through an enabled origin.
+const neighbors = Array.from(axes, (_, axis) => points.map((p, i) =>
+  [-1, 1].map((d) => edges[i].find((j) => points[j][axis] === p[axis] + d))));
 
 export function settle(state, events = []) {
   const target = gravityTarget(state);
@@ -48,7 +50,7 @@ export function settle(state, events = []) {
   const { axis, side } = target;
   const { wholeLayers, oneStep, gravityDirection } = state.rules;
   const away = gravityDirection === 'away';
-  const level = (i) => puzzle.pts[i][axis];
+  const level = (i) => points[i][axis];
   const occupied = new Set(units(state.stack));
   let groups;
   if (wholeLayers) {
@@ -68,7 +70,8 @@ export function settle(state, events = []) {
       const step = away ? -direction : direction;
       if (wholeLayers && [...occupied].some((i) => level(i) === level(from[0]) + step)) continue;
       const to = from.map((i) => neighbors[axis][i][Number(step > 0)]);
-      if (to.some((i) => i === undefined || (occupied.has(i) && !from.includes(i)))) continue;
+      if (to.some((i) => i === undefined || (i === core && !state.rules.virtualCore) ||
+          (occupied.has(i) && !from.includes(i)))) continue;
       for (const i of from) occupied.delete(i);
       for (const i of to) occupied.add(i);
       events.push({ type: 'gravity', plane: target.key, from, to });
@@ -93,7 +96,8 @@ export function resolve(state, events = []) {
     if (next !== state) layers = completedLayers(next);
   }
   while (layers.length) {
-    const mask = layers.reduce((union, layer) => union | layer.mask, 0n);
+    const mask = layers.reduce((union, layer) => union | layer.mask |
+      (!layer.side && state.rules.virtualCore ? origin : 0n), 0n);
     const removed = units(next.stack).filter((i) => mask & (1n << BigInt(i)));
     const plane = layers.findLast((l) => l.side || next.rules.sliceGravity);
     const points = layers.length * 500;

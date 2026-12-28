@@ -3,8 +3,9 @@ import { names, gameNames, gameLetters, offset, looseOffset, pieceStyle, pieceSl
 import { solids, solidDefaults } from '../view/solids.mjs';
 import { camera } from '../view/geometry.mjs';
 import { paint } from '../view/paint.mjs';
+import { painterNames } from './painter-settings.mjs';
 
-export function solidEditor(key, settings, change, loose = false) {
+export function solidEditor(key, settings, change, loose = false, paintColors) {
   const root = document.createElement('section'),
     profile = settings[key],
     style = loose ? profile.looseStyle : profile,
@@ -41,8 +42,8 @@ export function solidEditor(key, settings, change, loose = false) {
     }
     groups.get(group).append(new Option(name, id));
   }
-  const sources = settings.active ? gameNames : names;
-  optionList(source, Object.fromEntries(Object.entries(sources).filter(([name]) => key !== name)));
+  const sources = paintColors ? painterNames : settings.active ? gameNames : names;
+  optionList(source, Object.fromEntries(Object.entries(sources).filter(([name]) => key !== name && name !== 'empty')));
   let selected = 0;
   const tiles = style.solids.map((_, i) => {
     const button = document.createElement('button'),
@@ -68,6 +69,7 @@ export function solidEditor(key, settings, change, loose = false) {
       const preview = {
         ...profile,
         ...style,
+        ...(paintColors ? { palette: 'custom', colors: paintColors } : {}),
         separateLoose: false,
         modelShape: 'solids',
         outlineWhole: false,

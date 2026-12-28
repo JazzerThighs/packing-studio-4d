@@ -18,7 +18,9 @@ export function* components(items, join, preserveShape = false) {
   for (const item of items) {
     // During a turn only units that share a rigid transform can stay joined.
     const part = preserveShape && !item.cell ? item.fragment : undefined;
-    const key = join ? [item.owner, item.cell, item.motionPart, part].join('/') : item;
+    // Cap both sides where a class filter cuts a joined piece. The exposed
+    // face must be a real surface for picking through the ghost.
+    const key = join ? [item.owner, item.cell, item.motionPart, part, item.ghost].join('/') : item;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }

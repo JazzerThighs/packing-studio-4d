@@ -1,6 +1,7 @@
 import { puzzle } from '../core/geometry.mjs';
 import { turns } from '../core/moves.mjs';
 import { gameInput, gameTurns } from '../core/game/turns.mjs';
+import { core, mapped } from '../core/game/lattice.mjs';
 import { removePositions, settleGroups, units } from '../core/game/groups.mjs';
 import { activeCode, motif, ticketCode } from '../core/game/pieces.mjs';
 import { gameLetters } from '../ui/startup-defaults.mjs';
@@ -32,11 +33,12 @@ export function gameScene(state, field = 'combined') {
     const { id, positions, letter, kind } = placement;
     const code = letter || ticketCode(placement.pieceId);
     const owner = layer + '/' + (placement.groupId ?? id);
-    const shape = positions.length === 4 && model({
+    const shape = positions.length === 4 && !positions.includes(core) && model({
       board: state.board, rotation: state.rotation, groups: [positions], interpretations: [kind],
     }, state.rules.shapeRule);
     if (shape) for (const [a, b] of shape.links) links.push([a, b, owner]);
     positions.forEach((source, unit) => {
+      if (source === core) return; // The game inset owns the stickerless position.
       const piece = shape ? shape.items[unit] : grid[source];
       items.push({
         ...piece, source, layer, owner, unit, groupId: placement.groupId,
@@ -140,10 +142,11 @@ export function gameMotion(state, source, action, projection, turnGrid = false) 
 // display frame. The reducer and the pending footprint key stay original.
 export function displayedField({ state, focus, choices, ...view }) {
   const frame = puzzle.rotations[state.rotation];
-  const remap = (positions) => positions.map((i) => frame[i]);
+  const remap = (positions) => positions.map((i) => mapped(frame, i));
   const copy = (row) => ({ ...row, positions: remap(row.positions) });
   return {
     ...view, choices: choices.map(copy), focus: focus && copy(focus),
+    hint: view.hint && { sources: remap(view.hint.sources), targets: remap(view.hint.targets) },
     state: { ...state, active: remap(state.active), stack: state.stack.map(copy), released: state.released.map(copy) },
   };
 }

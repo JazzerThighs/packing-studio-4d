@@ -1,23 +1,23 @@
 import { puzzle } from '../core/geometry.mjs';
 import { distance2 } from '../core/shapes.mjs';
 
-// All 15 partitions of four units, starting with a single rigid piece.
-function partitions(ids = [0], count = 1) {
-  if (ids.length === 4) return [{ ids, count }];
+// Also support partial pieces while painting. At most 15 partitions.
+function partitions(size, ids = [0], count = 1) {
+  if (ids.length === size) return [{ ids, count }];
   const result = [];
-  for (let i = 0; i <= count; i++) result.push(...partitions([...ids, i], Math.max(count, i + 1)));
+  for (let i = 0; i <= count; i++) result.push(...partitions(size, [...ids, i], Math.max(count, i + 1)));
   return result;
 }
-const choices = partitions();
+const choices = [[], partitions(1), partitions(2), partitions(3), partitions(4)];
 
 // Adjacent units can form a corner that the physical fold straightens.
 // Even checking all three-unit bends can turn a Screw into an S. Compare
 // all six distances and retain as many undistorted contacts as possible.
 export function physicalFragments(group, board, points) {
-  const order = [0, 1, 2, 3].sort((i, j) => group[i] - group[j]);
+  const order = [...group.keys()].sort((i, j) => group[i] - group[j]);
   const pairs = [];
-  for (let i = 0; i < 4; i++)
-    for (let j = i + 1; j < 4; j++) {
+  for (let i = 0; i < group.length; i++)
+    for (let j = i + 1; j < group.length; j++) {
       const u = order[i],
         v = order[j],
         a = group[u],
@@ -33,7 +33,7 @@ export function physicalFragments(group, board, points) {
     }
   let best,
     score = -1;
-  candidates: for (const { ids, count } of choices) {
+  candidates: for (const { ids, count } of choices[group.length]) {
     let value = 0,
       bonds = 0;
     for (const pair of pairs) {
@@ -46,7 +46,7 @@ export function physicalFragments(group, board, points) {
     }
     // With at most four lattice points the only possible cycle is a
     // complete square. All other connected fragments are trees.
-    if (bonds < 4 - count || value <= score) continue;
+    if (bonds < group.length - count || value <= score) continue;
     best = ids;
     score = value;
     if (count === 1) break;

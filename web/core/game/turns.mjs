@@ -1,5 +1,7 @@
 import { puzzle, physical } from '../geometry.mjs';
-import { turns, turnFromDisplay, inFrame } from '../moves.mjs';
+import { cells, turns, turnFromDisplay, inFrame } from '../moves.mjs';
+import { core, points, mapped } from './lattice.mjs';
+import { banded } from './rules.mjs';
 import { turnLayers } from '../keyboard.mjs';
 import { preparedTurn } from '../physical-controls.mjs';
 
@@ -59,14 +61,18 @@ export function gameTurnInFrame(id, rotation) {
 // A game field owns active indices and released records with ordered
 // positions. Preserve unit order, placement identities and all fixed data.
 function movingGroups(field) {
-  return [field.active, ...field.released.map((g) => g.positions)];
+  return [field.active, ...field.released.map((g) => g.positions.filter((i) => i !== core))];
 }
 
 function withGroups(field, groups) {
   return {
     ...field,
     active: groups[0],
-    released: field.released.map((g, i) => ({ ...g, positions: groups[i + 1] })),
+    released: field.released.map((g, i) => {
+      const positions = groups[i + 1].slice();
+      if (g.positions.includes(core)) positions.splice(g.positions.indexOf(core), 0, core);
+      return { ...g, positions };
+    }),
   };
 }
 
@@ -75,9 +81,35 @@ export function applyGameTurn(field, id) {
   return withGroups(field, puzzle.remap(movingGroups(field), turnAt(gameTurns, id).map));
 }
 
+// Count membership in the actual turned layer, including stationary
+// points on its axis. A regrip always carries both fields together.
+export function splitsBand(field, action) {
+  if (!field.rules?.classic || !field.released.length) return false;
+  const name = typeof action === 'string' ? action : action?.physical;
+  let axis, side, layers;
+  if (name) {
+    if (physical.grips.includes(name)) return false;
+    const cell = cells.indexOf(name.split('-')[0]);
+    if (cell < 0) return false;
+    axis = cell >> 1;
+    side = cell % 2 ? 1 : -1;
+    layers = 1;
+  } else {
+    const t = typeof action === 'number' ? turnAt(gameTurns, action) : turnAt(turns, action.id);
+    axis = t.axis;
+    side = t.side || 1;
+    layers = action.layers ?? t.layers ?? 1;
+  }
+  const frame = puzzle.rotations[field.rotation];
+  const selected = (i) => !!(layers & (1 << (1 - side * points[mapped(frame, i)][axis])));
+  return field.released.some((g) => banded(field.rules, g) &&
+    g.positions.some(selected) && !g.positions.every(selected));
+}
+
 // Input uses displayed IDs, Studio keyboard layer actions or a physical
 // command from the keyboard or pointer. Shared regrips skip matching and gravity.
 export function gameInput(field, action) {
+  if (splitsBand(field, action)) return null;
   const { board, rotation } = field;
   const name = typeof action === 'string' ? action : action?.physical;
   if (typeof name === 'string') {

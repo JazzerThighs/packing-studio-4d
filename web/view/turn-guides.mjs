@@ -74,16 +74,27 @@ function physicalSections(state) {
 // eight corners per section, independent of model and sticker shrink.
 export function turnSurfaces(view, space, hits, rect) {
   const groups = space === 'physical' ? physicalSections(view.state) : null;
+  // The painter reserves space above and below the main puzzle. The
+  // inset has its own canvas and remains centered in that rectangle.
+  const centerY = space !== 'tray' && view.frame ? view.frame.top + view.frame.height / 2 : rect.height / 2;
+  const masked = !!view.scene?.mask;
   const targets = new Map();
   for (const t of new Set(hits.map((hit) => hit.t))) {
     const cell = pointingCell(view.state, t, space);
-    if (!targets.has(cell)) targets.set(cell, t);
+    // A filtered cell has holes. Enclose only the visible slots so an
+    // invisible corner cannot take the grip from a cell behind it.
+    const key = masked ? t : cell;
+    if (!targets.has(key)) targets.set(key, { cell, t });
   }
   const surfaces = [];
-  for (const [cell, t] of targets) {
+  for (const { cell, t } of targets.values()) {
     const frame = turnFrame(view, cell, space);
     const slots = groups?.[cell];
     const bounds = [0, 1, 2].map((k) => {
+      if (masked) {
+        const mid = slots ? t.pos[k] - frame.pivot[k] : (t.lattice ?? t.pos)[k];
+        return [mid - 0.5, mid + 0.5];
+      }
       if (!slots) return [-1.5, 1.5];
       const coords = slots.map(({ pos }) => pos[k] - frame.pivot[k]);
       return [Math.min(...coords) - 0.5, Math.max(...coords) + 0.5];
@@ -91,7 +102,7 @@ export function turnSurfaces(view, space, hits, rect) {
     const scale = t.screenScale;
     const corners = Array.from({ length: 8 }, (_, index) => {
       const [x, y, z] = frame.point(bounds.map((pair, k) => pair[(index >> k) & 1]));
-      return [rect.width / 2 + x * scale, rect.height / 2 - y * scale, z];
+      return [rect.width / 2 + x * scale, centerY - y * scale, z];
     });
     for (let axis = 0; axis < 3; axis++) {
       const u = 1 << ((axis + 1) % 3), v = 1 << ((axis + 2) % 3);

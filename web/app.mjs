@@ -21,6 +21,7 @@ import {
   setShapeRule,
   chooseInterpretation,
   shapeExample,
+  state,
   commit,
   travel,
 } from './core/workspace.mjs';
@@ -35,12 +36,16 @@ import { explorerDemo } from './ui/demo.mjs';
 import { solverUI } from './ui/solver.mjs';
 import { keyboard } from './ui/keyboard.mjs';
 import { gameUI } from './ui/game.mjs';
+import { painterUI } from './ui/painter.mjs';
+import { paintedStyle } from './view/painter-scene.mjs';
 
 mountIcons();
 let data,
   demo,
   game,
   inGame = false,
+  painter,
+  painting = false,
   timer,
   saveTimer,
   protectedSave = false,
@@ -56,7 +61,7 @@ function warning(text) {
   $('warning').hidden = !text;
   $('warning').textContent = text;
 }
-// Defer both restore and fresh generation on a direct #game visit.
+// Direct visits to the game or painter don't need generated positions.
 function loadPackings() {
   try {
     const raw = localStorage.getItem(storageKey);
@@ -97,6 +102,11 @@ const work = () => data[data.mode],
 const paired = () => mode().paired;
 const animated = () => data.settings.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const views = [];
+const standardPalette = new Set();
+function displayStyle(i) {
+  const key = mode().profiles[i], style = data.settings[key];
+  return standardPalette.has(key) ? style : paintedStyle(style, work().boards[i]?.current);
+}
 function read() {
   const w = work(),
     i = w.active,
@@ -104,7 +114,7 @@ function read() {
   return {
     w,
     s: w.boards[i].current,
-    style: data.settings[profile],
+    style: displayStyle(i),
     settings: data.settings,
     profile,
     pose: views[i]?.pose,
@@ -113,6 +123,7 @@ function read() {
   };
 }
 function resetCamera(key) {
+  if (painting) return painter.home();
   if (inGame) return game.views.home();
   for (const [id, m] of Object.entries(packingModes))
     m.profiles.forEach((profile, i) => {
@@ -120,9 +131,17 @@ function resetCamera(key) {
     });
 }
 const settings = settingsUI({
-  get: () => inGame ? game.views.settings : data.settings,
-  change: (skip) => {
+  get: () => painting ? painter.settings : inGame ? game.views.settings : data.settings,
+  paintColors: () => painter.colors,
+  change: (skip, key, field) => {
+    if (painting) return painter.changed();
     if (inGame) return game.views.changed();
+    if (field === 'colorBy') {
+      for (const [id, m] of Object.entries(packingModes)) {
+        const i = m.profiles.indexOf(key);
+        if (i >= 0 && data[id].boards[i]?.current?.pieceColors) standardPalette.add(key);
+      }
+    }
     demo?.stop(false);
     solver.stop();
     refresh(null, null, skip);
@@ -140,7 +159,7 @@ const panel = inspector({
   },
   setFocus: (value) => {
     demo.stop(false);
-    read().style.focus = value;
+    data.settings[read().profile].focus = value;
     refresh();
   },
   quick: settings.quick,
@@ -279,7 +298,7 @@ function mount(i) {
         tour,
         quality: data.settings.quality,
         controls: data.settings,
-        style: data.settings[mode().profiles[i]],
+        style: displayStyle(i),
         canTurn: i === 0 && data.settings.gesture === 'turn' && !solver.playing() && !morph &&
           (w.blend === 0 || w.blend === 1),
       };
@@ -338,13 +357,19 @@ function modeNames() {
     $('mode'),
     Object.fromEntries(Object.entries(modes).map(([i, m]) => [i, compact.matches ? m.shortTitle : m.title])),
   );
-  $('mode').value = inGame ? 'game' : data?.mode ?? 'explorer';
+  $('mode').value = inGame ? 'game' : painting ? 'paint' : data?.mode ?? 'explorer';
 }
 compact.addEventListener('change', modeNames);
 modeNames();
 $('fileHelp').onclick = () => {
   $('library').close();
   $('help').click();
+};
+$('paintPalette').onclick = () => {
+  const { profile } = read();
+  if (standardPalette.has(profile)) standardPalette.delete(profile);
+  else standardPalette.add(profile);
+  refresh();
 };
 $('openPair').onclick = () => {
   const w = work();
@@ -470,6 +495,8 @@ function refresh(old = null, action = null, skipQuick = false) {
     v.refresh(i === 0 ? old : null, action, animated() ? prefs.turnMs : 0);
   }
   status();
+  $('paintPalette').hidden = !w.boards[w.active].current.pieceColors;
+  pressed('paintPalette', !standardPalette.has(m.profiles[w.active]));
   panel.render(skipQuick);
   if (paired()) solver.show();
   scheduleSave();
@@ -492,6 +519,25 @@ function move(action, original = false) {
   commit(b, mode().turn(old, action), text);
   refresh(old, action);
 }
+function explorerSource() {
+  if (!data) loadPackings();
+  const w = data.explorer, position = w.boards[0].current;
+  const base = data.settings.explorer;
+  const style = standardPalette.has('explorer') ? base : paintedStyle(base, position);
+  return { position, style, shapeRule: w.filter.shapeRule, selected: w.selected };
+}
+function openPainting({ groups, board, rotation, pieceColors }, selected, blend) {
+  const pos = state(groups, 'Painted packing', board, rotation, null, pieceColors);
+  if (!data) loadPackings();
+  const w = data.explorer;
+  startSession(w, [pos]);
+  w.selected = selected;
+  w.view = 'model';
+  w.blend = blend;
+  w.tab = 'pieces';
+  standardPalette.delete('explorer');
+  go('explorer');
+}
 function go(id, route = true) {
   if (id && !Object.hasOwn(modes, id)) return;
   stop();
@@ -502,11 +548,21 @@ function go(id, route = true) {
     v.root.hidden = true;
   }
   game?.leave();
+  if (painting) painter.leave();
   inGame = id === 'game';
-  $('workspace').hidden = inGame;
+  painting = id === 'paint';
+  $('workspace').hidden = inGame || painting;
   $('game').hidden = !inGame;
+  $('painter').hidden = $('paintActions').hidden = !painting;
   document.body.classList.toggle('gaming', inGame);
+  document.body.classList.toggle('painting', painting);
   if (route) history.replaceState(null, '', '#' + id);
+  if (painting) {
+    $('mode').value = id;
+    painter ??= painterUI({ notify, explorerSource, openPainting });
+    painter.show();
+    return;
+  }
   if (inGame) {
     $('mode').value = id;
     game ??= gameUI({ notify, openSettings: () => settings.open() });
@@ -722,6 +778,7 @@ $('expand').onclick = () => {
 };
 $('resetAll').onclick = () => {
   $('preferences').close();
+  if (painting) return painter.reset();
   if (inGame) return game.views.reset();
   $('graphics').click();
 };
@@ -754,6 +811,7 @@ $('help').onclick = () => {
   $('guide').showModal();
 };
 $('settings').onclick = () => {
+  if (painting) return settings.open('completed');
   pause();
   settings.open();
 };
@@ -862,8 +920,8 @@ window.addEventListener('keydown', (ev) => {
     (ev.target !== $('gameWide') && /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName))
   )
     return;
-  if (inGame) {
-    game.handle(ev);
+  if (inGame || painting) {
+    (inGame ? game : painter).handle(ev);
     return;
   }
   if (keys.handle(ev)) {
@@ -900,11 +958,13 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 window.addEventListener('pagehide', () => {
+  if (inGame) game.views.flush();
   pause();
   save();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    if (inGame) game.views.flush();
     if (demo.active()) demo.pause();
     else pause();
     save();

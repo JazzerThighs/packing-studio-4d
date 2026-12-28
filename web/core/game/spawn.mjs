@@ -1,7 +1,7 @@
 import { puzzle } from '../geometry.mjs';
 import { distance2 } from '../shapes.mjs';
 import { random } from '../random.mjs';
-import { gameCatalog, inventoryFor, matchingPlacements, orderedStart, placementPool, positionMask } from './catalog.mjs';
+import { corePlacements, gameCatalog, inventoryFor, matchingPlacements, orderedStart, placementPool, positionMask } from './catalog.mjs';
 import { refill } from './state.mjs';
 import { everyTurn } from './rules.mjs';
 import { centerAssignments } from './centers.mjs';
@@ -19,7 +19,7 @@ export function available(state) {
   const occupied = occupiedBy(state.stack);
   const loose = occupiedBy(state.released);
   const moving = everyTurn(state.rules);
-  const canFall = moving && settle(state) !== state;
+  const canFall = moving && !state.deferred && settle(state) !== state;
   const pool = placementPool(ticket, occupied, state.rules.priority);
   let { fits, eligible } = pool;
   let centers = null;
@@ -32,14 +32,24 @@ export function available(state) {
     } else eligible = fits;
     centers = joint.forRows(eligible);
   }
-  const inventory = moving ? ticket.inventory : inventoryFor(eligible);
+  // The origin has no sticker or moving marker. Only offer it once
+  // all ordinary footprints have been excluded, before deciding loss.
+  let coreOnly = false;
+  if (!fits.length && state.rules.virtualCore) {
+    fits = corePlacements(ticket).filter((row) => !(row.mask & occupied));
+    if (state.released.length && !canFall) fits = centerAssignments(state.released, occupied, fits).fits;
+    eligible = fits;
+    centers = null;
+    coreOnly = !!fits.length;
+  }
+  const inventory = coreOnly ? [0, 0, 0, 0] : moving ? ticket.inventory : inventoryFor(eligible);
   if (centers && state.active.length) eligible = eligible.filter(centers(state.active).allows);
   const settlement = rebuild(state);
   if (state.fallback && settlement.ready) {
     const free = eligible.filter((r) => !(r.mask & loose));
     eligible = free.length ? free : fits.filter((r) => !(r.mask & loose));
   }
-  return { ticket, occupied, loose, fits, eligible, inventory, settlement, centers, canFall };
+  return { ticket, occupied, loose, fits, eligible, inventory, settlement, centers, canFall, coreOnly };
 }
 
 export function matches(state, pool = available(state)) {
@@ -122,13 +132,14 @@ export function jointStart(state, pool, limit = 4096) {
   const released = new Set(units(state.released));
   for (const turn of gameTurns) {
     if (limit-- <= 0) return null;
-    const result = gameInput({ ...state, active: [] }, turn.id).field;
+    const result = gameInput({ ...state, active: [] }, turn.id)?.field;
+    if (!result) continue;
     if (!rebuild(result).ready) continue;
     const moved = occupiedBy(result.released);
     for (const row of pool.eligible) {
       if (limit-- <= 0) return null;
       if (row.mask & moved) continue;
-      const active = gameInput({ ...state, active: row.positions }, turn.id ^ 1).field.active;
+      const active = gameInput({ ...state, released: [], active: row.positions }, turn.id ^ 1).field.active;
       const spare = pool.inventory.map((n, k) => n - row.counts[k]);
       for (const i of all) {
         const k = 4 - puzzle.count[i];
@@ -146,6 +157,10 @@ export function jointStart(state, pool, limit = 4096) {
 }
 
 function spread(state, pool, events, limit) {
+  if (pool.coreOnly) {
+    events.push({ type: 'spawn', origin: state.queue[0], active: [], fallback: true, core: true });
+    return { ...state, active: [], fallback: true };
+  }
   const draw = random(state.rng);
   let choices = rotatedStarts(pool);
   if (!choices.length) choices = alternateStarts(pool, limit);
@@ -153,6 +168,20 @@ function spread(state, pool, events, limit) {
   const fallback = !active.length;
   events.push({ type: 'spawn', origin: state.queue[0], active, fallback });
   return { ...state, active, fallback, rng: draw.snapshot() };
+}
+
+// An early band lock can remove the entire preferred tier. Reuse the
+// dispersed field whenever it still covers the remaining inventory.
+// A change of tier here must not trigger a forced lock or a clear.
+export function afterBandLock(state, events) {
+  const pool = available(state);
+  if (!pool.fits.length) return topOut(state, events);
+  if (pool.coreOnly) return state.fallback ? state : spread(state, pool, events);
+  const counts = puzzle.score(state.active);
+  if (!state.fallback && pool.eligible.length && pool.inventory.every((n, k) => n <= counts[k]))
+    return state;
+  const next = { ...state, active: [], fallback: false };
+  return spread(next, available(next), events);
 }
 
 function lock(state, row, events) {
@@ -169,6 +198,7 @@ function lock(state, row, events) {
     ...state, stack: [...settled, placement], active: [], released: [], nextId: state.nextId + 1,
     score: state.score + 100, pieces: state.pieces + 1, fallback: false,
     queue: state.queue.slice(1), holdUsed: false,
+    deferred: false, fragmentTurns: Math.max(0, (state.fragmentTurns ?? 0) - 1),
   };
   return resolve(rollGravity(next), events);
 }
@@ -178,12 +208,14 @@ export function topOut(state, events) {
   return { ...state, active: [], fallback: false, over: true };
 }
 
-export function deal(state, choice = null, events = [], limit) {
+export function deal(state, choice = null, events = [], limit, redeal = false) {
   let next = choice ? lock(state, choice, events) : state;
   for (;;) {
     if (next.rules.gravity && next.rules.gravityDirection === 'random' && !next.randomPlane)
       next = rollGravity(next);
-    next = releaseGroups(refill(next), 0, events);
+    next = refill(next);
+    if (!redeal) next = releaseGroups(next, 0, events);
+    redeal = false;
     next = { ...next, active: [], fallback: false };
     const pool = available(next);
     if (!pool.fits.length && !pool.canFall) return topOut(next, events);

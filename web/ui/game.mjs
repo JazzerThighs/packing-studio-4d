@@ -3,9 +3,13 @@ import { gameSetup } from './game-setup.mjs';
 import { axes } from '../core/moves.mjs';
 import { puzzle } from '../core/geometry.mjs';
 import { shapeRules } from '../core/shapes.mjs';
-import { gameTurns } from '../core/game/turns.mjs';
+import { gameTurns, splitsBand } from '../core/game/turns.mjs';
 import { available, matches } from '../core/game/spawn.mjs';
-import { gameCommand, newGame } from '../core/game/commands.mjs';
+import { earlyGroups, gameCommand, newGame, importGame } from '../core/game/commands.mjs';
+import { core, capacity } from '../core/game/lattice.mjs';
+import { gameStorage } from './game-storage.mjs';
+import { gameHints } from './game-hints.mjs';
+import { sessionTools } from './game-session.mjs';
 import { clearLayers, gravityTarget } from '../core/game/resolve.mjs';
 import { gameMap, layerName, pieceName, gamePreviews } from '../view/game-map.mjs';
 import { displayedField } from '../view/game-scene.mjs';
@@ -15,6 +19,7 @@ const press = (button, on) => button.setAttribute('aria-pressed', String(on));
 const coverage = (row, state) => row.positions.filter((i) => state.active.includes(i)).length;
 
 function topOutReason(state, ticket) {
+  if (state.rules.virtualCore) return 'No ordinary or virtual core placement is available.';
   const taken = new Set(state.stack.flatMap((p) => p.positions));
   const free = puzzle.score(puzzle.pts.flatMap((_, i) => taken.has(i) ? [] : [i]));
   for (const [k, count] of free.entries()) {
@@ -35,29 +40,79 @@ function buttons(id, count, select) {
 }
 
 export function gameUI({ notify, openSettings }) {
-  let session = newGame();
+  const warnings = new Set();
+  $('gameDismissWarning').onclick = () => { $('gameSaveWarning').hidden = true; };
+  const storage = gameStorage((message) => {
+    if (warnings.has(message)) return;
+    warnings.add(message);
+    $('gameSaveMessage').textContent = [...warnings].join(' ');
+    $('gameSession').classList.add('saveWarning');
+    $('gameSaveWarning').hidden = false;
+  });
+  let session = storage.session ?? newGame();
   let axis = 3, side = 1, wide = false;
   let pool, choices, turns, preview, target;
   const map = gameMap($('gameMap'));
   const tickets = gamePreviews($('game'));
   const views = gameViews({
     read: () => session, notify, openSettings, turn: (action) => dispatch('turn', { action }),
-    redraw: () => paint(),
+    redraw: () => {
+      hints.update(views.settings.placementGlow, choices);
+      $('gameAgain').hidden = !session.state.over || !views.settings.topOutShortcut;
+      paint();
+    },
+    settings: storage.settings, saved: storage.view,
+    remember: (settings, view) => storage.savePreferences(settings, storage.bags, view),
   });
+  const hints = gameHints({ read: () => session, notify, show(turn) {
+    axis = turn.axis;
+    side = turn.side;
+    wide = turn.layers === 3;
+    target = null;
+    controls();
+    preview = turn;
+    showFit();
+    paint();
+  } });
   const setup = gameSetup((options) => {
-    session = newGame(options);
+    views.cancel();
+    session = { ...newGame(options), revision: session.revision + 1 };
     axis = 3;
     side = 1;
     wide = false;
     target = null;
+    views.flush();
     render();
-  });
+  }, storage.bags, (rules) => dispatch('rules', { rules }));
+  sessionTools({ read: () => session, dispatch, notify, edit: () => {
+    if (views.busy()) return notify('Wait for the turn to finish before editing live rules.');
+    setup(session.state.rules, true);
+  }, restore: (restored) => {
+    views.cancel();
+    session = importGame(session, restored);
+    target = null;
+    render();
+  } });
   function paint(old, action) {
     const selected = choices.find((row) => row.key === session.pending?.key);
     const fallback = session.state.fallback;
     const focus = fallback ? selected ?? choices[0] : choices.length ? selected : target;
     const blocked = new Set(pool.settlement.blocked.map((item) => item.groupId));
-    const view = { state: session.state, axis, side, wide, choices: fallback ? [] : choices, focus, preview, blocked };
+    const hint = hints.at(preview?.id);
+    for (const [i, button] of planeKeys.entries()) {
+      if (hint && turns[i].id === hint.id) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+    const view = { state: session.state, axis, side, wide, choices: fallback ? [] : choices, focus, preview, blocked, hint };
+    const inset = $('gameCore'), state = session.state;
+    inset.hidden = !state.rules.virtualCore;
+    if (!inset.hidden) {
+      const fixed = state.stack.find((g) => g.positions.includes(core));
+      const loose = state.released.find((g) => g.positions.includes(core));
+      inset.classList.toggle('target', !!focus?.core);
+      inset.textContent = '0C · ' + (fixed ? 'Stack ' + fixed.id + ' · ' + fixed.letter
+        : loose ? 'R' + loose.groupId : focus?.core ? 'Preview' : 'Open');
+    }
     const displayed = displayedField(view);
     map(displayed, views.settings);
     tickets(session.state, views.settings.stack);
@@ -65,13 +120,20 @@ export function gameUI({ notify, openSettings }) {
   }
 
   function dispatch(type, extra) {
+    if (type === 'turn' && splitsBand(session.state, extra.action)) {
+      notify('That turn would split a white band.');
+      return;
+    }
+    if (['rules', 'replace', 'lockBand'].includes(type) && views.busy())
+      return notify('Wait for the turn to finish.');
     const next = gameCommand(session, { type, revision: session.revision, ...extra });
     if (next === session) return;
+    if (type !== 'turn') views.cancel();
     const old = session.state;
     session = next;
     const locked = next.state.pieces - old.pieces;
-    if (locked || next.state.queue !== old.queue || type === 'hold') target = null;
-    render(next.events, type === 'turn' || locked ? old : null, extra?.action);
+    if (locked || next.state.queue !== old.queue || type !== 'turn') target = null;
+    render(next.events, type === 'turn' || locked > 0 && type !== 'undo' ? old : null, extra?.action);
   }
 
   function layer(a, s, w = wide) {
@@ -116,16 +178,21 @@ export function gameUI({ notify, openSettings }) {
     for (const [i, button] of planeKeys.entries()) {
       const turn = turns[i];
       button.dataset.turn = turn.id;
-      button.title = turn.name;
+      hints.mark(button, turn.id);
       button.setAttribute('aria-label', turn.name);
       button.innerHTML = `<span>${axes[turn.i]}${axes[turn.j]}${turn.angle > 0 ? '+' : '−'}</span>` +
         `<kbd>${i + 1}</kbd>`;
     }
     for (const button of [...axisKeys, ...layerKeys, ...planeKeys]) button.disabled = blocked;
+    for (const [i, button] of planeKeys.entries()) if (splitsBand(session.state, turns[i].id)) {
+      button.disabled = true;
+      button.title = 'This turn would split a white band.';
+    }
   }
 
   // A guide marks destinations only. All other allowed matches stay live.
   function fit(delta) {
+    preview = null;
     const { eligible } = pool;
     if (target && !delta) target = null;
     else if (target) target = eligible[(eligible.indexOf(target) + delta + eligible.length) % eligible.length];
@@ -139,7 +206,9 @@ export function gameUI({ notify, openSettings }) {
     const count = pool.eligible.length;
     const blocked = state.over || !count || choices.length > 0 || state.fallback;
     $('gameRules').textContent = shapeRules[state.rules.shapeRule].split(' ')[0] +
-      (state.rules.priority === 'classic' ? ' · Classic' : '');
+      (state.rules.priority === 'classic' ? ' · Classic priority' : '') +
+      (state.rules.classic ? ' · Classic release' : '') +
+      (state.fragmentTurns ? ' · Fragments ×' + state.fragmentTurns : '');
     const plane = gravityTarget(state);
     if (plane) $('gameRules').textContent += ' · ' +
       (state.rules.gravityDirection === 'away' ? 'Away ' : 'Toward ') + plane.key;
@@ -167,6 +236,7 @@ export function gameUI({ notify, openSettings }) {
     const holder = $('gameChoices');
     holder.replaceChildren();
     function mark(redraw = true) {
+      if (redraw) storage.save(session);
       if (session.state.fallback) {
         const index = choices.findIndex((row) => row.key === session.pending.key);
         holder.querySelector('output').textContent = (index + 1) + ' / ' + choices.length;
@@ -213,6 +283,7 @@ export function gameUI({ notify, openSettings }) {
   }
 
   function render(events = [], old = null, action = null) {
+    storage.save(session);
     const { state } = session;
     pool = available(state);
     if (target && !pool.eligible.includes(target)) target = null;
@@ -228,14 +299,15 @@ export function gameUI({ notify, openSettings }) {
     $('gameReleaseCount').textContent = state.released.length;
     $('gameReleased').title = state.released.map((g) =>
       'R' + g.groupId + ' · ' + g.positions.length + ' units · Placement ' + g.id).join('\n');
-    $('gameCapacity').textContent = state.stack.reduce((n, p) => n + p.positions.length, 0) + '/' + puzzle.pts.length;
+    $('gameCapacity').textContent = state.stack.reduce((n, p) => n + p.positions.length, 0) + '/' + capacity(state.rules);
     $('gamePieces').textContent = state.pieces;
     $('gameMoves').textContent = state.moves;
     $('gameUndo').disabled = !session.history.length;
     $('gameHold').disabled = state.over || state.holdUsed || !!session.pending;
     $('gameCounts').innerHTML = puzzle.score(state.active).map((n, i) =>
       `<span><small>${4 - i}C</small><strong>${n}</strong></span>`).join('');
-    $('gameAgain').hidden = !state.over;
+    $('gameAgain').hidden = !state.over || !views.settings.topOutShortcut;
+    $('gameBands').hidden = !!session.pending || !earlyGroups(state).length;
     $('game').classList.toggle('choosing', !!session.pending);
     $('game').classList.toggle('gameOver', state.over);
     const message = $('gameMessage');
@@ -248,7 +320,10 @@ export function gameUI({ notify, openSettings }) {
     else if (session.pending) message.textContent = 'Preview a placement, then confirm.';
     else if (blockers.length) message.textContent = blockers[0] +
       (blockers.length > 1 ? ' · ' + (blockers.length - 1) + ' more blocked' : '') + ' · Keep turning';
-    else if (state.fallback) message.textContent = choices.length ? 'Crowded field · Preview a fit.' : 'Move released groups clear.';
+    else if (state.fallback) message.textContent = choices.length
+      ? pool.coreOnly ? 'Virtual core · Choose a placement through 0C.' : 'Crowded field · Preview a fit.'
+      : 'Move released groups clear.';
+    else if (choices.length === 1) message.textContent = 'Band locked · Choose to place the ready piece.';
     else if (choices.length) message.textContent = choices.length + ' matches · Keep turning or choose one.';
     else if (points) message.textContent = [
       locks.length === 1 ? 'Locked ' + pieceName(locks[0].placement.letter) : locks.length ? locks.length + ' locks' : '',
@@ -259,6 +334,7 @@ export function gameUI({ notify, openSettings }) {
     else if (state.released.length) message.textContent = 'Released groups ready · Form ' + request;
     else message.textContent = 'Form ' + request + ' in four open positions.';
     controls();
+    hints.update(views.settings.placementGlow, choices);
     chooser();
     showFit();
     paint(old, action);
@@ -298,7 +374,9 @@ export function gameUI({ notify, openSettings }) {
     ev.preventDefault();
   }
   function leave() {
+    hints.leave();
     views.leave();
+    $('gameSessionDialog').close();
     $('gameSetup').close();
     $('gameGuide').close();
     preview = null;

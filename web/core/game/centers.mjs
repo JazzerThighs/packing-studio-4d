@@ -1,6 +1,7 @@
 import { puzzle } from '../geometry.mjs';
 import { positionMask } from './catalog.mjs';
 import { units } from './groups.mjs';
+import { core } from './lattice.mjs';
 
 const positions = puzzle.pts.map((_, i) => i);
 const centers = positions.filter((i) => puzzle.count[i] === 1);
@@ -27,12 +28,13 @@ export function centerAssignments(released, occupied, rows) {
   const freed = loose.filter((i) => puzzle.count[i] === 1);
   const moving = positionMask(freed);
   const fixed = positions.filter((i) => occupied & bit(i));
-  const used = puzzle.score([...fixed, ...loose]);
+  const used = puzzle.score([...fixed, ...loose.filter((i) => i !== core)]);
   const space = capacity.map((n, k) => n - used[k]);
   const frames = puzzle.rotations.flatMap((frame, index) =>
     freed.some((i) => occupied & bit(frame[i])) ? [] : [index]);
   const targets = new Map();
   const fits = rows.filter((row) => {
+    if (row.core && loose.includes(core)) return false;
     if (row.counts.some((n, k) => n > space[k])) return false;
     const target = row.mask & centerMask;
     if (!targets.has(target)) {

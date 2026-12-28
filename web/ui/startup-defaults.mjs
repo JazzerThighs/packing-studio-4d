@@ -4,7 +4,7 @@
 // Start A and Target B separately. Saved preferences override these values.
 import { solids, solidDefaults } from '../view/solids.mjs';
 import { wheel, studioWheel } from './oklab.mjs';
-import { queueIds, pieceKind } from '../core/game/pieces.mjs';
+import { queueIds } from '../core/game/pieces.mjs';
 export const palettes = {
   studio: wheel(),
   bright: [
@@ -52,15 +52,20 @@ export const cellPalette = [
   '#994edc',
   '#ff72c0',
 ];
-export const shapePalette = {
-  I: '#4dd5ef',
+// Stack It Up 3D, Standard preset (including its reference I). Use
+// letters rather than the index of a family in a particular game's bag.
+export const shapePalette = Object.freeze({
+  I: '#26eeee',
   O: '#ffd35c',
   T: '#bd8cff',
   L: '#ffab5c',
+  J: '#649aff',
   S: '#62d9ad',
-  B: '#649aff',
-  D: '#ff718d',
-};
+  Z: '#ff718d',
+  B: '#996633',
+  D: '#505050',
+  F: '#c8c8c8',
+});
 export const names = { explorer: 'Explorer', start: 'Start A', target: 'Target B' };
 export const keyboardLayouts = {
   auto: 'Follow view',
@@ -223,11 +228,12 @@ export const gamePalette = [
   [212, 'class3', '3C color', '#f6d36e', 'color'],
   [213, 'class4', '4C color', '#fc99c9', 'color'],
 ];
-export const offset = { explorer: 1000, start: 2000, target: 3000, active: 4000, released: 5000, stack: 6000 };
-export const gameColors = {
-  O: '#f6d36e', T: '#c898fa', 'J/L': '#ffad70', 'S/Z': '#79d89a',
-  B: '#55dcca', D: '#fc99c9', F: '#a9a0ff', I: '#61d4fd',
+export const offset = {
+  explorer: 1000, start: 2000, target: 3000, active: 4000, released: 5000, stack: 6000,
+  completed: 9000, incomplete: 10000, empty: 11000, painter: 12000,
 };
+export const gameColors = Object.freeze({ ...shapePalette, 'J/L': shapePalette.L, 'S/Z': shapePalette.S });
+const previousGameColors = ['#f6d36e', '#c898fa', '#ffad70', '#79d89a', '#55dcca', '#fc99c9', '#a9a0ff', '#61d4fd'];
 // Keep the shared scaffold, cameras and projected sticker locations in
 // one frame. Each moving or stationary population owns its own material.
 export const gameBulkGrid = [
@@ -246,6 +252,8 @@ export const gameFields = [
   [7009, 'combinedGrid', 'Combined grid', true],
   [7010, 'activeGrid', 'Split Active grid', true],
   [7011, 'stackGrid', 'Split Stack grid', true],
+  [7021, 'placementGlow', 'Highlight one-turn placements', true],
+  [7022, 'topOutShortcut', 'New game shortcut at top-out', true],
 ];
 export const gameControls = [
   [7012, 'mapPlane', 'Layer map plane', 'XY', { XY: 'XY', XZ: 'XZ', XW: 'XW', YZ: 'YZ', YW: 'YW', ZW: 'ZW' }],
@@ -265,9 +273,14 @@ export const gameRuleIds = {
   gameRule: [8101, 'Geometry'], gamePriority: [8102, 'Placement priority'],
   gameAutoChoose: [8103, 'Open chooser on a tie'], gameSeed: [8104, 'Seed'],
   gameEitherScrew: [8106, 'Allow either screw hand'],
+  gameVirtualCore: [8107, 'Virtual core'],
+  gameScience: [8108, 'For Science'],
+  gameChooseNext: [8109, 'Choose next piece'],
   gameOuterFull: [8110, 'Full outer cells'],
   gameOuterShell: [8111, 'Outer shells'],
   gameMiddleClear: [8112, 'Middle slices'],
+  gameMiddleFull: [8113, 'Full middle slices'],
+  gameMiddleShell: [8114, 'Middle shells'],
   gameGravity: [8120, 'Gravity'],
   gameWholeLayers: [8121, 'Move whole layers'],
   gameSliceGravity: [8122, 'Middle slices trigger gravity'],
@@ -284,9 +297,20 @@ export const gameRuleIds = {
   gameConnected: [8140, 'Require connected groups'],
   gameQueueShapes: [8141, 'Use queue shapes'],
   gameOriginalShape: [8142, 'Keep original shape choices'],
+  gameClassic: [8150, 'Classic release rules'],
+  gameFragments: [8151, 'Move broken fragments'],
+  gameBandFragments: [8152, 'Band broken fragments'],
+  gameBandGroups: [8153, 'Band released groups'],
+  gameEarlyLock: [8154, 'Lock white groups early'],
+  gameRandomSingle: [8155, 'Random single per clear'],
+  gameWholeRebuild: [8156, 'Whole-piece rebuilding'],
+  gameClassicRelease: [8157, 'Classic group release'],
+  gameClassicSelection: [8158, 'Classic selection'],
+  gameScattered: [8159, 'Allow scattered settlement'],
+  gameSharedCell: [8160, 'Rebuild in a shared cell'],
 };
 export const gamePoolId = (id) => id === 12 ? 8105 : 8001 + id;
-const values = (schema) => Object.fromEntries(schema.map(([, k, , v]) => [k, v]));
+export const values = (schema) => Object.fromEntries(schema.map(([, k, , v]) => [k, v]));
 export function defaults() {
   const result = values(common);
   for (const key in names) {
@@ -312,6 +336,7 @@ export function gameDefaults() {
   const result = values(gameCommon);
   for (const key of Object.keys(gameNames)) {
     const style = { ...defaults().explorer, ...values([...gamePalette, gameCenters]) };
+    style.byTicket = true;
     style.palette = 'custom';
     style.colors = gameLetters.map((letter) => gameColors[letter]);
     style.keepColors = gameLetters.map(() => false);
@@ -326,29 +351,29 @@ export function gameDefaults() {
   }
   return result;
 }
-export function cleanSettings(data) {
-  const out = defaults();
-  function read(object, source, schema) {
-    for (const [, k, , v, limits] of schema) {
-      const x = source?.[k];
-      if (typeof v !== typeof x) continue;
-      if (
-        typeof v === 'boolean' ||
-        (typeof v === 'number' && Number.isFinite(x) && x >= limits[0] && x <= limits[1]) ||
-        (typeof v === 'string' && (limits === 'color' ? /^#[a-f\d]{6}$/i.test(x) : Object.hasOwn(limits, x)))
-      )
-        object[k] = x;
-    }
+export function readFields(object, source, schema) {
+  for (const [, k, , v, limits] of schema) {
+    const x = source?.[k];
+    if (typeof v !== typeof x) continue;
+    if (
+      typeof v === 'boolean' ||
+      (typeof v === 'number' && Number.isFinite(x) && x >= limits[0] && x <= limits[1]) ||
+      (typeof v === 'string' && (limits === 'color' ? /^#[a-f\d]{6}$/i.test(x) : Object.hasOwn(limits, x)))
+    )
+      object[k] = x;
   }
-  function readSolids(object, ids) {
-    if (!Array.isArray(ids)) return;
-    object.solids = object.solids.map((id, i) =>
-      typeof ids[i] === 'string' && Object.hasOwn(solids, ids[i]) ? ids[i] : id,
-    );
-  }
-  read(out, data, common);
-  for (const key in names) {
-    read(out[key], data?.[key], [
+}
+export function readSolids(object, ids) {
+  if (!Array.isArray(ids)) return;
+  object.solids = object.solids.map((id, i) =>
+    typeof ids[i] === 'string' && Object.hasOwn(solids, ids[i]) ? ids[i] : id,
+  );
+}
+export function cleanSettings(data, gaming = false) {
+  const out = gaming ? gameDefaults() : defaults();
+  readFields(out, data, gaming ? gameCommon : common);
+  for (const key of Object.keys(gaming ? gameNames : names)) {
+    readFields(out[key], data?.[key], [
       ...appearance,
       ...projection,
       ...models,
@@ -356,18 +381,23 @@ export function cleanSettings(data) {
       ...bulkGrid,
       ...merging,
       ...generator,
+      ...(gaming ? [...gamePalette, gameCenters] : []),
     ]);
     if (!out[key].wireMergeSet) out[key].wireMergeAcross = false;
     readSolids(out[key], data?.[key]?.solids);
     const loose = data?.[key]?.looseStyle;
     if (out[key].separateLoose || (loose && typeof loose === 'object' && !Array.isArray(loose))) {
       const settings = copyPieceStyle(out[key]);
-      read(settings, loose, pieceFields);
+      readFields(settings, loose, pieceFields);
       readSolids(settings, loose?.solids);
       out[key].looseStyle = settings;
     }
     out[key].keepColors = out[key].keepColors.map((_, i) => data?.[key]?.keepColors?.[i] === true);
-    for (const k of ['colors', 'cells'])
+    // Upgrade only the exact former default. Preserve edited or kept swatches.
+    const oldDefaults = gaming && key !== 'released' && out[key].palette === 'custom' &&
+      !out[key].keepColors.some(Boolean) && data?.[key]?.colors?.length === previousGameColors.length &&
+      previousGameColors.every((c, i) => data[key].colors[i] === c);
+    for (const k of oldDefaults ? ['cells'] : ['colors', 'cells'])
       out[key][k] = out[key][k].map((v, i) => {
         const x = data?.[key]?.[k]?.[i];
         return typeof x === 'string' && /^#[a-f\d]{6}$/i.test(x) ? x : v;
@@ -375,7 +405,8 @@ export function cleanSettings(data) {
   }
   return out;
 }
-export function colorFor(style, owner, kind, count) {
+export function colorFor(style, owner, kind, count, pattern) {
+  if (style.colorBy === 'uniform') return style.color;
   const model = pieceStyle(style, kind);
   if (model.modelShape === 'solids') {
     if (model.solidMode === 'uniform') return model.solidColor;
@@ -389,8 +420,16 @@ export function colorFor(style, owner, kind, count) {
       );
   }
   if (style.colorBy === 'class' && count) return style['class' + count];
-  if (style.colorBy === 'shape' && kind) return shapePalette[kind];
-  if (style.colorBy === 'shape' && count) return shapePalette[pieceKind(gameLetters[owner])];
+  if (style.colorBy === 'shape') {
+    // Game tickets retain the resolved screw hand even on an incomplete
+    // group. In a packing the displayed motif distinguishes mirror pairs.
+    const letter = style.byTicket ? gameLetters[owner] : pattern;
+    if (style.byTicket && !kind && gameColors[letter]) return gameColors[letter];
+    if (kind === 'D' && letter === 'F') return shapePalette.F;
+    if (kind === 'L' && letter === 'J') return shapePalette.J;
+    if (kind === 'S' && letter === 'Z') return shapePalette.Z;
+    if (kind && gameColors[kind]) return gameColors[kind];
+  }
   const colors = style.palette === 'custom' ? style.colors : palettes[style.palette];
   return colors[owner % colors.length];
 }

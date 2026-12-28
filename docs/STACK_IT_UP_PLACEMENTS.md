@@ -151,7 +151,7 @@ The proof covers these seeds and their ordered reductions. Arbitrary shuffles, r
 
 ### If the 3D core is retained
 
-The normal Studio lattice omits the origin. A separate check adds a virtual 0C and grows only the connected four-sets that contain it. The 680 extra Extrinsic footprints divide into 24 O, 48 T, 48 J/L, 48 S/Z, 128 Branch and 384 Screw. Every layer turn fixes the 0C, which has no sticker. Some of these sets need three centers or an opposite pair. Use a separate explicit fallback with previews if enabled. The ordinary seed proof and surface interpretations do not extend to those sets.
+The normal Studio lattice omits the origin. The optional [Virtual core](../web/core/game/lattice.mjs) adds a fixed 0C and grows only the connected four-sets that contain it. The 680 extra Extrinsic footprints divide into 24 O, 48 T, 48 J/L, 48 S/Z, 128 Branch and 384 Screw. Every layer turn fixes the 0C, which has no sticker. Some of these sets need three centers or an opposite pair. Game offers a separate fallback with previews when ordinary fits run out. The ordinary seed proof and surface interpretations do not extend to those sets.
 
 ## Reproduce
 

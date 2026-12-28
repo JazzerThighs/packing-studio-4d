@@ -174,7 +174,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     owners.forEach((b, j) => {
       const readings = pose.forms[j].options.map((f) => f.kind);
       b.lastElementChild.textContent = readings.length > 1 ? readings.length : '';
-      b.style.setProperty('--c', colorFor(style, j, pose.kinds[j]));
+      b.style.setProperty('--c', colorFor(style, j, pose.kinds[j], undefined, pose.patterns[j]));
       b.setAttribute('aria-pressed', String(i === j));
       b.dataset.locked = !tour && (w.locked.includes(j) || !!w.shapeLocks[j]);
       b.classList.toggle('loose', !pose.kinds[j]);
@@ -190,7 +190,7 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
         (readings.length > 1 ? ' · Choices include ' + readings.map((k) => shapes[k]).join(', ') : '');
       b.setAttribute('aria-label', b.title);
     });
-    $('swatch').style.setProperty('--c', colorFor(style, i, kind));
+    $('swatch').style.setProperty('--c', colorFor(style, i, kind, undefined, pose.patterns[i]));
     $('selected').textContent = 'Piece ' + label(i);
     $('shape').textContent =
       style.modelShape === 'gameboy' && kind ? motifNames[pose.patterns[i]] : shapes[kind] || 'Loose in 4D';

@@ -11,8 +11,7 @@ const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
 
 // Both panels read the same committed revision, pose, fold and cameras.
 // Overlays can change between inputs without replacing the moving mesh.
-export function gameViews({ read, turn, notify, openSettings, redraw }) {
-  const settings = gameDefaults();
+export function gameViews({ read, turn, notify, openSettings, redraw, settings = gameDefaults(), saved, remember }) {
   const host = $('gameBoards');
   const stage = host.closest('.gameStage');
   const game = $('game');
@@ -24,6 +23,23 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
   for (const button of tools) button.onclick = () => choosePanel(button.dataset.panel);
   const panels = [];
   let cam = cameras(settings), blend = 0, map = false, frame, goal, visible = false;
+  if (Number.isFinite(saved?.blend) && saved.blend >= 0 && saved.blend <= 1) blend = saved.blend;
+  map = saved?.map === true;
+  const validBasis = (rows) => Array.isArray(rows) && rows.length === 3 && rows.every((row, i) =>
+    Array.isArray(row) && row.length === 3 && row.every(Number.isFinite) &&
+    Math.abs(Math.hypot(...row) - 1) < 1e-6 &&
+    rows.slice(0, i).every((axis) => Math.abs(axis.reduce((sum, v, k) => sum + row[k] * v, 0)) < 1e-6));
+  for (const key of ['physical', 'hyper']) if (validBasis(saved?.cam?.[key])) cam[key] = saved.cam[key];
+  if (Number.isFinite(saved?.cam?.zoom) && saved.cam.zoom >= 30 && saved.cam.zoom <= 300) cam.zoom = saved.cam.zoom;
+  let saveTimer;
+  function flush() {
+    clearTimeout(saveTimer);
+    remember?.(settings, { cam, blend, map, compact: game.classList.contains('expanded') });
+  }
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 160);
+  }
   let current, marks, selected = null, inspected = '';
   const moving = () => settings.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const blocked = () => !!read().pending || read().state.over;
@@ -39,6 +55,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     cam.zoom = Math.min(300, Math.max(30, cam.zoom * factor));
     $('gameHome').title = 'Reset camera · ' + Math.round(cam.zoom) + '%';
     invalidate();
+    saveSoon();
   }
   function home() {
     cam = cameras(settings);
@@ -53,6 +70,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     if (blend < 1) cam.physical = rotate(cam.physical);
     if (blend > 0) cam.hyper = rotate(cam.hyper);
     invalidate();
+    saveSoon();
   }
   function mount() {
     const root = $('viewport').content.firstElementChild.cloneNode(true);
@@ -89,7 +107,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     return view;
   }
   const keys = keyboard({
-    game: true, notify,
+    notify,
     read() {
       const { state } = read();
       const position = { board: state.board, rotation: state.rotation, groups: [state.active] };
@@ -181,13 +199,14 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     goal = to;
     if (!moving() || start === to) {
       blend = to;
+      saveSoon();
       return refresh();
     }
     const startTime = performance.now();
     function step(now) {
       const t = Math.min(1, Math.max(0, (now - startTime) / (settings.foldMs * Math.abs(to - start))));
       blend = t === 1 ? to : start + (to - start) * t;
-      if (t === 1) stopFold();
+      if (t === 1) { stopFold(); saveSoon(); }
       else frame = requestAnimationFrame(step);
       refresh();
     }
@@ -197,6 +216,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
   function changed() {
     stopFold();
     refresh();
+    saveSoon();
   }
   function settingsChanged() {
     if (!visible) return;
@@ -204,6 +224,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     changed();
   }
   function leave() {
+    flush();
     visible = false;
     keys.clear();
     stopFold();
@@ -239,7 +260,9 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     toggle.setAttribute('aria-label', toggle.title);
     toggle.querySelector('span').textContent = toggle.title;
     toggle.querySelector('svg').outerHTML = icon(compact ? 'collapse' : 'wide');
+    saveSoon();
   };
+  if (saved?.compact === true) $('gameLarge').click();
   optionList($('gameGrip'), { '': 'Regrip', ...Object.fromEntries(physical.grips.map((id) => [id, id])) });
   $('gameGrip').onchange = (ev) => {
     const name = ev.target.value;
@@ -261,5 +284,7 @@ export function gameViews({ read, turn, notify, openSettings, redraw }) {
     home();
     settingsChanged();
   }
-  return { update, leave, changed: settingsChanged, home, handle, reset, settings };
+  return { update, leave, changed: settingsChanged, home, handle, reset, settings, flush,
+    busy: () => !!frame || mounted().some((v) => v.animation || v.grab || v.drag),
+    cancel: () => { keys.clear(); stopFold(); panels.forEach((v) => v.stop()); } };
 }

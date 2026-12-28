@@ -1,6 +1,6 @@
 # Stack It Up 4D implementation plan
 
-**Status** · M1 through M5 are complete locally. [Stack It Up](../README.md#play-stack-it-up) now includes [clears and gravity](#m3--clears-and-gravity) and [release and reconstruction](#m4--release-and-reconstruction) in the rendered game. [M6](#m6--rules-and-recovery) is next. Set rules under **New game**. Live changes and persistence are still planned.
+**Status** · [M6](#m6--rules-and-recovery) and [M7](#m7--assistance-and-release) are implemented locally for [Stack It Up](../README.md#play-stack-it-up). Deployment verification is pending. Queue forecasting and replay of forecast routes are deferred by request. The five previews stay visible and placement hints cover one turn.
 
 [Gameplay flow](#gameplay-flow) · [Rule and option transfer](#rule-and-option-transfer) · [Milestones](#implementation-sequence) · [Placement study](STACK_IT_UP_PLACEMENTS.md)
 
@@ -127,11 +127,11 @@ The reference is the **main** game in the sibling `stack-it-up-3d` checkout at `
 | Appearance (1001, 1002, 1006, 3001–4034, 5004–5007, 8046–8053) | Separate Active, Released and Stack profiles. Start with solid markers for dispersed Active, identity-preserving released fragments and retained Stack shapes. Use Studio's Angular, Gameboy, Blocks and Balls & Solids. Preserve color edits, per-class colors, shape and solid assignment, fixed or grayscale solids, scale, lighting, wrong-shape display, opacity for units, centers, whole and loose groups, joins, outlines and wireframes. Use Studio's Canvas equivalents for applicable 3D effects. Keep retired IDs reserved. |
 | Visibility and layers (2001, 8054–8060) | Active, Stack and combined grids, rear-only grids and X-ray on. Active outlines and custom order off. Allow reordering hints, highlighted choices, recent locks, collisions, outlines, guides, grids, centers, released groups, Active and Stack. Keep pointer targets aligned with the drawn frame. |
 | Input and camera (6001, 6012–6021, 7000–7023) | Retain turn speed, reduced motion, hover rings, ring labels, cell outlines and IDs, arrows and guides, optional classic buttons and wide toggle. Support turn/orbit, left/right/both bindings, free or constrained mouse and touch orbit, projection, snap, axis locks, diagonal roll, axis overlays, drag guide, dead zone, sensitivity, smoothing, settling and reset angles. Keep Studio's layer keys and physical, Hyperspeedcube and RKT layouts. Use a dedicated Hold shortcut because C already grips Down. Keep Ctrl/Cmd+Z for Undo. |
-| Hints and forecast (8044–8045) | Placement glow on. Derive winning buttons, counts, source units and destination ghosts by simulating the command including gravity and reconstruction. Forecast off. When enabled, search current plus five previews in a cancellable worker. Include ties, explicit choices, fallback, band locks and forced chains. Exclude Hold and debug edits. Verify success by replay, mark dead ends only after exhaustive failure and report budget exhaustion as inconclusive. |
+| Placement hints (8044) | Placement glow on. Derive winning buttons, counts, source units and destination ghosts by simulating one command including gravity and reconstruction. Give turns that separate a tie priority. Queue forecasting (8045) is deferred. |
 
 ### State and delivery boundaries
 
-Follow [Adding another mode](ARCHITECTURE.md#adding-another-mode). Use a pure JavaScript reducer under `web/core/game/` and a game controller under `web/ui/`. Share the reducer with hints, undo, import validation and the forecast worker. Keep Studio's local, dependency-free Pages build. The main game needs neither a complete packing nor a catalog, native host or Bluetooth service.
+Follow [Adding another mode](ARCHITECTURE.md#adding-another-mode). Use a pure JavaScript reducer under `web/core/game/` and a game controller under `web/ui/`. Share game rules with the hint worker, undo and import validation. Keep Studio's local, dependency-free Pages build. The main game needs neither a complete packing nor a catalog, native host or Bluetooth service.
 
 - Store fixed occupancy, owner IDs, Active units, released units and origins, queue, held ticket and use flag, random state, counters, rule version, remembered gravity, release latch, pending choice and fallback selection. Use position lists or 80-bit masks internally. Serialize masks as validated hex or index lists. JavaScript number bitwise operators truncate above 32 bits. Keep hit tests, animations and worker handles out of saves.
 - Give Game a versioned save and share format separate from `packing-studio-4d/1` and the 3D word format. Keep its last committed session resumable. Preserve Explorer and Solver's fresh launch and Previous behavior. Validate before replacement, protect future versions, recover a previous good copy and show save failures. A share import can be undone. Reload starts a fresh game undo history. Persist preferences separately.
@@ -153,7 +153,7 @@ The testing order is **M1 → M2 → M5 → M3 → M4 → M6 → M7**. Keeping t
 - [x] Add [state.mjs](../web/core/game/state.mjs), [spawn.mjs](../web/core/game/spawn.mjs) and [commands.mjs](../web/core/game/commands.mjs). Register Game in [workspace](../web/core/workspace.mjs), give it a [sparse scene](../web/view/game-map.mjs) and provide [controls](../web/ui/game.mjs) for Build, Hold, Next and score. Start with stationary Stack and ordinary locks. Skip startup packing generation and the 20-group validator for Game.
 - [x] Add deterministic fixtures in [game.test.mjs](../tests/game.test.mjs). Check seeded bags, partial inventories, ties, chooser fallback, sole fits, automatic chains, no-fit top-out, Hold once and undo. Replay every audited target with the production matcher.
 
-**Playable now** · Open `#game`. The [new-game draft](../web/ui/game-setup.mjs) offers the three shape rules, all compatible tickets, Classic priority, an automatic chooser, optional seeds and I practice. The layer map shows 80 distinct positions, the selected layer, turn previews, spares on Stack and possible targets. A guide can preview a fit without committing to it. Switching workspaces keeps the game in memory. Reloading resets the game until M6.
+**Playable now** · Open `#game`. The [new-game draft](../web/ui/game-setup.mjs) offers the three shape rules, all compatible tickets, Classic priority, an automatic chooser, optional seeds and I practice. The standard layer map shows 80 distinct positions, the selected layer, turn previews, spares on Stack and possible targets. A guide can preview a fit without committing to it. Reloading restores the last saved game with a fresh Undo history.
 
 **Verification on December 26, 2026** · `npm test` passed the reference engine checks and 81 tests. `node tools/audit-game-spawns.mjs --verify-game` replayed all 14,992 targets and applicable free tickets through the command loop. The [browser checks](../tests/browser.mjs) covered all 120 turn buttons, compact layout, Hold and undo, a T choice across mode changes and four Intrinsic I locks. At 400 points no fifth I could fit because all eight 1C positions were occupied. The full browser suite passed with the same local headless workaround as M1 after normal Chrome GPU startup failed on Windows. No launch flags were changed in the repository.
 
@@ -212,7 +212,7 @@ Lock 7 completes +W. The one surviving unit from placement 5 falls from position
 | 8130–8136 | Release, sizes, timing and selection |
 | 8140–8142 | Connectivity, queue shapes and original shapes |
 
-**Sequencing** · M5 first ran on the M2 turn loop. It now displays live M3 and M4 events. M6 adds persistence. The game currently keeps its session and profiles in memory across mode switches.
+**Sequencing** · M5 first ran on the M2 turn loop. It now displays live M3 and M4 events. M6 persists the committed session and display profiles separately.
 
 **Verification on December 26, 2026** · `npm test` passed both reference engine checks and 93 tests. The [view tests](../tests/game-view.test.mjs) checked 120 turns in a rotated frame, all 16 physical layouts, overlapping units across the fold, +W, merged planar pieces, screw preview handedness and the transition from Active to a locked I. The [placement audit](STACK_IT_UP_PLACEMENTS.md) passed all 14,992 targets and 4,992 additional screw replays with the opposite draw.
 
@@ -222,13 +222,17 @@ The full Pages browser suite passed for Game, Explorer and Solver. The [seed 15 
 
 ### M6 · Rules and recovery
 
-- [ ] Finish draft and live settings, For Science, Classic options, virtual core, sharing and persistence in the game controller and [shell](../web/app.mjs).
+- [x] Add live rules and separate new-game drafts, For Science, Classic releases, bandages and early locks. See [game setup](../web/ui/game-setup.mjs) and [commands](../web/core/game/commands.mjs).
+- [x] Isolate the optional Extrinsic 0C in the [game lattice](../web/core/game/lattice.mjs) and add core placement previews, separate middle clear controls, capacity and gravity.
+- [x] Add [versioned game files](../web/core/game/session.mjs), [sharing](../web/ui/game-session.mjs), [autosave and recovery](../web/ui/game-storage.mjs) and separate preferences in the [shell](../web/app.mjs).
 - [ ] Cancel a draft, edit live rules, reload a tie or top-out, switch workspaces mid-cascade, recover corrupt data and reject incompatible dimensions. Check legacy band locks, all 680 core fits, a blocked core confirmation and reloading a selected preview. Preserve existing saves and profiles.
 
 ### M7 · Assistance and release
 
-- [ ] Add the forecast worker, verified replay, hints, player help and mode documentation. Cancel old searches when a turn, mode or rule changes.
-- [ ] Verify safe, blocked, cancelled and unknown forecasts. Reject stale replays. Check responsiveness with the largest inventories and repeated clears. Run the audit and `npm run check`, including the Pages subpath browser test. Record actual results before marking the game complete.
+- [x] Add [one-turn placement hints](../web/core/game/hints.mjs), button highlights, source and destination previews, [player help](../web/index.html) and [mode documentation](../README.md#find-a-placement). Supersede old [worker jobs](../web/hints.worker.mjs) when a turn, game or rule changes and stop the worker on workspace exit.
+- [ ] At deployment, verify hints against actual locks, ties, band restrictions, reconstruction and gravity in every view. Check cancellation, disabled hints, large inventories and repeated clears. Run the audit and `npm run check`, including the Pages subpath browser test. Record actual results before marking the game complete.
+
+**Deferred** · Searching the next five queue entries and replaying forecast routes are outside this release.
 
 Run `npm run build` before standalone tests that import `dist/`. Keep the full audit separate from game startup and the short regression suite.
 

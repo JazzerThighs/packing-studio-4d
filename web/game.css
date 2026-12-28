@@ -1,5 +1,5 @@
 /* One edge-to-edge game surface. The queue never enters a scrolling region. */
-body:not(.gaming) :is(#gameHelp, #gameNew, #gameSettings, #gameUndo, #gameLarge),
+body:not(.gaming) :is(#gameHelp, #gameSession, #gameNew, #gameSettings, #gameUndo, #gameLarge),
 .gaming .top :is(#files, #help, #settings, #graphics) {
   display: none;
 }
@@ -367,6 +367,9 @@ body:not(.noDots) .gameStage::before {
   border-radius: 22%;
   background: var(--released);
 }
+.slot.banded::before {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px #09151f;
+}
 .slot.collision::before {
   background: repeating-linear-gradient(135deg, #e6618e 0 calc(2 * var(--overlap)), #ffb7cf calc(2 * var(--overlap)) calc(4 * var(--overlap)));
 }
@@ -383,6 +386,61 @@ body:not(.noDots) .gameStage::before {
 .slot.target::after {
   border-color: var(--ink);
   border-style: dashed;
+}
+.slot.hintSource::before {
+  outline: 2px solid var(--mint);
+}
+.slot.hintTarget {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+#game #gamePlanes button.winning, #game #gameHint {
+  background: color-mix(in srgb, var(--mint) 13%, var(--stage));
+  border-color: var(--mint);
+  color: var(--mint);
+}
+#game #gamePlanes button.winning {
+  box-shadow: inset 0 -3px 0 var(--mint);
+}
+#game #gamePlanes button.winning:hover {
+  background: color-mix(in srgb, var(--mint) 24%, var(--stage));
+}
+#game #gamePlanes button.winning[aria-current='true'] {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--mint) 28%, var(--stage));
+}
+#gameCore, #gameSaveWarning {
+  position: absolute;
+  z-index: 4;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 6px 9px;
+  font-size: 13px;
+  border-radius: 7px;
+  pointer-events: none;
+}
+#gameCore.target {
+  border: 2px dashed var(--mint);
+  color: var(--mint);
+}
+#gameSaveWarning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  bottom: auto;
+  top: 10px;
+  color: var(--warn);
+}
+#gameDismissWarning {
+  flex: none;
+  pointer-events: auto;
+}
+#gameSession.saveWarning {
+  color: var(--warn);
+  border-color: currentColor;
 }
 
 /* Keep view switching available even with the optional controls collapsed. */
@@ -1129,6 +1187,51 @@ body:not(.noDots) .gameStage::before {
 }
 #gameRuleInfo:empty {
   display: none;
+}
+#gameSessionDialog .group {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+#gameSessionDialog .group button {
+  flex: auto;
+}
+#gameSessionDialog summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#gameSessionDialog :is(details, section) {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+#gameFileError {
+  color: var(--warn);
+}
+#gameShare {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  resize: vertical;
+  background: var(--stage);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  font: 12px/1.5 monospace;
+}
+#gameEditors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+#gameEditors label, #gameEditors select {
+  display: block;
+  width: 100%;
+}
+@media (max-width: 430px) {
+  .gaming .brand { display: none; }
+  .gaming .top { gap: 2px; padding-inline: 4px; }
+  .gaming .top button { min-width: 33px; }
+  .gaming #mode { max-width: calc(100vw - 225px); }
 }
 @media (max-width: 515px) {
   #gameSetup .formGrid {

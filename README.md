@@ -1,6 +1,6 @@
 # Packing Studio 4D
 
-Play Stack It Up or explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. A full packing covers all 80 noncentral positions with twenty sets of four units. Each packing is generated locally. The site has no server-side puzzle service, catalog download, native host or smartcube dependency.
+Play Stack It Up or paint, explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. A full packing covers all 80 noncentral positions with twenty sets of four units. Packings are created locally. The site has no server-side puzzle service, catalog download, native host or smartcube dependency.
 
 ## Run locally
 
@@ -12,6 +12,23 @@ npm start
 ```
 
 Open [Packing Studio 4D](http://127.0.0.1:4174/). The server builds on startup. After editing source, run `npm run build` again and refresh. Set `$env:PORT` before starting if 4174 is already in use. Serve the site over HTTP or HTTPS so imports and the module worker share an origin.
+
+## Paint a packing
+
+Choose **Packing Painter** in the workspace menu or open [the local painter](http://127.0.0.1:4174/#paint). Pick an ID from **01–20** and tap a hypercubie in Physical, 4D or Layers. One tap colors every sticker of that hypercubie, including any copy in the +W inset. Drag to orbit, pinch or scroll to zoom, and press **Home** to reset the camera.
+
+- Choose **Turn** or press **T** to drag a cell in Physical, 4D or the +W inset. The guides show the allowed turns. Drag the background or right-drag to orbit. **Regrip** changes orientation and gives access to the physical fins. **Orbit** lets you drag anywhere without painting. Either tool returns from Layers to the last puzzle view.
+- **Turn** and **Orbit** use the puzzle keyboard. For example, hold **F** and tap **I** to twist Right, then **K** to reverse. The default layout follows the view. Change the layout, guides and snap angles under **Settings → Painter view**. Press **Esc** or choose a piece ID to return to Paint.
+- **Hold 1, 2, 3 or 4** while editing to show only hypercubies with those sticker counts. Combine keys to show several classes. All other hypercubies disappear and the pointer passes through them. Tap the class buttons to pin a filter and **All** to clear it. Held keys temporarily override pinned filters. In Turn and Orbit the Hyperspeedcube layouts use **1–3** for layers. The class buttons still work and moves always include hidden cubies.
+- **Settings → Painter appearance** controls **Completed pieces**, **Incomplete pieces** and **Empty hypercubies** separately. Four connected hypercubies count as complete. Empty positions start white (`#FFFFFF`). Each profile has its own model, opacity and outlines. **Painter view** controls the shared camera and projection. The toolbar model selector sets all three models and shows **Mixed** when they differ.
+- **Color by → 4D shape** shows completed pieces in Stack It Up 3D’s Standard colors without changing the painted ID colors. Packing views follow the existing J/L, S/Z and F/D motif sequence. The game shares orange for J/L and green for S/Z, with separate colors for the right screw (D) and left screw (F).
+- **Edit color** with the pencil beside the selected ID. Pick a color, enter a hex value or copy another ID’s color. Each ID keeps its own four slots and Tengen connections. The four dots under each ID show how many slots are filled. A warning mark means the four cubies are disconnected in 4D.
+- **[** and **]** change IDs. Use **Pick** or **Shift-click** to sample an existing ID. Paint over a cubie to transfer it. While painting, **right-click** erases one cubie and **E** toggles the eraser. **Ctrl/Cmd + Z** undoes an edit or turn and **Ctrl/Cmd + Shift + Z** redoes it.
+- **Layers** presents the 80 positions once each, with the stickerless core omitted. Empty positions show the sticker count and painted positions show the piece ID.
+- **File** saves or opens a draft, copies the current Explorer position, changes the physical layout or clears the board. The painter autosaves separately from Explorer and Solver. Undo history lasts for this visit.
+- At **80/80**, **Open in Explorer** adds your position to Explorer history. **Use painted colors** switches between the embedded palette and your own appearance settings. Complete paintings save as `fold-1` JSON files, including the 20 colors.
+
+Run `npm run test:painter` for the focused painter checks.
 
 ## Play Stack It Up
 
@@ -42,7 +59,7 @@ In **Physical**, three thin black lines divide the bulk into the two three-unit 
 
 ### Clears and gravity
 
-Open **New game → Clears and gravity** to change the rules for the next game. By default a full outer cell clears at 27 units and a middle slice clears at 26. **Outer shells** lets a cell clear with just its 26 boundary units. A shell also removes its center if occupied. A middle slice has no center, so it counts once.
+Open **Game → Live rules → Clears and gravity** to change the current game, or use **New game** to start over. By default a full outer cell clears at 27 units and a middle slice clears at 26. **Outer shells** lets a cell clear with just its 26 boundary units. A shell also removes its center if occupied. Each completed layer scores once per batch.
 
 Each completed layer scores **500 points**. Two intersecting full cells remove 45 units and score 1,000. Only settled Stack units count. After gravity, any newly complete layers clear in another batch.
 
@@ -56,7 +73,25 @@ Look for **R1**, **R2** and similar labels. Orange marks a group blocking the lo
 
 To see release in three turns, select **Set up I practice**, change **Release and reconstruction → Timing** to **One per new piece**, then start. Play **−Y ZW+**, **Middle Y ZW−**, **+W YZ+**. The I scores 100 and immediately becomes R1. Play **−Z XW+** to split it, then undo to restore it.
 
-For a full clear, follow the [eight-placement J/L walkthrough](docs/STACK_IT_UP_PLAN.md#reproduce-a-clear-in-the-rendered-game). Switching workspaces keeps the game and display settings in memory. Reloading starts a fresh game and restores defaults. Live rule edits and saved games are planned for [M6](docs/STACK_IT_UP_PLAN.md#m6--rules-and-recovery).
+For a full clear, follow the [eight-placement J/L walkthrough](docs/STACK_IT_UP_PLAN.md#reproduce-a-clear-in-the-rendered-game).
+
+### Find a placement
+
+Green buttons show virtual turns that would lock a piece or offer a placement choice. **Fits → Show winning turns** cycles through these turns, starting with automatic locks. It selects the layer and previews the turn. Mint rings show which Active units to use and dashed circles mark the destinations. Use **Turns** to make the move. If no turn lights up, a placement may still be several moves away. Search for **7021** in Settings to hide the hints.
+
+### Customize a running game
+
+Open **Game → Live rules** between turns. Finish or cancel an open placement choice first. Changing priority or switching every-turn gravity on or off can re-deal Active. Geometry, screw policy, bag and board size stay fixed until **New game**.
+
+- **For Science** enables Undo across subsequent locks, up to 100 commands. Apply it and reopen **Game** to change Build, replace or empty Hold, or edit the first preview with **Choose the next piece** enabled. Editing Build deals new Active units. Editing Hold keeps its use limit.
+- **Classic release rules** lets you free broken fragments for one placement per clear, rebuild whole pieces, select groups by size, or release single units. A white square marks a band. A turn must move all or none of its units. With early locking enabled, use **Game → Lock a white group** to settle a ready band. Clears wait for the next normal placement. Disabling Classic keeps moving groups and removes their bands.
+- **New game → Virtual core** adds a fixed 0C position for Extrinsic games. A full middle slice now needs 27 positions, and a shell needs 26. An inset shows 0C in the rendered views. It also appears at the center of Layers. Core placements become available when ordinary fits run out. A single ready fit locks on deal. For multiple fits use **Choose**, preview and **Place here**.
+
+### Resume, save and share
+
+Game saves the committed position in this browser, including the bag order, Hold, rules, random stream, pending choice and top-out. Reload starts a fresh Undo history. Appearance, cameras and bag preferences save separately. Explorer and Solver retain their own startup and Previous behavior.
+
+Use **Game → Save game** to download `stack-it-up-4d.json` before starting over. **Load game** accepts the same file. **Share or paste a game** lets you copy a position as text and load it on another device. Use **Undo** immediately after importing to return to the previous game. If the browser cannot save or another tab changes this game, a warning appears. Keep a file copy before closing the tab.
 
 ## Explore a packing
 

@@ -1,8 +1,8 @@
-import { puzzle } from '../geometry.mjs';
+import { edges } from './lattice.mjs';
 import { positionMask } from './catalog.mjs';
 
 export const units = (groups) => groups.flatMap((g) => g.positions);
-export const occupiedBy = (groups) => positionMask(units(groups));
+export const occupiedBy = (groups) => positionMask(units(groups), true);
 
 // A placement can have more than one component after a cut. The layer
 // or color on its own never joins units belonging to different locks.
@@ -15,7 +15,7 @@ export function components(stack) {
       const positions = [first];
       left.delete(first);
       for (const i of positions) {
-        for (const j of puzzle.edges[i]) if (left.delete(j)) positions.push(j);
+        for (const j of edges[i]) if (left.delete(j)) positions.push(j);
       }
       result.push({ ...owner, positions: positions.sort((a, b) => a - b) });
     }

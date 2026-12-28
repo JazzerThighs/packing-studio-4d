@@ -10,6 +10,7 @@ export function initialState({
   autoChoose = false, eitherScrew = false, seed = randomSeed(), ...settings
 } = {}) {
   const catalog = gameCatalog(shapeRule, eitherScrew);
+  if (settings.virtualCore && shapeRule !== 'extrinsic') throw Error('Virtual core requires Extrinsic geometry.');
   if (!Array.isArray(pool) || !pool.length || new Set(pool).size !== pool.length ||
       !pool.every((id) => Number.isInteger(id) && catalog[id]))
     throw Error('Select one or more distinct pieces available under this shape rule.');
@@ -22,6 +23,7 @@ export function initialState({
     board: 0, rotation: 0, active: [], stack: [], released: [], nextId: 1,
     score: 0, pieces: 0, clears: 0, moves: 0, over: false,
     gravityPlane: null, randomPlane: null, releasedAt: null, nextGroup: 1, fallback: false,
+    fragmentTurns: 0, deferred: false,
   };
 }
 

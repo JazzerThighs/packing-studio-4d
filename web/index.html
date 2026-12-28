@@ -8,17 +8,33 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./game.css" />
+    <link rel="stylesheet" href="./painter.css" />
   </head>
   <body>
     <header class="top">
       <div class="brand"><img src="./icon.svg" width="36" height="36" alt="" />Packing Studio <b>4D</b></div>
       <select id="mode" aria-label="Workspace"></select>
       <div class="grow"></div>
+      <div id="paintActions" hidden>
+        <span id="paintProgress" role="status"></span>
+        <div class="group">
+          <button id="paintUndo" data-icon="undo" aria-label="Undo" title="Undo edit or turn (Ctrl + Z)"></button>
+          <button id="paintRedo" data-icon="redo" aria-label="Redo" title="Redo edit or turn (Ctrl + Y)"></button>
+        </div>
+        <button id="paintHelp" class="plain" data-icon="help" aria-label="Painter help" title="Painter help"></button>
+        <button id="paintFiles" data-icon="folder" aria-label="Painting files" title="Load, save or clear">
+          <span>File</span>
+        </button>
+        <button id="paintOpen" class="primary" data-icon="right" aria-label="Open in Explorer" disabled>
+          <span>Open in Explorer</span>
+        </button>
+      </div>
       <button id="gameUndo" data-icon="undo" title="Undo (Ctrl or Cmd + Z)" aria-label="Undo"><span>Undo</span></button>
       <button id="gameLarge" data-icon="wide" title="Compact HUD" aria-label="Compact HUD" aria-pressed="false" aria-controls="gameTools">
         <span>Compact HUD</span>
       </button>
       <button id="gameHelp" class="plain" data-icon="help" aria-label="How to play" title="How to play"></button>
+      <button id="gameSession" data-icon="folder" aria-label="Game tools" title="Live rules, save and load"><span>Game</span></button>
       <button id="gameSettings" data-icon="settings" aria-label="Game settings" title="Game settings"><span>Settings</span></button>
       <button id="gameNew" class="primary" data-icon="plus" aria-label="New game" title="New game">
         <span>New game</span>
@@ -209,6 +225,7 @@
             <button class="small" id="explode" data-icon="layers">Explode</button>
           </div>
           <div id="owners"></div>
+          <button class="small stretch" id="paintPalette" hidden>Use painted colors</button>
           <p id="readingSummary" class="muted" hidden></p>
           <label class="row ruleChoice">Shape rule<select id="shapeRule"></select></label>
           <div id="appearanceShortcuts" class="row">
@@ -361,6 +378,131 @@
         <div class="layers" hidden></div>
       </div>
     </template>
+    <main id="painter" aria-label="Packing Painter" hidden>
+      <div id="paintStage">
+        <div id="paintMap" aria-label="XY planes by Z and W" hidden></div>
+      </div>
+      <div class="paintBar">
+        <div id="paintViews" class="segments" role="group" aria-label="Painter view">
+          <button data-view="physical" data-icon="cube" title="Physical puzzle">Physical</button>
+          <button data-view="projection" data-icon="hyper" title="4D projection">4D</button>
+          <button data-view="layers" data-icon="layers" title="Paint by coordinates">Layers</button>
+        </div>
+        <div id="paintClasses" class="segments" role="group" aria-label="Highlight sticker counts">
+          <span id="paintFilterHint">Hold</span>
+          <button data-count="1" aria-keyshortcuts="1" title="Hold 1 or tap to filter centers">1C</button>
+          <button data-count="2" aria-keyshortcuts="2" title="Hold 2 or tap to filter 2C">2C</button>
+          <button data-count="3" aria-keyshortcuts="3" title="Hold 3 or tap to filter 3C">3C</button>
+          <button data-count="4" aria-keyshortcuts="4" title="Hold 4 or tap to filter 4C">4C</button>
+          <button data-count="0" title="Clear pinned filters">All</button>
+        </div>
+        <div id="paintCamera" class="segments" role="group" aria-label="Painter camera">
+          <button id="paintMinus" data-icon="minus" aria-label="Zoom out" title="Zoom out"></button>
+          <button id="paintHome" data-icon="home" aria-label="Reset camera" title="Reset camera (Home)"></button>
+          <button id="paintPlus" data-icon="plus" aria-label="Zoom in" title="Zoom in"></button>
+        </div>
+      </div>
+      <section class="paintDock" aria-label="Painting tools">
+        <div class="paintToolbar">
+          <button id="paintColor" title="Edit this piece's color" data-icon="edit">
+            <i></i><strong></strong>
+          </button>
+          <span id="paintCount"></span>
+          <div id="paintTools" class="segments" role="group" aria-label="Cursor tool">
+            <button id="paintBrush" data-tool="paint" data-icon="brush" aria-label="Paint" title="Paint a hypercubie (Esc)"><span>Paint</span></button>
+            <button id="paintErase" data-tool="erase" data-icon="erase" aria-label="Erase" title="Erase a hypercubie"><span>Erase</span></button>
+            <button id="paintPick" data-tool="pick" data-icon="sample" aria-label="Pick" title="Pick the piece ID from a painted cubie"><span>Pick</span></button>
+            <button id="paintTurn" data-tool="turn" data-icon="turn" aria-label="Turn" title="Drag a cell or use puzzle keys (T)"><span>Turn</span></button>
+            <button id="paintOrbit" data-tool="orbit" data-icon="orbit" aria-label="Orbit" title="Drag anywhere to orbit without painting"><span>Orbit</span></button>
+          </div>
+          <span id="paintInspect"></span>
+          <select id="paintGrip" aria-label="Regrip puzzle" title="Reorient the puzzle" hidden></select>
+          <select id="paintModel" aria-label="Painter model" title="Set the model for all three painter profiles">
+            <option value="mixed" disabled>Mixed</option>
+            <option value="angular">Tengen</option>
+            <option value="blocks">Blocks</option>
+            <option value="gameboy">Gameboy</option>
+            <option value="solids">Balls &amp; Solids</option>
+          </select>
+          <button id="paintCompact" class="plain" data-icon="collapse" aria-controls="paintIds"
+                  aria-label="Hide piece palette" title="Hide piece palette"></button>
+        </div>
+        <div id="paintIds" role="group" aria-label="Piece IDs"></div>
+      </section>
+    </main>
+    <dialog id="paintColorDialog" aria-labelledby="paintColorTitle">
+      <header>
+        <h1 id="paintColorTitle">Piece color</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <form id="paintColorForm">
+        <div class="scroll">
+          <div class="row">
+            <input type="color" id="paintWell" aria-label="Pick a color" />
+            <input type="text" id="paintHex" aria-label="Hex color" spellcheck="false" maxlength="7"
+                   pattern="#[a-fA-F0-9]{6}" title="Use a color like #87e2ba" required />
+          </div>
+          <h2>Copy a color from another piece</h2>
+          <div id="paintCopies"></div>
+          <p>Matching colors keep separate piece IDs and connections.</p>
+        </div>
+        <footer>
+          <button type="button" data-close>Cancel</button>
+          <button type="submit" class="primary">Apply color</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="paintFileDialog" aria-labelledby="paintFileTitle">
+      <header>
+        <h1 id="paintFileTitle">Painting files</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <p id="paintSaveStatus" role="status"></p>
+        <div class="row wrap">
+          <button id="paintSave" data-icon="save" class="primary"><span>Save draft</span></button>
+          <button id="paintLoad" data-icon="load">Open file</button>
+          <input id="paintFile" type="file" accept=".json,application/json" hidden />
+        </div>
+        <h2>Start from a packing</h2>
+        <p>Copy the current Explorer position or clear the board and keep your colors. Undo restores the last painting.</p>
+        <div class="row wrap">
+          <button id="paintCopy" data-icon="cube">Copy from Explorer</button>
+          <button id="paintClear" data-icon="reset">Clear board</button>
+        </div>
+        <label class="row wrap">Physical layout<select id="paintLayout"></select></label>
+        <p id="paintFileError" role="alert" hidden></p>
+      </div>
+    </dialog>
+    <dialog id="paintGuide" aria-labelledby="paintGuideTitle">
+      <header>
+        <h1 id="paintGuideTitle">Packing Painter</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <p>Choose a numbered piece, then tap up to four hypercubies. Each tap colors every sticker of one
+          hypercubie, including its +W copy. Tap the pencil to edit a color or reuse another piece’s color.</p>
+        <p>While editing, <b>hold 1, 2, 3 or 4</b> to reach cubies with that many stickers. Hold several to combine them.
+          Other cubies disappear and let clicks through. Tap the class buttons to pin filters.
+          Release the keys to return to the pinned set, or tap All to clear it.</p>
+        <p><b>Pick</b> samples the exact piece ID, even if two IDs share a color. <b>[ ]</b> changes piece.
+          While editing, Shift-click picks, right-click erases and <b>E</b> toggles the eraser.</p>
+        <p><b>Turn</b> lets you drag a cell in Physical, 4D or the +W inset. Drag the background or right-drag to orbit.
+          <b>Orbit</b> rotates the camera from anywhere. Pinch or scroll to zoom. Neither tool paints.
+          Choosing either from Layers returns to the last puzzle view. Use the <b>Regrip</b> menu in Turn
+          to change orientation or move the physical fins.</p>
+        <p>Press <kbd>T</kbd> to start turning. In Turn or Orbit use the puzzle keyboard below.
+          On the Hyperspeedcube layouts, <kbd>1</kbd>–<kbd>3</kbd> select turn layers here. Tap the class buttons to filter.
+          Press <kbd>Esc</kbd> or choose a piece to paint again. Ctrl or Cmd + Z undoes an edit or move.
+          Add Shift to redo.</p>
+        <details id="paintKeyGuide"><summary>Puzzle keyboard</summary></details>
+        <p><b>Settings</b> styles completed pieces, incomplete pieces and empty hypercubies independently.
+          The model selector on the palette changes all three at once. Painter view controls the camera, projection,
+          keyboard layout, turn guides and snap angles.</p>
+        <p>A full piece with a warning mark is disconnected in 4D. You can still inspect the position in
+          Explorer once all 80 positions are filled. File saves incomplete drafts or complete packings.</p>
+      </div>
+    </dialog>
     <main id="game" aria-label="Stack It Up" data-panel="turns" hidden>
       <section class="gameQueue" aria-label="Piece queue">
         <div id="gameBuild"><strong>Build</strong><div id="gameCurrent"></div></div>
@@ -376,6 +518,11 @@
       <section class="gameStage" aria-label="Puzzle fields">
         <div id="gameBoards"></div>
         <div id="gameMap" aria-label="XY planes by Z and W"></div>
+        <output id="gameCore" title="Virtual core · 0C" hidden></output>
+        <div id="gameSaveWarning" role="alert" hidden>
+          <span id="gameSaveMessage"></span>
+          <button class="plain" id="gameDismissWarning" data-icon="close" aria-label="Dismiss save warning"></button>
+        </div>
       </section>
       <div class="gameViews">
         <div class="segments" role="group" aria-label="Game view">
@@ -435,6 +582,8 @@
               </div>
             </div>
             <p id="gameAimText" class="muted"></p>
+            <button id="gameHint" data-icon="turn" hidden><span></span></button>
+            <button id="gameBands" hidden>Lock a white group</button>
           </div>
         </div>
         <div id="gameChooser" hidden>
@@ -468,6 +617,42 @@
         </div>
       </footer>
     </main>
+    <dialog id="gameSessionDialog" aria-labelledby="gameSessionTitle">
+      <header>
+        <h1 id="gameSessionTitle">Game tools</h1>
+        <button data-close data-icon="close" aria-label="Close"></button>
+      </header>
+      <div class="scroll">
+        <div class="group">
+          <button id="gameLive" data-icon="settings">Live rules</button>
+          <button id="gameSave" data-icon="save">Save game</button>
+          <button id="gameLoad" data-icon="load">Load game</button>
+          <input type="file" accept=".json,application/json" id="gameLoadFile" hidden />
+        </div>
+        <p id="gameStorageStatus"></p>
+        <details>
+          <summary>Share or paste a game</summary>
+          <p>Share the current position, rules, queue and random stream. Appearance and undo history stay here.</p>
+          <textarea id="gameShare" rows="5" maxlength="250000" aria-label="Stack It Up 4D game JSON" spellcheck="false"></textarea>
+          <div class="group">
+            <button id="gameCopy">Copy current game</button>
+            <button id="gamePaste">Load from text</button>
+          </div>
+        </details>
+        <section id="gameScienceTools" hidden>
+          <h2>For Science</h2>
+          <p>Changing Build deals new Active units. Editing Hold keeps its use limit.</p>
+          <div class="gameOptions" id="gameEditors"></div>
+        </section>
+        <section id="gameBandTools" hidden>
+          <h2>Lock a white group</h2>
+          <p>These bands can settle now. Clears wait for the next normal placement.</p>
+          <div id="gameBandList" class="group"></div>
+        </section>
+        <p id="gameFileError" role="alert" hidden></p>
+      </div>
+      <footer><button data-close>Close</button></footer>
+    </dialog>
     <dialog id="gameSetup" aria-labelledby="gameSetupTitle">
       <header>
         <h1 id="gameSetupTitle">New game</h1>
@@ -482,7 +667,9 @@
           </select></label>
         </div>
         <label class="check"><input id="gameAutoChoose" type="checkbox" /> Open chooser on a tie</label>
-        <div class="row">
+        <label class="check"><input id="gameVirtualCore" type="checkbox" /> Virtual core · Extrinsic only</label>
+        <p id="gameCoreNote" hidden>Use 81 positions. If no ordinary fit remains, preview a placement through the fixed 0C.</p>
+        <div class="row" id="gameBagHeading">
           <h2>Pieces in each bag</h2>
           <div class="group"><button id="gameDefaults">Default</button><button id="gameNone">None</button></div>
         </div>
@@ -491,13 +678,23 @@
         <p id="gameScrewNote" hidden>Each checked screw adds one draw. Build either hand to lock it.</p>
         <output id="gameRuleInfo" for="gameRule gamePriority gameSeed"></output>
         <p id="gamePoolNote"></p>
+        <details id="gameScienceRules">
+          <summary>For Science</summary>
+          <div class="gameOptions">
+            <label class="check"><input type="checkbox" id="gameScience" /> Undo across placements and edit Build and Hold</label>
+            <label class="check"><input type="checkbox" id="gameChooseNext" /> Choose the next piece</label>
+            <p>Use Game in the top bar to edit pieces after applying these rules.</p>
+          </div>
+        </details>
         <details id="gameClearRules">
           <summary>Clears and gravity</summary>
           <div class="gameOptions">
             <label class="check"><input type="checkbox" id="gameOuterFull" /> Full outer cells · 27</label>
             <label class="check"><input type="checkbox" id="gameOuterShell" /> Outer shells · 26</label>
             <label class="check"><input type="checkbox" id="gameMiddleClear" /> Middle slices · 26</label>
-            <p>Each complete layer earns 500 points. Shells clear the center too. Middle slices have no center.</p>
+            <label class="check"><input type="checkbox" id="gameMiddleFull" /> Full middle slices · 27</label>
+            <label class="check"><input type="checkbox" id="gameMiddleShell" /> Middle shells · 26</label>
+            <p>Each complete layer earns 500 points. Shells remove any occupied center too.</p>
             <label class="check"><input type="checkbox" id="gameGravity" /> Gravity</label>
             <div class="formGrid">
               <label>Direction<select id="gameGravityDirection">
@@ -545,12 +742,42 @@
             <label class="check"><input type="checkbox" id="gameOriginalShape" /> Keep original shape choices</label>
           </div>
         </details>
+        <details id="gameClassicRules">
+          <summary>Classic release rules</summary>
+          <div class="gameOptions">
+            <label class="check"><input id="gameClassic" type="checkbox" /> Use Classic releases</label>
+            <p>Classic replaces the usual release schedule. Combine the options below. Switching back keeps moving groups and removes their bands.</p>
+            <div class="formGrid">
+              <label>Whole-piece rebuilding<select id="gameWholeRebuild">
+                <option value="off">Off</option><option value="all">All after a clear</option>
+                <option value="clear">One per clear</option>
+              </select></label>
+              <label>Release a group<select id="gameClassicRelease">
+                <option value="off">Off</option><option value="clear">One per clear</option>
+                <option value="piece">One per piece</option>
+              </select></label>
+            </div>
+            <label>Group selection<select id="gameClassicSelection">
+              <option value="group">Equal chance per group</option>
+              <option value="weighted">Weighted by group size</option>
+              <option value="position">Random position</option>
+              <option value="largest">Largest first</option><option value="smallest">Smallest first</option>
+            </select></label>
+            <label class="check"><input type="checkbox" id="gameFragments" /> Move broken fragments for one placement per clear</label>
+            <label class="check"><input type="checkbox" id="gameRandomSingle" /> One random unit per clear</label>
+            <label class="check"><input type="checkbox" id="gameBandFragments" /> Band broken fragments</label>
+            <label class="check"><input type="checkbox" id="gameBandGroups" /> Band released groups</label>
+            <label class="check"><input type="checkbox" id="gameEarlyLock" /> Lock white bands early</label>
+            <label class="check"><input type="checkbox" id="gameScattered" /> Allow scattered settlement</label>
+            <label class="check"><input type="checkbox" id="gameSharedCell" /> Rebuild in a shared cell</label>
+          </div>
+        </details>
         <p id="gameRuleError" role="alert" hidden></p>
-        <div class="formGrid">
+        <div class="formGrid" id="gameSeedRow">
           <label>Seed (optional)<input type="number" id="gameSeed" min="0" max="4294967295" step="1" placeholder="Random" /></label>
           <button id="gamePractice">Set up I practice</button>
         </div>
-        <p>Start replaces the current game. Switching workspaces keeps it until you reload the page.</p>
+        <p id="gameSetupNote">Start replaces the current game. Save a copy in Game to keep it.</p>
       </div>
       <footer>
         <button data-close>Cancel</button>
@@ -566,11 +793,11 @@
         <p>Turn Active until four units form the Build piece in open positions. Each placement earns 100 points.
           Spare units disappear. Turns move Active and released groups together. A spare may overlap a Stack block.</p>
         <h2>Clears and gravity</h2>
-        <p>A full outer cell has 27 positions. An outer shell or middle slice needs 26. Each qualifying
+        <p>A full outer cell has 27 positions. An outer shell or standard middle slice needs 26. Each qualifying
           layer scores 500, including intersecting layers. Only the Stack counts. The last eligible
           clear sets the direction for toward or away gravity. A middle clear scores even when its gravity is off.</p>
         <p>Whole layers slide into an empty adjacent layer with their gaps intact. Turn this off for
-          connected fragments to fall separately. Nothing can land at the missing origin.
+          connected fragments to fall separately. On the standard board nothing can land at the missing origin.
           Each cascade starts another gravity event.</p>
         <h2>Released groups</h2>
         <p>Released groups move with Active. Labels such as R1 identify the units that belong together.
@@ -579,6 +806,24 @@
         <p>With connectivity on, whole pieces with compatible origins can exchange units. Both enabled
           shape restrictions must pass. Original shapes keep bars and elbows distinct.
           If there is no room for a dispersed deal, use Choose to preview an open fit and Place here to confirm.</p>
+        <h2>Change a rule or save a game</h2>
+        <p>Open <b>Game → Live rules</b> between turns. Finish or cancel a placement choice first.
+          Changing placement priority or switching every-turn gravity on or off can deal new Active units.
+          Use <b>New game</b> to change geometry, the bag, screw hands or the virtual core.</p>
+        <p>Game resumes the latest position on this browser, including a selected placement or top-out.
+          Undo history starts fresh on reload. Use <b>Game → Save game</b> to keep a file before starting over.
+          <b>Load game</b> and <b>Share or paste a game</b> accept game JSON. Undo immediately after loading
+          to return to your previous game.</p>
+        <p><b>For Science</b> lets Undo cross new locks and adds Build and Hold editors to Game.
+          Enable <b>Choose the next piece</b> to edit the first preview as well.</p>
+        <h2>Classic rules and virtual core</h2>
+        <p>Classic rules can free broken fragments for one placement per clear, release whole pieces,
+          groups or single units, and change which shapes can settle. A white square marks a band.
+          Turn all of its units together. With early locking on, open <b>Game</b> to settle a ready band.
+          Any clears wait for your next placement.</p>
+        <p><b>Virtual core</b> adds the fixed 0C to Extrinsic games. A full middle slice needs all 27 units.
+          A shell needs the 26 around 0C and clears the center too. If ordinary fits run out, the inset and
+          map show the core. A sole ready fit locks on deal. Use Choose to preview multiple fits.</p>
         <h2>Use the rendered puzzle</h2>
         <p>Build, Hold, the next five pieces and Score stay visible. Compact HUD hides the tools to give the
           puzzle more space. Restore them with the same button or Escape. On smaller screens, switch between
@@ -600,8 +845,8 @@
         <p>Switch to 4D projection or scrub the fold slider. The same hypercubie can appear in several cells.
           Only its position counts. Dashed rings mark a fit, orange rings mark alternatives and pink crosses mark overlaps.</p>
         <h2>Read the layer map</h2>
-        <p>Each small board is an XY plane. Z increases to the right across boards and W increases upwards.
-          The center is missing. Each circle shows its number of nonzero coordinates, from 1C to 4C.</p>
+        <p>By default each small board is an XY plane. Z increases to the right across boards and W increases upwards.
+          Each Active circle shows its number of nonzero coordinates, from 1C to 4C.</p>
         <p>Use <b>Show fit</b> to outline four possible destinations. You can finish any allowed fit.
           Classic priority prefers shared faces for flat pieces, then a single cell, then across cells.</p>
         <h2>Mirrors and screws</h2>
@@ -613,8 +858,11 @@
         <p>Pick an axis and a layer. Wide includes the middle. Choose a rotation plane and sign.
           XY+ turns +X toward +Y. Hover over a turn to see where the circles will land.</p>
         <p>One match locks automatically. If several match, keep turning to separate them or choose one.
-          A new ticket with only one possible fit places itself. With none left, the game ends.
-          This first version keeps the Stack in place for the whole game.</p>
+          A new ticket with only one possible fit places itself when all released groups can settle with it.</p>
+        <p>Green turn buttons can lock a piece or give you a placement choice. Use <b>Fits → Show winning turns</b>
+          to cycle through previews. Mint rings mark the source units and dashed circles mark their destinations.
+          Switch to <b>Turns</b> to play the turn. A tie may need several moves to separate.
+          Search for <b>7021</b> in Settings to turn off one-turn hints.</p>
         <p>Use <b>H</b> to Hold once per placement, or <b>Shift + H</b> in RKT.
           <b>Ctrl/Cmd + Z</b> undoes a turn or Hold up to the last lock. Arrow keys select axis and layer.
           On the map, <b>1–6</b> trigger the turn buttons in reading order.</p>

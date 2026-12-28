@@ -14,6 +14,9 @@ import {
   common,
   names,
   gameNames,
+  gameLetters,
+  gameColors,
+  shapePalette,
   gameCommon,
   gameFields,
   gameControls,
@@ -32,13 +35,14 @@ import {
 } from './startup-defaults.mjs';
 import { signed } from '../core/moves.mjs';
 import { queueIds } from '../core/game/pieces.mjs';
+import { painterNames, painterKeys, painterSections, painterCommon, painterDefaults } from './painter-settings.mjs';
 
-export function settingsUI({ get, change, resetCamera }) {
+export function settingsUI({ get, change, resetCamera, paintColors }) {
   const profile = $('profile'),
     find = $('find'),
     controls = $('controls');
   optionList(profile, { general: 'General', ...names });
-  let gaming = false;
+  let gaming = false, painting = false;
   function make(row, key, quick = false, loose = false) {
     const [id, k, label, , limits] = row;
     const object = key === 'general' ? get() : loose ? get()[key].looseStyle : get()[key],
@@ -72,7 +76,7 @@ export function settingsUI({ get, change, resetCamera }) {
     wrapper.append(name);
     const format = (x) =>
       k === 'chroma' ? (x / 1000).toFixed(3) : k === 'spreadL' ? '±' + x + '%' : x + limits[3];
-    let valueLabel;
+    let valueLabel, hex;
     if (Array.isArray(limits)) {
       input.type = 'range';
       [input.min, input.max, input.step] = limits;
@@ -80,8 +84,25 @@ export function settingsUI({ get, change, resetCamera }) {
       valueLabel.htmlFor = input.id;
       valueLabel.textContent = format(value);
       wrapper.append(valueLabel);
-    } else if (limits === 'color') input.type = 'color';
-    else if (limits) optionList(input, limits);
+    } else if (limits === 'color') {
+      input.type = 'color';
+      if (painting) {
+        hex = document.createElement('input');
+        hex.className = 'painterHex';
+        hex.setAttribute('aria-label', label + ' hex');
+        hex.value = value.toUpperCase();
+        hex.maxLength = 7;
+        hex.spellcheck = false;
+        hex.onchange = () => {
+          if (/^#[0-9a-f]{6}$/i.test(hex.value)) {
+            input.value = hex.value;
+            input.oninput();
+          } else hex.value = input.value.toUpperCase();
+        };
+        hex.onkeydown = (e) => { if (e.key === 'Enter') hex.blur(); };
+        wrapper.append(hex);
+      }
+    } else if (limits) optionList(input, limits);
     else input.type = 'checkbox';
     if (input.type === 'checkbox') input.checked = value;
     else input.value = value;
@@ -91,11 +112,14 @@ export function settingsUI({ get, change, resetCamera }) {
       if (k === 'wireMergeSet' && !v) object.wireMergeAcross = false;
       if (k === 'separateLoose' && v) object.looseStyle ??= copyPieceStyle(object);
       object[k] = v;
+      if (hex) hex.value = v.toUpperCase();
       if (valueLabel) valueLabel.textContent = format(v);
       if (['yaw', 'pitch', 'hyaw', 'hpitch', 'zoom'].includes(k)) resetCamera(key);
-      change(quick && k !== 'separateLoose');
-      if (!quick && (k === 'palette' || k === 'separateLoose')) build();
-      dependencies();
+      change(quick && k !== 'separateLoose', key, k);
+      // The closed dialog can still have a profile from a different workspace.
+      if (quick) return;
+      if (k === 'palette' || k === 'separateLoose') build();
+      else dependencies();
     };
     wrapper.append(input, info);
     return wrapper;
@@ -111,6 +135,7 @@ export function settingsUI({ get, change, resetCamera }) {
   );
   const gridHeading = 'Physical bulk gridlines';
   function sections(key) {
+    if (painting) return painterSections(key);
     if (key === 'general') return gaming
       ? [['Game fields', gameFields], [gridHeading, gameBulkGrid], ['Game view and controls', gameControls]]
       : [['General', common]];
@@ -152,7 +177,7 @@ export function settingsUI({ get, change, resetCamera }) {
   }
   function dependencies() {
     const key = profile.value;
-    if (gaming ? key === 'general' : key !== 'general') {
+    if (!painting && (gaming ? key === 'general' : key !== 'general')) {
       const enabled = (gaming ? get() : get()[key]).bulkGrid;
       for (const [id] of (gaming ? gameBulkGrid : bulkGrid).slice(1)) {
         const input = $('setting-' + ((offset[key] || 0) + id));
@@ -161,6 +186,8 @@ export function settingsUI({ get, change, resetCamera }) {
     }
     if (key === 'general') return;
     const style = get()[key];
+    const reference = controls.querySelector('.shapeReference');
+    if (reference) reference.hidden = style.colorBy !== 'shape';
     modelDependencies(style, key, false);
     if (style.separateLoose) modelDependencies(style.looseStyle, key, true);
     const mergeAcross = $('setting-' + (offset[key] + 49));
@@ -178,11 +205,15 @@ export function settingsUI({ get, change, resetCamera }) {
       if (el) el.closest('.setting').hidden = obj.modelShape !== 'angular' && !find.value;
     }
     const showSolids = obj.modelShape === 'solids' || !!find.value;
-    for (const id of [24, 25, 26]) {
+    for (const id of painting ? [24] : [24, 25, 26]) {
       const el = control(id);
       if (el) el.closest('.setting').hidden = !showSolids;
     }
-    if (control(25)) control(25).disabled = obj.solidMode !== 'uniform';
+    if (control(25)) {
+      if (painting) control(25).closest('.setting').hidden =
+        key !== 'empty' && obj.colorBy !== 'uniform' && !find.value;
+      else control(25).disabled = obj.solidMode !== 'uniform';
+    }
     const editor = editors.get(loose);
     if (editor) {
       editor.root.hidden = !showSolids;
@@ -201,15 +232,21 @@ export function settingsUI({ get, change, resetCamera }) {
   }
   function build() {
     const term = find.value.trim().toLowerCase();
+    if (painting && /^\d{4,5}$/.test(term)) {
+      const base = Math.floor(Number(term) / 1000) * 1000;
+      const scope = painterKeys.find((k) => offset[k] === base);
+      if (scope || base === offset.painter) profile.value = scope || 'general';
+    }
     if (gaming && /^\d{4}$/.test(term)) {
       const scope = Object.keys(gameNames).find((k) => Math.floor(Number(term) / 1000) === offset[k] / 1000);
       if (scope || Number(term) >= 7000) profile.value = scope || 'general';
     }
     const key = profile.value;
-    const count = key === 'general' ? 0 : get()[key].colors.length;
+    const count = key === 'general' ? 0 : get()[key].solids?.length ?? 0;
     navigation.hidden = key === 'general';
     for (const b of navigation.children) {
-      b.hidden = gaming && b.textContent === '4D';
+      b.hidden = (gaming && b.textContent === '4D') ||
+        (painting && ['Palette', '4D'].includes(b.textContent));
       b.setAttribute('aria-pressed', String(!term && b.textContent === page));
     }
     editors.clear();
@@ -232,6 +269,15 @@ export function settingsUI({ get, change, resetCamera }) {
           }
         };
         controls.append(button);
+      }
+      if (!term || 'live rules for science save load share game'.includes(term)) {
+        const tools = document.createElement('button');
+        tools.textContent = 'Live rules, For Science and saved games';
+        tools.onclick = () => {
+          $('preferences').close();
+          $('gameSession').click();
+        };
+        controls.append(tools);
       }
     }
     for (const [heading, fields, loose = false] of sections(key)) {
@@ -260,7 +306,7 @@ export function settingsUI({ get, change, resetCamera }) {
             .flat()
             .some((n) => String(n).includes(term)));
       const solidHit =
-        fields === modelFields &&
+        (fields === modelFields || (painting && key !== 'empty' && heading === 'Models')) &&
         (!term ||
           'balls & solids piece models'.includes(term) ||
           Object.values(solids).some(({ name, group }) => (name + ' ' + group).toLowerCase().includes(term)) ||
@@ -275,14 +321,40 @@ export function settingsUI({ get, change, resetCamera }) {
         p.textContent = text;
         controls.append(p);
       }
+      if (painting && heading === 'Appearance')
+        note({
+          completed: 'Four connected hypercubies form a completed piece, even when the physical layout splits it.',
+          incomplete: 'These settings apply to partly painted pieces and disconnected groups of four.',
+          empty: 'Unpainted positions keep this color until you assign a piece ID.',
+        }[key]);
       if (heading === 'Piece opacity')
         note(
           gaming ? 'Active markers use loose opacity. J/L and S/Z each share one style. D and F are the right and left screws.'
             : 'Whole pieces have four units connected in 4D, even when they span cells or look split in Physical. A turn can make a piece loose.',
         );
       controls.append(...(heading === 'Palette' ? fields : rows).map((r) => make(r, key, false, loose)));
+      if (heading === 'Palette' || (painting && key === 'completed' && heading === 'Appearance')) {
+        const legend = document.createElement('section');
+        legend.className = 'shapeReference';
+        const caption = document.createElement('p');
+        caption.className = 'settingNote';
+        caption.textContent = gaming
+          ? 'Standard shape colors · J/L shares orange and S/Z shares green. D is the right screw and F is the left.'
+          : 'Standard shape colors · Mirror pairs use the displayed J/L, S/Z and F/D motifs. Piece ID colors stay saved.';
+        const swatches = document.createElement('div');
+        for (const code of gaming ? gameLetters : Object.keys(shapePalette)) {
+          const chip = document.createElement('span');
+          const value = gameColors[code];
+          chip.style.setProperty('--swatch', value);
+          chip.title = code + ' · ' + value.toUpperCase();
+          chip.textContent = code;
+          swatches.append(chip);
+        }
+        legend.append(caption, swatches);
+        controls.append(legend);
+      }
       if (solidHit) {
-        const editor = solidEditor(key, get(), change, loose);
+        const editor = solidEditor(key, get(), change, loose, painting ? paintColors() : undefined);
         editors.set(loose, editor);
         controls.append(editor.root);
       }
@@ -293,7 +365,8 @@ export function settingsUI({ get, change, resetCamera }) {
             const input = $('setting-' + (offset[key] + row[0]));
             if (input) input.value = style[row[1]];
           }
-          change(false);
+          change(false, key, 'colorBy');
+          dependencies();
         };
         controls.append(
           paletteEditor(
@@ -335,7 +408,7 @@ export function settingsUI({ get, change, resetCamera }) {
     }
     if (!controls.children.length) controls.textContent = 'No settings found in this profile.';
     dependencies();
-    if (gaming && /^\d{4}$/.test(term)) {
+    if ((gaming || painting) && /^\d{4,5}$/.test(term)) {
       const item = $('setting-' + term);
       if (item?.matches('.solidGrid button, .paletteGrid button')) item.click();
       item?.scrollIntoView({ block: 'nearest' });
@@ -343,7 +416,10 @@ export function settingsUI({ get, change, resetCamera }) {
   }
   function open(key = 'general', section = 'Models') {
     gaming = !!get().active;
-    optionList(profile, gaming ? { general: 'Game', ...gameNames } : { general: 'General', ...names });
+    painting = !!get().completed;
+    $('preferences').querySelector('h1').textContent = painting ? 'Painter appearance' : 'Settings';
+    optionList(profile, painting ? { ...painterNames, general: 'Painter view' }
+      : gaming ? { general: 'Game', ...gameNames } : { general: 'General', ...names });
     page = section;
     profile.value = key;
     find.value = '';
@@ -360,13 +436,13 @@ export function settingsUI({ get, change, resetCamera }) {
   $('resetSettings').onclick = () => {
     const key = profile.value,
       settings = get();
-    const initial = gaming ? gameDefaults() : defaults();
+    const initial = painting ? painterDefaults() : gaming ? gameDefaults() : defaults();
     if (key === 'general') {
-      for (const [, k] of gaming ? gameCommon : common) settings[k] = initial[k];
-      if (gaming) resetCamera(key);
+      for (const [, k] of painting ? painterCommon : gaming ? gameCommon : common) settings[k] = initial[k];
+      if (gaming || painting) resetCamera(key);
     } else {
       settings[key] = initial[key];
-      if (!gaming) resetCamera(key);
+      if (!gaming && !painting) resetCamera(key);
     }
     build();
     change();

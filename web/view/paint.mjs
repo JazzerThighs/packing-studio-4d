@@ -89,12 +89,18 @@ export function paintFrame(
     choice = null,
     tour = null,
     game = null,
+    frame = null,
     rect,
   },
 ) {
   const w = rect.width,
     h = rect.height;
-  const ratio = Math.min(quality, window.devicePixelRatio || 1);
+  // Floating tools reserve room at the default zoom. Keep the whole
+  // canvas available for orbiting, zoomed geometry and pointer hits.
+  const framed = frame && !tray;
+  const height = framed ? frame.height : h;
+  const top = framed ? frame.top : 0;
+  const ratio = Math.min(quality, globalThis.devicePixelRatio || 1);
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
     canvas.width = Math.round(w * ratio);
     canvas.height = Math.round(h * ratio);
@@ -117,9 +123,10 @@ export function paintFrame(
         return spinning && k !== axis ? Math.hypot(p[k], p[2]) : Math.abs(p[k]);
       }),
     );
-  const fit = (pad, margin) => Math.min(w / (2 * extent(0) + pad), h / (2 * extent(1) + pad)) * margin;
-  const normal = Math.min(w / 9.35, h / 7.45) / (1 + 0.77 * (spacing - 1));
-  const folded = game && !tray ? Math.min(normal, physicalGameScale(game.physicalCamera ?? cam, w, h, spacing)) : normal;
+  const fit = (pad, margin) => Math.min(w / (2 * extent(0) + pad), height / (2 * extent(1) + pad)) * margin;
+  const normal = Math.min(w / 9.35, height / 7.45) / (1 + 0.77 * (spacing - 1));
+  const folded = (game || framed) && !tray
+    ? Math.min(normal, physicalGameScale(game?.physicalCamera ?? cam, w, height, spacing)) : normal;
   function viewScale() {
     if (mini) return fit(1.75, 0.86);
     if (tray) return Math.min(w, h) / 5.3;
@@ -134,7 +141,10 @@ export function paintFrame(
     return (mix(size, Math.min(size, limit), fitWeight) * zoom) / 100;
   }
   const scale = viewScale();
-  const screen = (p) => [w / 2 + p[0] * scale, h / 2 - p[1] * scale, p[2]];
+  // Keep the unmasked camera envelope, then exclude filtered units from
+  // meshes, silhouettes, labels, bonds and hit tests on both canvases.
+  if (items.some((t) => t.ghost)) items = items.filter((t) => !t.ghost);
+  const screen = (p) => [w / 2 + p[0] * scale, top + height / 2 - p[1] * scale, p[2]];
   const coords = (p) => screen(project(p, cam));
   const points = new Map(),
     copies = new Map(),
@@ -142,31 +152,19 @@ export function paintFrame(
   const focus = mini || tour ? 'solid' : style.focus;
   const settled = fraction === 1 || items[0]?.settled,
     touching = !fraction && spacing === 1;
-  const looseStyle = pieceStyle(style, null);
-  const split = looseStyle !== style;
-  const whole = game ? null : prepareModels(split ? items.filter((t) => t.kind !== null) : items, style, settled, touching);
-  const loose = split
-    ? prepareModels(
-        items.filter((t) => t.kind === null),
-        looseStyle,
-        settled,
-        touching,
-      )
-    : whole;
-  // A Stack owner and an Active marker can occupy the same position.
-  // Batch by profile but preserve each placement ID for joining and picks.
+  // Batch by material, preserving the placement ID for joins and picks.
+  const profileOf = (t) => style.profiles?.[t.layer] ?? style;
   const batches = new Map();
   const gridHits = [];
-  if (game) {
-    for (const [layer, list] of Map.groupBy(items, (item) => item.layer)) {
-      if (layer === 'grid') {
-        blockSurfaces(list, (list[0].radius ?? 0.5) * 0.92, false);
-        continue;
-      }
-      const profile = style.profiles[layer];
-      for (const [material, group] of Map.groupBy(list, (item) => pieceStyle(profile, item.kind)))
-        batches.set(material, prepareModels(group, material, settled, touching));
-    }
+  const groups = new Map();
+  for (const t of items) {
+    const material = t.layer === 'grid' ? null : pieceStyle(profileOf(t), t.kind);
+    if (!groups.has(material)) groups.set(material, []);
+    groups.get(material).push(t);
+  }
+  for (const [material, group] of groups) {
+    if (material) batches.set(material, prepareModels(group, material, settled, touching));
+    else blockSurfaces(group, (group[0].radius ?? 0.5) * 0.92, false);
   }
   const demoFocus = tour?.phase === 'playing' && tour.highlight;
   if (tour && !demoFocus) selected = undefined;
@@ -181,14 +179,15 @@ export function paintFrame(
     game?.settings.xray && (t.layer === 'active' || t.layer === 'released') ? 1 : 0;
   const sorted = items.slice().sort((a, b) => (game && rank(a) - rank(b)) || a.screen[2] - b.screen[2]);
   if (!mini && !tray && fraction < 0.5) {
-    const shadow = c.createRadialGradient(w / 2, h * 0.84, 0, w / 2, h * 0.84, Math.max(1, w * 0.43));
+    const floor = top + height * 0.84;
+    const shadow = c.createRadialGradient(w / 2, floor, 0, w / 2, floor, Math.max(1, w * 0.43));
     shadow.addColorStop(0, '#03071266');
     shadow.addColorStop(1, '#040a1300');
     c.save();
     c.globalAlpha = 1 - smooth(fraction / 0.5);
-    c.translate(0, h * 0.84);
+    c.translate(0, floor);
     c.scale(1, 0.13);
-    c.translate(0, -h * 0.84);
+    c.translate(0, -floor);
     c.fillStyle = shadow;
     c.fillRect(0, -h * 4, w, h * 9);
     c.restore();
@@ -386,7 +385,7 @@ export function paintFrame(
       if (paintGrid(c, faces, t, game, path)) gridHits.push(...faces);
       return;
     }
-    const model = game ? batches.get(pieceStyle(profile, t.kind)) : t.kind === null ? loose : whole;
+    const model = batches.get(pieceStyle(profile, t.kind));
     const style = profile;
     const active = t.owner === selected,
       highlighted = (demoFocus && active) || (preview && preview[t.j] !== t.j);
@@ -394,10 +393,11 @@ export function paintFrame(
     // Model picker samples have no puzzle state and stay fully visible.
     const alpha = t.kind === undefined ? 1 : (t.kind ? style.intact : style.loose) / 100;
     const center = game && t.count === 1 ? style.centerOpacity / 100 : 1;
-    const opacity = center * alpha * (t.alpha ?? 1) * (!active && focus === 'ghost' ? style.opacity / 100 : 1);
+    const opacity = center * alpha * (t.alpha ?? 1) *
+      (!active && focus === 'ghost' ? style.opacity / 100 : 1);
     const outline = enabled(t, style);
     if (!opacity && !outline) return;
-    const piece = colorFor(style, t.styleIndex ?? t.owner, t.kind, t.count);
+    const piece = colorFor(style, t.styleIndex ?? t.owner, t.kind, t.count, t.pattern);
     const base =
       t.cell && style.colorBy === 'cell' && !active && (!model.solid || model.style.solidMode === 'piece')
         ? style.cells[cells.indexOf(t.cell)]
@@ -483,7 +483,6 @@ export function paintFrame(
     }
   }
   const foreground = focus === 'ghost' || demoFocus;
-  const profileOf = (t) => style.profiles?.[t.layer] ?? style;
   for (const t of sorted) if (!foreground || t.owner !== selected) prepare(t, profileOf(t));
   if (foreground) for (const t of sorted) if (t.owner === selected) prepare(t, profileOf(t));
   const main = c;
@@ -550,7 +549,7 @@ export function paintFrame(
       c.stroke();
       c.setLineDash([5, 5]);
       c.strokeStyle = owner === selected ? '#ffe196' :
-        colorFor(profileOf(group[0]), group[0].styleIndex ?? owner, group[0].kind);
+        colorFor(profileOf(group[0]), group[0].styleIndex ?? owner, group[0].kind, group[0].count, group[0].pattern);
       c.lineWidth = 2.6;
       c.stroke();
       c.setLineDash([]);
@@ -617,7 +616,7 @@ export function paintFrame(
   if (highlight) {
     // Use the full lattice step, independent of bevels, sticker shrink,
     // isolation and opacity. The shared faces then meet exactly.
-    const boxes = highlight.items.map((t) => {
+    const boxes = highlight.items.filter((t) => !t.ghost).map((t) => {
       const point = t.cellVertex
         ? (delta) => screen(t.cellVertex(delta))
         : pointFor(t, t.basis ? t.basis.map((v) => project(v, cam)) : cam);

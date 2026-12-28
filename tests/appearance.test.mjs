@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   defaults,
   palettes,
+  shapePalette,
+  gameDefaults,
+  gameLetters,
   colorFor,
   cleanSettings,
   pieceStyle,
@@ -42,6 +45,46 @@ import { hitAt } from '../dist/view/paint.mjs';
 import { bulkSections, paintBulkGrid } from '../dist/view/bulk-grid.mjs';
 import { pointingCell, turnSurfaces, pickTurn, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
 import { dragMotion, dragTurn } from '../dist/view/turn-drag.mjs';
+
+test('standard shape colors match the 3D reference and keep screw hands distinct', () => {
+  assert.deepEqual(shapePalette, {
+    O: '#ffd35c', T: '#bd8cff', J: '#649aff', L: '#ffab5c', S: '#62d9ad', Z: '#ff718d',
+    B: '#996633', D: '#505050', F: '#c8c8c8', I: '#26eeee',
+  });
+  const settings = gameDefaults();
+  const expected = ['#ffd35c', '#bd8cff', '#ffab5c', '#62d9ad', '#996633', '#505050', '#c8c8c8', '#26eeee'];
+  assert.deepEqual(gameLetters, ['O', 'T', 'J/L', 'S/Z', 'B', 'D', 'F', 'I']);
+  for (const profile of [settings.active, settings.stack, settings.released]) {
+    if (profile !== settings.released) assert.deepEqual(profile.colors, expected);
+    profile.colorBy = 'shape';
+    for (const [i, kind] of ['O','T','L','S','B','D','D','I'].entries()) {
+      assert.equal(colorFor(profile, i, kind), expected[i]);
+      assert.equal(colorFor(profile, i, null, 2), expected[i]);
+    }
+  }
+  const profile = { ...defaults().explorer, colorBy: 'shape' };
+  const kinds = ['L','L','S','S','D','D'];
+  const letters = motifs(kinds);
+  assert.deepEqual(letters, ['J','L','S','Z','F','D']);
+  for (const [i, kind] of kinds.entries()) {
+    assert.equal(colorFor(profile, i, kind, 3, letters[i]), shapePalette[letters[i]]);
+    assert.equal(colorFor(profile, i, null, 3), profile.colors[i]);
+  }
+});
+
+test('game palette migration preserves edited and locked colors and the released palette', () => {
+  const settings = gameDefaults();
+  const old = ['#f6d36e','#c898fa','#ffad70','#79d89a','#55dcca','#fc99c9','#a9a0ff','#61d4fd'];
+  settings.stack.colors = old.slice();
+  settings.active.colors = old.slice();
+  settings.active.colors[5] = '#123456';
+  const clean = cleanSettings(settings, true);
+  assert.deepEqual(clean.stack.colors, gameDefaults().stack.colors);
+  assert.deepEqual(clean.active.colors, settings.active.colors);
+  assert.deepEqual(clean.released.colors, settings.released.colors);
+  settings.stack.keepColors[4] = true;
+  assert.deepEqual(cleanSettings(settings, true).stack.colors, old);
+});
 
 test('all 32 identity models are closed, outward and normalized, with polar duals', () => {
   const expected = {

@@ -1,5 +1,6 @@
 import { puzzle } from '../geometry.mjs';
-import { defaultShapeRule, distance2, shapeOptions, shapeRules } from '../shapes.mjs';
+import { defaultShapeRule, distance2, latticeShape, shapeOptions, shapeRules } from '../shapes.mjs';
+import { core, edges, keyOf, points } from './lattice.mjs';
 import { queueIds, ticketCode } from './pieces.mjs';
 export { queueIds, defaultPool } from './pieces.mjs';
 
@@ -16,11 +17,11 @@ const seeds = {
   '2332': [13, 31, 36, 38, 41, 0, 8, 52, 72, 78],
 };
 
-const bits = puzzle.pts.map((_, i) => 1n << BigInt(i));
-export function positionMask(positions) {
+const bits = points.map((_, i) => 1n << BigInt(i));
+export function positionMask(positions, withCore = false) {
   let mask = 0n;
   for (const i of positions) {
-    if (!Number.isInteger(i) || i < 0 || i >= bits.length) throw RangeError('Invalid game position');
+    if (!Number.isInteger(i) || i < 0 || i >= (withCore ? bits.length : core)) throw RangeError('Invalid game position');
     if (mask & bits[i]) throw Error('Repeated game position');
     mask |= bits[i];
   }
@@ -57,14 +58,14 @@ export function inventoryFor(rows) {
 
 // Shared geometry belongs to the original positions, even across a seam.
 // Copy the arrays so freezing the game catalog never freezes Studio data.
-function footprint(g) {
+function footprint(g, withCore = false) {
   const positions = Object.freeze(g.slice().sort((a, b) => a - b));
-  const counts = Object.freeze(puzzle.score(g));
+  const counts = Object.freeze(puzzle.score(withCore ? g.filter((p) => p !== core) : g));
   const cells = [];
-  for (const [axis, side] of puzzle.pts[g[0]].entries())
-    if (side && g.every((i) => puzzle.pts[i][axis] === side)) cells.push(2 * axis + Number(side > 0));
+  for (const [axis, side] of points[g[0]].entries())
+    if (side && g.every((i) => points[i][axis] === side)) cells.push(2 * axis + Number(side > 0));
   return {
-    positions, key: puzzle.key(g), mask: positionMask(g), counts,
+    positions, key: keyOf(g), mask: positionMask(g, withCore), counts,
     composition: counts.join(''), cells: Object.freeze(cells),
   };
 }
@@ -97,7 +98,7 @@ export function gameCatalog(rule = defaultShapeRule, eitherScrew = false) {
 }
 
 function buildCatalogs(rule) {
-  footprints ??= puzzle.all.map(footprint);
+  footprints ??= puzzle.all.map((g) => footprint(g));
   const lists = Object.fromEntries(Object.keys(queueIds).map((name) => [name, []]));
   for (const base of footprints) {
     // shapeOptions already combines all seams for a particular kind.
@@ -119,6 +120,33 @@ function buildCatalogs(rule) {
     ...tickets, [queueIds.D]: both, [queueIds.F]: Object.freeze({ ...both, id: queueIds.F }),
   });
   return { strict: Object.freeze(tickets), either };
+}
+
+// Grow connected sets from the fixed origin only. These rows never
+// contribute to the ordinary inventory or its dispersed starting seeds.
+let coreRows;
+export function corePlacements(ticket) {
+  if (ticket.rule !== 'extrinsic') return [];
+  if (!coreRows) {
+    let sets = [[core]];
+    for (let n = 1; n < 4; n++) {
+      const unique = new Map();
+      for (const set of sets) for (const p of set) for (const q of edges[p]) {
+        if (set.includes(q)) continue;
+        const expanded = [...set, q];
+        unique.set(keyOf(expanded), expanded);
+      }
+      sets = [...unique.values()];
+    }
+    coreRows = sets.map((set) => {
+      const coords = set.map((i) => points[i]);
+      const kind = latticeShape(coords);
+      const letter = resolvedLetter({ kind, points: coords });
+      return Object.freeze({ ...footprint(set, true), kind, letter, pieceId: queueIds[letter],
+        classicTier: 2, core: true });
+    });
+  }
+  return coreRows.filter((row) => ticket.request === 'D/F' ? row.kind === 'D' : row.pieceId === ticket.id);
 }
 
 // Count forced fits across all tiers. Apply Classic preferences to the

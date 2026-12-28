@@ -1,4 +1,6 @@
 import { puzzle } from '../core/geometry.mjs';
+import { mapped } from '../core/game/lattice.mjs';
+import { banded } from '../core/game/rules.mjs';
 
 // Bound every physical layout in the same camera frame. The furthest
 // centers are 3.5 along X and 2 along one transverse axis, 1 along the
@@ -37,15 +39,17 @@ export function paintGrid(ctx, faces, tile, game, path) {
 }
 
 export function marksFor(view) {
-  const { state, choices, focus, preview } = view;
+  const { state, choices, focus, preview, hint } = view;
   const shared = new Set(), alternatives = new Set();
   for (const row of choices) for (const i of row.positions) {
     (choices.every((r) => r.positions.includes(i)) ? shared : alternatives).add(i);
   }
   const moving = [...state.active, ...state.released.flatMap((record) => record.positions)];
-  const ghost = preview ? moving.map((i) => preview.map[i]).filter((i) => !moving.includes(i)) : [];
+  const ghost = hint?.targets ?? (preview ? moving.map((i) => mapped(preview.map, i)).filter((i) => !moving.includes(i)) : []);
   const target = new Set(focus?.positions);
-  return { shared, alternatives, ghost: state.fallback ? target : new Set(ghost), target, blocked: view.blocked };
+  return { shared, alternatives, ghost: state.fallback ? target : new Set(ghost), target, blocked: view.blocked,
+    bands: new Set(state.released.filter((g) => banded(state.rules, g)).map((g) => g.groupId)),
+    sources: new Set(hint?.sources), destinations: new Set(hint?.targets) };
 }
 
 export function paintGameMarks(ctx, items, game, moving = false) {
@@ -71,12 +75,13 @@ export function paintGameMarks(ctx, items, game, moving = false) {
     // Class and release labels travel with their owners. Fits and collisions
     // refer to a settled position and must wait until the turn lands.
     const slot = !moving && layer === 'grid';
-    const target = slot && field !== 'stack' && marks.target.has(j);
+    const target = slot && field !== 'stack' && (marks.target.has(j) || marks.destinations?.has(j));
     const ghost = slot && field !== 'stack' && marks.ghost.has(j);
     const released = layer === 'released' && t.groupId != null;
+    const band = released && marks.bands?.has(t.groupId);
     const alternative = !moving && ((layer === 'active' && marks.alternatives.has(j)) ||
       (released && marks.blocked?.has(t.groupId)));
-    const shared = !moving && layer === 'active' && marks.shared.has(j);
+    const shared = !moving && layer === 'active' && (marks.shared.has(j) || marks.sources?.has(j));
     const collision = !moving && t.collision && (layer !== 'stack' || field === 'stack');
     const showClass = settings.classes && layer === 'active' && settings.active.loose > 0 &&
       (t.count !== 1 || settings.active.centerOpacity > 0);
@@ -85,6 +90,16 @@ export function paintGameMarks(ctx, items, game, moving = false) {
     const size = t.vertex ? t.radius * 2 : 1;
     const r = Math.max(4, t.screenScale * size * (target ? 0.54 : ghost ? 0.28 : 0.45));
     ctx.globalAlpha = t.alpha ?? 1;
+    if (band) {
+      ctx.beginPath();
+      ctx.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.4);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#09151fd9';
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+    }
     if (target || ghost || alternative || shared || collision) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 2 * Math.PI);

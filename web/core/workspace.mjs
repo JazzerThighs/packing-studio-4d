@@ -5,6 +5,7 @@ import { validateRanges, readingDependent } from './criteria.mjs';
 import { defaultShapeRule, shapes, shapeKeys, shapeRules, shapeOptions } from './shapes.mjs';
 import { cameras } from '../view/geometry.mjs';
 import { defaults, cleanSettings } from '../ui/startup-defaults.mjs';
+import { readPieceColors } from './painter.mjs';
 
 // A mode owns its positions, navigation ledger, cameras, filters and history.
 // The shell activates only the boards registered for the visible mode.
@@ -28,11 +29,12 @@ export const packingModes = {
     paired: true,
   },
 };
-// The sparse game has its own controller and history. Version 1 files
+// The game and painter own their sparse positions and history. Version 1 files
 // continue to contain exactly the two complete-packing workspaces.
 export const modes = {
   ...packingModes,
   game: { title: 'Stack It Up', shortTitle: 'Game' },
+  paint: { title: 'Packing Painter', shortTitle: 'Painter' },
 };
 export const storageKey = 'packing-studio-4d.v1';
 export const format = 'packing-studio-4d/1';
@@ -79,12 +81,13 @@ export function setShapeRule(w, shapeRule) {
   [w.shapeLocks, w.locksByRule] = swapRule(w.locksByRule, w.filter.shapeRule, shapeRule, w.shapeLocks);
   w.filter = changeRule(w.filter, shapeRule);
 }
-export function state(groups, name, board, rotation, interpretations) {
+export function state(groups, name, board, rotation, interpretations, pieceColors) {
   e.validate(groups);
   if (board === undefined || rotation === undefined) ({ board, rotation } = e.display(groups).views[0]);
   if (!Number.isInteger(board) || !e.boards[board] || !Number.isInteger(rotation) || !e.rotations[rotation])
     throw Error('Unknown board or rotation.');
   const pos = { groups, name: String(name || 'Imported').slice(0, 64), board, rotation };
+  if (pieceColors != null) pos.pieceColors = readPieceColors(pieceColors);
   if (interpretations != null) {
     if (
       !Array.isArray(interpretations) ||
@@ -322,7 +325,7 @@ export function fresh() {
 }
 
 function readState(s) {
-  return state(s.groups, s.name, s.board, s.rotation, s.interpretations);
+  return state(s.groups, s.name, s.board, s.rotation, s.interpretations, s.pieceColors);
 }
 function readCamera(cam, style) {
   const good = (m) =>
@@ -443,7 +446,7 @@ export function legacy(raw) {
         0,
         raw.interpretations,
       )
-    : state(groups, 'Imported', raw.board, raw.rotation, raw.interpretations);
+    : state(groups, 'Imported', raw.board, raw.rotation, raw.interpretations, raw.pieceColors);
   return {
     pos,
     shapeRule: Object.hasOwn(shapeRules, raw.shapeRule) ? raw.shapeRule : undefined,

@@ -1,20 +1,21 @@
-import { puzzle } from '../geometry.mjs';
 import { distance2 } from '../shapes.mjs';
-import { gameCatalog, positionMask } from './catalog.mjs';
+import { corePlacements, gameCatalog, positionMask } from './catalog.mjs';
+import { core, keyOf, points } from './lattice.mjs';
 import { isScrew } from './pieces.mjs';
-import { occupiedBy } from './groups.mjs';
+import { components, occupiedBy } from './groups.mjs';
 
 export function fragmentShape(positions) {
   const distances = positions.flatMap((p, i) => positions.slice(i + 1).map((q) =>
-    distance2(puzzle.pts[p], puzzle.pts[q])));
+    distance2(points[p], points[q])));
   return distances.sort((a, b) => a - b).join(',');
 }
 
 // Always read the actual hand from the strict catalog, even when a
 // single draw accepts both. Unfoldable can give several readings per key.
 export function readings(positions, shapeRule) {
-  const key = puzzle.key(positions);
-  return Object.values(gameCatalog(shapeRule)).map((t) => t.byKey[key]).filter(Boolean);
+  const key = keyOf(positions);
+  return Object.values(gameCatalog(shapeRule)).map((t) => positions.includes(core)
+    ? corePlacements(t).find((row) => row.key === key) : t.byKey[key]).filter(Boolean);
 }
 
 const category = (id, rules) => rules.eitherScrew && isScrew(id) ? 'screw' : id;
@@ -41,7 +42,7 @@ export function exactCover(mask, rows) {
     if (!left) return [];
     if (failed.has(left)) return null;
     let choices;
-    for (let i = 0; i < puzzle.pts.length; i++) {
+    for (let i = 0; i < points.length; i++) {
       if (!(left & (1n << BigInt(i)))) continue;
       const available = (byPosition.get(i) ?? []).filter((row) => (left & row.mask) === row.mask);
       if (!available.length) {
@@ -64,21 +65,29 @@ export function exactCover(mask, rows) {
 function partition(groups, rules) {
   const catalog = gameCatalog(rules.shapeRule);
   const origin = groups[0].origin;
-  const prior = groups.map((g) => puzzle.key(g.positions));
+  const prior = groups.map((g) => keyOf(g.positions));
   const preferred = groups.map((g) => g.pieceId);
   const ids = [...new Set([...preferred, ...Object.values(catalog).map((t) => t.id)])]
     .filter((id) => catalog[id] && allowed(id, origin, rules));
+  const shared = rules.classic && rules.sharedCell;
+  const hasCore = groups.some((group) => group.positions.includes(core));
+  const rowsFor = (id) => hasCore ? [...catalog[id].rows, ...corePlacements(catalog[id])] : catalog[id].rows;
+  const byKey = (id, key) => {
+    const row = catalog[id].byKey[key] ?? (hasCore && corePlacements(catalog[id]).find((r) => r.key === key));
+    return row && (!shared || row.cells.length) ? row : null;
+  };
   // Reuse every existing reading if it already settles. This is also
   // the fast path when many whole groups have just been released.
   const same = prior.map((key, i) => [preferred[i], ...ids]
-    .find((id) => ids.includes(id) && catalog[id].byKey[key]));
+    .find((id) => ids.includes(id) && byKey(id, key)));
   let rows;
-  if (same.every(Boolean)) rows = same.map((id, i) => catalog[id].byKey[prior[i]]);
+  if (same.every(Boolean)) rows = same.map((id, i) => byKey(id, prior[i]));
   else {
     const mask = occupiedBy(groups);
     const options = [];
     const seen = new Set();
-    for (const id of ids) for (const row of catalog[id].rows) {
+    for (const id of ids) for (const row of rowsFor(id)) {
+      if (shared && !row.cells.length) continue;
       if (seen.has(row.key) || (mask & row.mask) !== row.mask) continue;
       seen.add(row.key);
       options.push(row);
@@ -98,7 +107,7 @@ function partition(groups, rules) {
   }
   return groups.map((group, i) => {
     const row = assigned.get(i) ?? remaining.shift();
-    const selected = ids.includes(group.pieceId) && catalog[group.pieceId].byKey[row.key] || row;
+    const selected = ids.includes(group.pieceId) && byKey(group.pieceId, row.key) || row;
     return { ...group, positions: selected.positions.slice(), kind: selected.kind,
       pieceId: selected.pieceId, letter: selected.letter };
   });
@@ -119,12 +128,14 @@ export function rebuild(state, reserved = 0n) {
       reject('invalid group');
       continue;
     }
-    const mask = positionMask(positions);
+    const mask = positionMask(positions, rules.virtualCore);
     if (mask & used) reject('overlap');
     used |= mask;
-    if (!rules.connected) groups.push(group);
+    if (rules.classic ? rules.scattered : !rules.connected) groups.push(group);
     else if (positions.length < 4) {
-      if (!puzzle.connected(positions, puzzle.edges)) reject('split');
+      if (components([group]).length !== 1) reject('split');
+      else if (rules.classic && rules.sharedCell && !points[positions[0]].some((side, axis) =>
+        side && positions.every((i) => points[i][axis] === side))) reject('need a shared cell');
       else if (rules.originalShape && positions.length === 3 &&
         fragmentShape(positions) !== group.shapeAtRelease) reject('restore bar or elbow');
       else groups.push(group);
