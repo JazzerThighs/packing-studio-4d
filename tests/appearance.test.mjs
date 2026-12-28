@@ -946,10 +946,12 @@ test('turns contact the front of each complete cell across physical layouts, pro
   const controls = defaults(), state = { ...shapeExample(), board: 0 };
   const style = { ...controls.explorer, gap: 23, cull: false, xw: 25, yw: -17, zw: 12 };
   const cam = { physical: camera(31, 28), hyper: spinCamera(camera(-152, 24), 620, 440, 0.3) };
-  const view = { state, style, cam, controls };
   const rect = { width: 900, height: 600 }, scale = 60;
   const screen = ([x, y, z]) => [450 + x * scale, 300 - y * scale, z];
-  for (const space of ['physical', 'projection', 'tray']) {
+  for (const [space, unrestrictedTurns] of [
+    ['physical', false], ['physical', true], ['projection', false], ['tray', false],
+  ]) {
+    const view = { state, style, cam, controls: { ...controls, unrestrictedTurns } };
     const layouts = space === 'physical' ? puzzle.boards.length : 1;
     for (let board = 0; board < layouts; board++) {
       state.board = board;
@@ -969,8 +971,20 @@ test('turns contact the front of each complete cell across physical layouts, pro
           assert.equal(result.cell, cell);
           const [u, v, depth] = screen(frame.point(result.local));
           assert(Math.hypot(u - x, v - y) < 1e-7 && depth > z);
-          if (frame.rings.length === 1) assert.equal(result.face, null);
-          else assert(Math.abs(Math.abs(result.local[result.face]) - 1.5) < 1e-7);
+          const { face, local } = result;
+          if (frame.rings.length === 1) {
+            assert.equal(face, null);
+          } else if (space === 'physical') {
+            // Three turn axes are also available on thin slices and fin strips.
+            // Find the camera-facing edge of the visible slots on the picked axis.
+            assert.notEqual(face, null);
+            const centers = group.map((tile) => tile.pos[face] - frame.pivot[face]);
+            const front = cam.physical[face][2] > 0 ? Math.max(...centers) + 0.5 : Math.min(...centers) - 0.5;
+            assert(Math.abs(local[face] - front) < 1e-7,
+              `${cells[cell]} layout ${board} on ${'XYZ'[face]} expected ${front}, got ${local[face]}`);
+          } else {
+            assert(Math.abs(Math.abs(local[face]) - 1.5) < 1e-7);
+          }
         }
       }
     }
