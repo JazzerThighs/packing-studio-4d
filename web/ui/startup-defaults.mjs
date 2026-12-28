@@ -77,6 +77,7 @@ export const keyboardLayouts = {
 export const common = [
   [101, 'theme', 'Theme', 'dark', { dark: 'Charcoal', black: 'Black', light: 'Paper' }],
   [102, 'gesture', 'Left drag on a piece', 'turn', { turn: 'Turn a cell', orbit: 'Orbit camera' }],
+  [123, 'unrestrictedTurns', 'Allow all 4D turns in Physical', false],
   [122, 'faceTurns', 'Limit drags to the two axes of the clicked face', true],
   [120, 'snapAngle', 'Quarter-turn snap angle', 28, [1, 89, 1, '°']],
   [121, 'halfSnapAngle', 'Half-turn snap angle', 28, [1, 179, 1, '°']],
@@ -263,7 +264,7 @@ export const gameControls = [
   [7019, 'deadZone', 'Turn drag threshold', 7, [3, 32, 1, ' px']],
   [7020, 'orbitAxis', 'Camera orbit', 'free', { free: 'Free', yaw: 'Yaw only', pitch: 'Pitch only', roll: 'Roll only' }],
   ...[...common, ...appearance, ...projection].filter(([, key]) =>
-    ['gesture', 'faceTurns', 'snapAngle', 'halfSnapAngle', 'keyboard', 'sensitivity', 'animate', 'turnMs', 'foldMs', 'quality', 'cellLabels',
+    ['gesture', 'unrestrictedTurns', 'faceTurns', 'snapAngle', 'halfSnapAngle', 'keyboard', 'sensitivity', 'animate', 'turnMs', 'foldMs', 'quality', 'cellLabels',
       'hoverOutline', 'hoverRings', 'gap', 'yaw', 'pitch', 'zoom', 'links'].includes(key) ||
       projection.some(([, field]) => field === key),
   ).map(([id, key, label, ...rest]) => [7000 + id, key, key === 'gesture' ? 'Drag on a cell' : label, ...rest]),

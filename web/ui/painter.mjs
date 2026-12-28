@@ -3,7 +3,7 @@ import { palettes, keyboardLayouts } from './startup-defaults.mjs';
 import { keyboard } from './keyboard.mjs';
 import { painterDefaults, painterKeys } from './painter-settings.mjs';
 import { puzzle, physical } from '../core/geometry.mjs';
-import { layoutFor } from '../core/keyboard.mjs';
+import { layoutFor, supportsLayers } from '../core/keyboard.mjs';
 import { blankDraft, classFilter, draftFormat, paintKey, paintSlot, painterMove, readDraft } from '../core/painter.mjs';
 import { cameras, drag } from '../view/geometry.mjs';
 import { painterScene, painterStyle, painterMotion } from '../view/painter-scene.mjs';
@@ -26,7 +26,7 @@ export function painterUI({ notify, explorerSource, openPainting }) {
   let blend = 0, layers = false, visible = false;
   const manipulating = () => tool === 'turn' || tool === 'orbit';
   const layout = () => layoutFor(settings.keyboard, { blend });
-  const layerKeys = () => manipulating() && ['hyper', 'rkt'].includes(layout());
+  const layerKeys = () => manipulating() && supportsLayers(layout(), settings.unrestrictedTurns);
   let scene, style, pointer, hovered, lastMask = 0;
   let storage = '', protectedSave = false;
   const read = () => ({ draft, selected, blend, storage });
@@ -346,7 +346,7 @@ export function painterUI({ notify, explorerSource, openPainting }) {
       return;
     }
     if (e.repeat || e.altKey) return;
-    // Hyper and RKT layer keys have already been handled by the grip.
+    // Layer keys have already been handled by the grip.
     // The numeric keypad remains available for class filters.
     if (filters.press(classCode(e))) {
       e.preventDefault();

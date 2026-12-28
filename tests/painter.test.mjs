@@ -211,6 +211,8 @@ test('saved painter settings validate independently and restore the old shared m
   previous.incomplete.outlineWhole = true;
   previous.spread = 5;
   previous.keyboard = 'rkt';
+  assert.equal(previous.unrestrictedTurns, false);
+  previous.unrestrictedTurns = true;
   previous.hoverRings = false;
   previous.snapAngle = 34;
   assert.deepEqual(painterDefaults(roundTrip(previous)), previous);
@@ -225,7 +227,7 @@ test('saved painter settings validate independently and restore the old shared m
 test('physical drags, fin preparations and regrips move all 80 slots of a sparse painting', () => {
   const draft = { ...assign(fresh(), 5, 12, 13, 79), rotation: 73 };
   const source = painterScene(draft, 1 << 4);
-  for (const name of ['Right-ZY', 'Up-180', 'Front-180', 'Transfer', 'Gyro-Up', 'SlideRight']) {
+  for (const name of ['Right-ZY', 'Inner-XZ', 'Inner-YX', 'Up-180', 'Front-180', 'Transfer', 'Gyro-Up', 'SlideRight']) {
     const action = { physical: name, direction: -1 };
     const next = painterMove(draft, action);
     const view = { state: draft, motion: painterMotion, blend: 0 };

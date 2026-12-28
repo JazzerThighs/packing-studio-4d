@@ -417,6 +417,52 @@ export function physicalPivot(board, cell) {
   return pivot;
 }
 
+// Left, Right and Inner each turn a 3×3×3 block. Check X first so a
+// neighboring section carries its fins with it. Fins mounted on the
+// turning block itself slide radially. Only the two axes in the turn
+// plane need the extra half-width of the rotating square.
+function blockClearance(item, pivot, axes) {
+  const a = item.pos;
+  const axis = a.findIndex((v, k) => Math.abs(v - pivot[k]) >= 2);
+  if (!axes.includes(axis)) return () => ({ ...item });
+  const sign = Math.sign(a[axis] - pivot[axis]);
+  const motionPart = 'clear/' + axis + '/' + sign;
+  return (u) => {
+    const angle = u * Math.PI / 2;
+    const pos = a.slice();
+    pos[axis] += sign * 1.5 * (Math.cos(angle) + Math.sin(angle) - 1);
+    return { ...item, pos, lattice: a, motionPart };
+  };
+}
+
+// A virtual quarter turn can span both ends of the folded puzzle. Rotate
+// in the cell's own XYZ coordinates, interpolating each fragment's offset
+// from that lattice to its actual destination on the scaffold.
+function foldedQuarter(from, to, turn) {
+  const { axis, side, i } = turn;
+  const j = turn.j === 3 ? axis : turn.j;
+  const angle = turn.j === 3 ? side * turn.angle : turn.angle;
+  const local = (p) => p.slice(0, 3).map((v, k) => k === axis ? side * p[3] : v);
+  const paths = from.items.map((item, k) => {
+    const p = e.pts[item.j];
+    if (p[axis] !== side) return null;
+    const lattice = local(p);
+    const start = sub3(item.pos, lattice);
+    const end = sub3(to.items[k].pos, local(e.pts[to.items[k].j]));
+    return { lattice, start, end, motionPart: 'fold/' + start + '/' + end };
+  });
+  return (u) => {
+    const axes = basis.map((v) => spin(v, i, j, angle * u));
+    return from.items.map((item, k) => {
+      if (!paths[k]) return { ...item };
+      const { lattice, start, end, motionPart } = paths[k];
+      const center = mixPoint(start, end, smooth(u));
+      const pos = add3(center, spin(lattice, i, j, angle * u));
+      return { ...item, pos, lattice, basis: axes, motionPart };
+    });
+  };
+}
+
 export function physicalMotion(old, from, to, action) {
   // A solver or projection control may request the same turn by its 4D
   // index. Use the physical arc whenever the displayed permutation agrees.
@@ -425,6 +471,12 @@ export function physicalMotion(old, from, to, action) {
       from.items.every((t, i) => physical.maps[name][t.j] === to.items[i].j),
     );
     if (match) action = match;
+    else {
+      // Callers use both original and displayed IDs. Resolve the actual
+      // displayed plane from the complete before/after permutation.
+      const turn = inferMotion(from, to);
+      if (turn?.map) return foldedQuarter(from, to, turn);
+    }
   }
   const direction = action?.direction ?? 1;
   const command = action;
@@ -485,6 +537,7 @@ export function physicalMotion(old, from, to, action) {
         ? dir.split('').map((a) => 'XYZ'.indexOf(a))
         : null;
   const pivot = physicalPivot(old.board, cell);
+  const block = cell === 'Left' || cell === 'Right' || cell === 'Inner';
   // Only borrow positions from the destination. A joined piece can become
   // loose (or change motif, opacity or model) on landing, including units
   // that never move. Keep every unit in its source style until then.
@@ -502,6 +555,7 @@ export function physicalMotion(old, from, to, action) {
     // neighbors. Splitting it off breaks the merged mesh during the turn.
     const rotates =
       axes && (cell === 'Roll' || (index >= 0 && e.pts[item.j][index >> 1] === (index % 2 ? 1 : -1)));
+    if (!rotates && block && axes) return blockClearance(item, pivot, axes);
     if (!rotates && a.every((v, k) => v === b[k])) return () => ({ ...item });
     if (action === 'Flip' || action === 'SlideLeft' || action === 'SlideRight')
       return finMotion(item, b, action === 'Flip');

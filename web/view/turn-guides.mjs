@@ -1,6 +1,6 @@
 import { puzzle } from '../core/geometry.mjs';
 import { cells, localPlane, naturalCell, turns } from '../core/moves.mjs';
-import { finSetup } from '../core/physical-controls.mjs';
+import { finSetup, physicalTwist } from '../core/physical-controls.mjs';
 import { add3, mul3, sub3, spin, project, perspective, physicalPoint, physicalPivot, rad } from './geometry.mjs';
 
 const planes = ['YZ', 'XZ', 'XY'];
@@ -29,13 +29,15 @@ export function turnFrame({ state, cam, style, controls }, cell, space, face = n
   const rings = [];
   for (const [axis, plane] of planes.entries()) {
     const [i, j] = [...plane].map((c) => 'XYZ'.indexOf(c));
-    const half = physical && (normal === 1 || normal === 2);
-    if (half && axis !== normal) continue;
-    const action = (dir) => (physical ? name + '-' + (half ? '180' : dir) : localPlane(name, dir).id);
+    const action = (dir) => physical
+      ? physicalTwist(name, dir, controls?.unrestrictedTurns)
+      : localPlane(name, dir).id;
     const positive = action(plane),
       negative = action(plane[1] + plane[0]);
-    const setup = physical ? finSetup(state.board, positive) : [];
-    if (!setup || (physical && !finSetup(state.board, negative))) continue;
+    if (positive == null || negative == null) continue;
+    const half = positive === negative;
+    const setup = typeof positive === 'string' ? finSetup(state.board, positive) : [];
+    if (!setup || (typeof negative === 'string' && !finSetup(state.board, negative))) continue;
     rings.push({ axis, i, j, positive, negative, half, setup });
   }
   function point(local) {

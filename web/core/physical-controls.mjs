@@ -1,4 +1,16 @@
 import { manifest, physical } from './geometry.mjs';
+import { localPlane } from './moves.mjs';
+
+// Native actions also feed physical Demo. Extra manual turns use displayed
+// 4D IDs so they never enter the physical route planner or move the fins.
+export function physicalTwist(cell, plane, unrestricted = false) {
+  const action = cell + '-' + plane;
+  if (physical.maps[action]) return action;
+  if (unrestricted) return localPlane(cell, plane).id;
+  if ((cell === 'Up' || cell === 'Down') && (plane === 'XZ' || plane === 'ZX')) return cell + '-180';
+  if ((cell === 'Front' || cell === 'Back') && (plane === 'XY' || plane === 'YX')) return cell + '-180';
+  return null;
+}
 
 // The extracted table describes settled positions. 3to4++ also lines up
 // the fins before certain operations. Keyboard shortcuts can bundle these

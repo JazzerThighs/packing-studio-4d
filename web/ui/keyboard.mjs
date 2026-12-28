@@ -1,7 +1,18 @@
 import { $, optionList } from './icons.mjs';
 import { keyboardLayouts } from './startup-defaults.mjs';
 import { cells, signed } from '../core/moves.mjs';
-import { heldGrip, isGripKey, keyboardMove, layoutFor } from '../core/keyboard.mjs';
+import { heldGrip, isGripKey, keyboardMove, layoutFor, supportsLayers, twistKeys } from '../core/keyboard.mjs';
+import { physicalTwist } from '../core/physical-controls.mjs';
+
+function physicalHint(cell, unrestricted) {
+  const keys = [];
+  for (const pair of ['I/K', 'J/L', 'O/U']) {
+    const action = physicalTwist(cell, twistKeys['Key' + pair[0]], unrestricted);
+    if (action != null) keys.push(pair);
+    if (action === cell + '-180') keys.push('180°');
+  }
+  return keys.join(' · ');
+}
 
 // Use physical positions across layouts, falling back to the printed key
 // for keyboards that omit KeyboardEvent.code.
@@ -24,7 +35,7 @@ function keyCode({ code, key }) {
 
 export function keyboard({ read, execute, preview, changeLayout, notify }) {
   const held = new Set();
-  let lastLayout;
+  let lastLayout, lastUnrestricted;
   // Game and Painter each keep their layout in their own settings.
   const selector = changeLayout ? $('keyboardLayout') : null;
   if (selector) {
@@ -36,10 +47,10 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
     const { w, settings } = read();
     const layout = layoutFor(settings.keyboard, w);
     const flipped = layout === 'physical' && w.cameras[0].physical[2][2] < -1e-8;
-    return { layout, flipped, grip: heldGrip(layout, held, flipped) };
+    return { layout, flipped, grip: heldGrip(layout, held, flipped), unrestricted: settings.unrestrictedTurns };
   };
   function update() {
-    const { layout, grip } = context();
+    const { layout, grip, unrestricted } = context();
     const i = cells.indexOf(grip.cell);
     const title =
       i < 0 || grip.ambiguous
@@ -50,17 +61,8 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
           ' ' +
           signed(i) +
           ' · ' +
-          (layout === 'physical'
-            ? [
-                'I/K · J/L · O/U',
-                'I/K · J/L · O/U',
-                'J/L · 180°',
-                'J/L · 180°',
-                'O/U · 180°',
-                'O/U · 180°',
-                'I/K',
-                'I/K',
-              ][i]
+          (layout === 'physical' && !grip.layers
+            ? physicalHint(grip.cell, unrestricted)
             : [
                 '',
                 'Layer 1',
@@ -93,11 +95,12 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
     if (held.delete(keyCode(e))) update();
   });
   function handle(e) {
-    const { layout, flipped, grip } = context();
+    const { layout, flipped, grip, unrestricted } = context();
     const key = keyCode(e);
     if (layout === 'off' || e.ctrlKey || e.metaKey || e.isComposing) return false;
-    if (e.altKey && layout !== 'hyper') return false;
-    if (e.shiftKey && layout === 'physical') return false;
+    const layers = supportsLayers(layout, unrestricted);
+    if (e.altKey && (!layers || layout === 'rkt')) return false;
+    if (e.shiftKey && !layers) return false;
     if (key === 'Escape' && held.size) {
       clear();
       return true;
@@ -108,7 +111,7 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
       e.target.closest?.('button:focus-visible,summary:focus-visible,a:focus-visible')
     )
       return false;
-    if (isGripKey(layout, key)) {
+    if (isGripKey(layout, key, unrestricted)) {
       if (!e.repeat) {
         held.add(key);
         update();
@@ -117,12 +120,12 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
     }
     if (e.repeat) return key === 'Space';
     // The modifier may already be down when the puzzle regains focus.
-    if (layout === 'hyper' || layout === 'rkt') {
+    if (layers) {
       if (e.shiftKey) grip.layers |= 3;
       if (e.altKey) grip.layers |= 2;
     }
     const { w } = read();
-    const command = keyboardMove(w.boards[0].current, layout, grip, key, flipped);
+    const command = keyboardMove(w.boards[0].current, layout, grip, key, flipped, unrestricted);
     if (!command) return false;
     if (command.error) notify(command.error);
     else execute(command);
@@ -132,8 +135,9 @@ export function keyboard({ read, execute, preview, changeLayout, notify }) {
     const { settings } = read();
     if (selector) selector.value = settings.keyboard;
     const { layout } = context();
-    if (layout !== lastLayout) {
+    if (layout !== lastLayout || settings.unrestrictedTurns !== lastUnrestricted) {
       lastLayout = layout;
+      lastUnrestricted = settings.unrestrictedTurns;
       clear();
     }
     if (selector) $('keyboardName').textContent = keyboardLayouts[layout];

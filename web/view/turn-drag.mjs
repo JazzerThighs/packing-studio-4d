@@ -1,4 +1,4 @@
-import { turns } from '../core/moves.mjs';
+import { apply, turnFromDisplay, turns } from '../core/moves.mjs';
 import { preparedTurn } from '../core/physical-controls.mjs';
 import { model, physicalMotion, halfTurnPhase, halfLift, rad, spin, smooth } from './geometry.mjs';
 import { dragChoice } from './turn-guides.mjs';
@@ -145,6 +145,8 @@ export function dragMotion({ state, game, blend, shapeRule, motion }, source, ch
   if (game) return game.motion(state, source, command, blend, turnGrid);
   if (motion) return motion(state, source, command, blend);
   if (blend) return turns[action]; // Already in the displayed frame.
-  const next = preparedTurn(state, action);
+  const next = typeof action === 'number'
+    ? apply(state, turnFromDisplay(state, action))
+    : preparedTurn(state, action);
   return next && physicalMotion(state, source, model(next, shapeRule), command);
 }

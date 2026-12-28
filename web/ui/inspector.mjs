@@ -2,6 +2,8 @@ import { $, label, optionList } from './icons.mjs';
 import { puzzle as e, physical } from '../core/geometry.mjs';
 import { shapes, shape, cellbound, shapeRules, latticeShape } from '../core/shapes.mjs';
 import { turns, cells, signed } from '../core/moves.mjs';
+import { physicalTwist } from '../core/physical-controls.mjs';
+import { twistKeys } from '../core/keyboard.mjs';
 import { camera, drag, piecePreview } from '../view/geometry.mjs';
 import { pointerControls } from '../view/viewport.mjs';
 import { paint } from '../view/paint.mjs';
@@ -103,16 +105,16 @@ export function inspector({ read, change, select, move, poseSet, preview, setFoc
     }
   }
   function turnControls() {
-    const { w, paired } = read(),
+    const { w, paired, settings } = read(),
       cell = w.cell;
     $('turns').querySelector('h2').textContent = paired ? 'Cell turns · Start A' : 'Cell turns';
     $('cell').value = cell;
-    buttons(
-      'physicalTurns',
-      Object.keys(physical.maps)
-        .filter((k) => k.startsWith(cell + '-'))
-        .map((k) => [k, k.split('-')[1].replace('180', '180°')]),
-    );
+    const options = new Map();
+    for (const plane of Object.values(twistKeys)) {
+      const action = physicalTwist(cell, plane, settings.unrestrictedTurns);
+      if (action != null) options.set(action, action === cell + '-180' ? '180°' : plane);
+    }
+    buttons('physicalTurns', options);
     buttons(
       'projectedTurns',
       turns.filter((t) => cells[t.cell] === cell).map((t) => [t.id, t.name.slice(3)]),

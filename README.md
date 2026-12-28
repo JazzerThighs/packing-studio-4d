@@ -147,7 +147,7 @@ Choose **Demo** in Explorer to build another packing from the current board, eve
 
 **Choose packing → Search space** selects the targets. **Physical fit** and **All 4D connections** work in either view. The view at the start of Demo selects the moves, independently of the keyboard layout.
 
-- **Physical** shows each 3to4++ action in order. Follow the move beside the piece name, including any fin flips, slides, outer-slice transfers, rolls and gyros. Each action takes one Demo interval and gets its own undo entry. A 4D target can finish with split pieces on the physical puzzle.
+- **Physical** uses the default physical moves, including direct Inner turns, even if you enable unrestricted manual turns. Follow the move beside the piece name, including any fin flips, slides, outer-slice transfers, rolls and gyros. Each action takes one Demo interval and gets its own undo entry. A 4D target can finish with split pieces on the physical puzzle.
 - **4D projection** uses the full set of 48 directed cell turns. If you stop partway through unfolding, Demo uses physical moves below 50% and 4D moves from 50% onward.
 
 The current piece moves to the target through legal turns. Other pieces may move along the way. At each checkpoint every piece counted as placed is on its target footprint. Once all 20 are placed, Demo takes a short break and searches again.
@@ -165,7 +165,11 @@ Tap a unit to select its piece. In **Turn** mode, hover to see a cell outline an
 
 The cell follows your pointer in **Physical**, **4D projection** and the **+W inset**. The gold ring shows the angle. A green check means releasing will complete the turn. Pull back below the threshold or press **Escape** to return without a move. **Settings → General** has separate quarter-turn and half-turn snap angles for Explorer and Solver. Both default to 28°. Set them to 45° and 90° for halfway snapping. The gesture still follows your hand with animation disabled, and the release is then immediate.
 
-In **Physical**, the section under the pointer chooses the cell. Pin a label or hold a keyboard grip to turn a different cell sharing that cubie. Left and Right have three axes each. Inner and Outer have one each, and the four fin cells allow half-turns. **Flip + 180°** means the fins will align first. One Undo restores the whole gesture. The **Turns** tab also includes gyro regrips, rolls, magnets and all 48 directed cell turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
+In **Physical**, the section under the pointer chooses the cell. Pin a label or hold a keyboard grip to turn a different cell sharing that cubie. Inner, Left and Right turn about X, Y and Z. Outer turns about X. Up, Down, Front and Back allow half-turns. **Flip + 180°** means the fins will align first. One Undo restores the whole gesture.
+
+Enable **Allow all 4D turns in Physical** for quarter turns in both directions around all three axes of every cell. Explorer and Solver share **Settings → General** (123). Stack It Up has **Settings → Game** (7123) and Painter has **Settings → Painter view** (12123). Each defaults to off. This unlocks the drag rings, the Physical buttons and the 3to4++ keyboard, including the layer keys. The clicked-face preference still applies. Virtual turns can move units between separate parts of the physical puzzle.
+
+The **Turns** tab also includes gyro regrips, rolls, magnets and all 48 directed 4D plane turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
 
 Under **View**, **Outline highlighted cell** and **Show available turn rings** start on and work independently of the floating labels. Explorer and Start A each save both preferences. Target B has the outline control only because it is read-only. The rings appear in either settled representation when turns are available.
 
@@ -189,9 +193,11 @@ Hold a cell key to preview its outline, then tap a twist key. On a QWERTY keyboa
 
 Any grip can be combined with any twist in the 4D layout. Hold a side cell and tap **Space** to bring it to Inner.
 
-- [3to4++](https://github.com/rayzchen/3to4pp/blob/main/control.cpp) uses the physical constraints. Left and Right allow all twists. Inner and Outer take I/K. Up and Down take J/L for half turns. Front and Back take O/U for half turns. From behind, left/right and front/back swap and x and z reverse. With no grip, I/K roll and Space transfers the outer slice. M and period slide the fins, and comma flips them.
+- Studio extends the [3to4++](https://github.com/rayzchen/3to4pp/blob/main/control.cpp) layout. Hold **D** for Inner and tap **I/K**, **J/L** or **O/U**. Left and Right also allow all twists. Outer takes I/K. Up and Down take J/L for half turns. Front and Back take O/U for half turns. From behind, left/right and front/back swap and x and z reverse. With no grip, I/K roll and Space transfers the outer slice. M and period slide the fins, and comma flips them.
 - [Hyperspeedcube 1.0.12](https://github.com/HactarCE/Hyperspeedcube/blob/v1.0.12/src/preferences/default.yaml) supports all 48 directed turns. Hold Shift for two layers, Alt or 2 for the middle slice, or any combination of 1, 2 and 3 counting from the gripped cell. Hold X in place of a cell key to rotate the whole puzzle.
 - **Hyperspeedcube RKT** gives common turns dedicated keys. See the optional RKT section of the guide for the assignments. In this preset, T, H, Z and Y perform puzzle moves. Use Ctrl+Z and Ctrl+Y for history.
+
+To turn the middle layer between Left and Right about X without a gyro, face the front and press **K**, **W+I**, then **F+I**. The roll carries the fins, and the last two turns restore the ends. For the middle layer between Inner and Outer, use **K**, **D+I**, then **V+I**.
 
 ### Studio shortcuts
 

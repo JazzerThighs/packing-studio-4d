@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { gripKeys, twistKeys, localTurn, heldGrip, keyboardMove } from '../dist/core/keyboard.mjs';
+import { gripKeys, twistKeys, localTurn, heldGrip, keyboardMove, isGripKey } from '../dist/core/keyboard.mjs';
 import { puzzle as e, physical, manifest } from '../dist/core/geometry.mjs';
 import {
   accepts,
@@ -144,7 +144,7 @@ test('3to4++ key directions, gyro preparation and scaffold controls on every phy
     for (const [cell, keys] of Object.entries({
       Left: 'IKJLOU',
       Right: 'IKJLOU',
-      Inner: 'IK',
+      Inner: 'IKJLOU',
       Outer: 'IK',
       Up: 'JL',
       Down: 'JL',
@@ -175,6 +175,35 @@ test('3to4++ key directions, gyro preparation and scaffold controls on every phy
   const flip = heldGrip('physical', new Set(['KeyW']), true);
   assert.equal(flip.cell, 'Right');
   assert.equal(keyboardMove(a, 'physical', flip, 'KeyI', true).action, 'Right-YZ');
+});
+
+test('a physical roll and two counter turns give a middle X turn with the fins rolled', () => {
+  for (const board of e.boards.keys()) {
+    const state = { ...a, board, rotation: 73 };
+    for (const [near, far] of [['Left', 'Right'], ['Inner', 'Outer']]) {
+      const middle = keyboardMove(state, 'hyper', { cell: near, layers: 2 }, 'KeyK').next;
+      const rolled = ['Roll-YZ', near + '-ZY', far + '-ZY'].reduce(physicalStep, state);
+      assert.deepEqual(rolled, physicalStep(middle, 'Flip'));
+    }
+  }
+});
+
+test('unrestricted physical grips match all 48 displayed twists and layer masks after a regrip', () => {
+  const state = { ...a, board: 11, rotation: 73 };
+  for (const code of ['KeyX', 'Digit1', 'Digit2', 'Digit3', 'ShiftLeft', 'AltRight']) {
+    assert.equal(isGripKey('physical', code), false);
+    assert.equal(isGripKey('physical', code, true), true);
+  }
+  for (const cell of cells)
+    for (const code of Object.keys(twistKeys))
+      for (let layers = 0; layers < 8; layers++) {
+        const grip = { cell, layers };
+        const cmd = keyboardMove(state, 'physical', grip, code, false, true);
+        assert.deepEqual(cmd.next, keyboardMove(state, 'hyper', grip, code).next);
+      }
+  assert.equal(keyboardMove(state, 'physical', { cell: 'Outer' }, 'KeyJ').next, undefined);
+  assert.equal(keyboardMove(state, 'physical', { cell: 'Up' }, 'KeyJ').action, 'Up-180');
+  assert.equal(keyboardMove(state, 'physical', {}, 'Space', false, true).action, 'Transfer');
 });
 
 test('a new session keeps previous moves, locks and undo history available and drops legacy seed counters', () => {
@@ -450,6 +479,16 @@ test('prepared physical animations start and finish on the reference slots', () 
       }
     }
   }
+});
+
+test('physical Demo takes direct Inner turns without a gyro in a rotated frame', () => {
+  const source = { ...a, board: 10, rotation: 73 };
+  const keys = ['KeyJ', 'KeyU', 'KeyL', 'KeyO'];
+  const plan = keys.map((key, owner) => ({
+    owner, path: [turnFromDisplay(source, localTurn('Inner', key).id)],
+  }));
+  const stages = physicalStages(source, plan, source);
+  assert.deepEqual(stages.map((s) => s.path), keys.map((key) => ['Inner-' + twistKeys[key]]));
 });
 
 test('physical Demo reproduces every directed 4D twist and finishes using only visible controls', () => {

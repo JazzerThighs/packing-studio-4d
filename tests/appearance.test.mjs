@@ -17,7 +17,7 @@ import { closest, lab, maximize, studioWheel, swatch, wheel } from '../dist/ui/o
 import { fresh, restore, shapeExample } from '../dist/core/workspace.mjs';
 import { puzzle, physical } from '../dist/core/geometry.mjs';
 import { preparedTurn } from '../dist/core/physical-controls.mjs';
-import { cells, turns, apply, naturalCell } from '../dist/core/moves.mjs';
+import { cells, turns, apply, localPlane, naturalCell } from '../dist/core/moves.mjs';
 import {
   basis,
   cellGroups,
@@ -792,6 +792,79 @@ test('physical pointer grips follow the actual fin strips and all legal turn pla
               );
             }
           }
+        }
+      }
+    }
+  }
+});
+
+test('Left, Right and Inner turns clear adjacent blocks and fins on all 16 layouts', () => {
+  const source = { ...shapeExample(), rotation: 73 };
+  for (const board of puzzle.boards.keys()) {
+    const state = { ...source, board }, pose = model(state);
+    const groups = cellGroups(pose.items);
+    for (const cell of ['Left', 'Right', 'Inner']) {
+      const block = groups[cells.indexOf(cell)];
+      const pivot = block.find((t) => puzzle.count[t.j] === 1).pos;
+      for (const plane of ['XZ', 'ZX', 'XY', 'YX', 'YZ', 'ZY']) {
+        const action = cell + '-' + plane;
+        const next = preparedTurn(state, action);
+        assert.equal(next.board, board);
+        assert.equal(next.rotation, state.rotation);
+        assert.deepEqual(physical.maps[action], localPlane(cell, plane).map);
+        const motion = physicalMotion(state, pose, model(next), action);
+        const [i, j] = [...plane].map((c) => 'XYZ'.indexOf(c));
+        for (const u of [0.25, 0.5, 0.75]) {
+          const angle = u * Math.PI / 2;
+          const extent = 1.5 * (Math.sin(angle) + Math.cos(angle));
+          for (const [k, tile] of motion(u).entries()) {
+            const original = pose.items[k];
+            const p = sub3(tile.pos, pivot);
+            if (block.includes(original)) {
+              const expected = spin(sub3(original.pos, pivot), i, j, angle);
+              assert(Math.hypot(...sub3(p, expected)) < 1e-7);
+              continue;
+            }
+            const label = action + ' on layout ' + board + ' at ' + u;
+            assert(p.some((v, axis) => Math.abs(v) - 0.5 >= (axis === i || axis === j ? extent : 1.5) - 1e-7), label);
+            const travel = Math.hypot(...sub3(tile.pos, original.pos));
+            assert(travel <= extent - 1.5 + 1e-7, label);
+            if (Math.abs(original.pos[0] - pivot[0]) >= 2)
+              assert(Math.abs(travel - (plane.includes('X') ? extent - 1.5 : 0)) < 1e-7, label);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('unrestricted physical drag previews land on the same slots as the projected quarter turns', () => {
+  for (const gaming of [false, true]) {
+    assert.equal(cleanSettings({}, gaming).unrestrictedTurns, false);
+    assert.equal(cleanSettings({ unrestrictedTurns: true }, gaming).unrestrictedTurns, true);
+  }
+  const state = { ...shapeExample(), rotation: 73, board: 5 }, pose = model(state);
+  const controls = { ...defaults(), unrestrictedTurns: true }, style = controls.explorer;
+  const view = { state, controls, style, cam: cameras(style), blend: 0 };
+  for (const cell of cells.keys()) {
+    const frame = turnFrame(view, cell, 'physical');
+    const projected = turnFrame(view, cell, 'projection');
+    assert.equal(frame.rings.length, 3);
+    for (const ring of frame.rings) {
+      assert.equal(ring.half, false);
+      assert.deepEqual(ring.setup, []);
+      for (const direction of [1, -1]) {
+        const key = direction > 0 ? 'positive' : 'negative';
+        const action = ring[key], target = turns[projected.rings[ring.axis][key]];
+        const preview = dragMotion(view, pose, { action, direction });
+        const middle = preview(0.5);
+        assert(middle.every((t) => t.pos.every(Number.isFinite)));
+        const rotated = basis.map((v) => spin(v, ring.i, ring.j, direction * Math.PI / 4));
+        for (const tile of cellGroups(middle)[cell])
+          assert(tile.basis.every((v, k) => Math.hypot(...sub3(v, rotated[k])) < 1e-7));
+        for (const tile of preview(1)) {
+          const [x, y, z] = pose.board.xyz[target.map[tile.j]];
+          assert(Math.hypot(...sub3(tile.pos, [x - 3.5, y, z])) < 1e-7, target.name);
         }
       }
     }

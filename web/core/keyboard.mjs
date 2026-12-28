@@ -1,5 +1,5 @@
 import { puzzle } from './geometry.mjs';
-import { preparedTurn } from './physical-controls.mjs';
+import { physicalTwist, preparedTurn } from './physical-controls.mjs';
 import { cells, turns, turnFromDisplay, apply, localPlane } from './moves.mjs';
 
 // The two simulators share these physical QWERTY positions. A pair names
@@ -58,10 +58,13 @@ export function layoutFor(setting, w) {
   if (w.view === 'fold') return 'physical';
   return w.blend >= 0.5 ? 'hyper' : 'physical';
 }
-export function isGripKey(layout, code) {
+export function supportsLayers(layout, unrestricted = false) {
+  return layout === 'hyper' || layout === 'rkt' || (layout === 'physical' && unrestricted);
+}
+export function isGripKey(layout, code, unrestricted = false) {
   if (layout === 'off') return false;
   if (layout === 'rkt') return code === 'Space' || (code in layerKeys && !code.startsWith('Alt'));
-  return code in gripKeys || (layout === 'hyper' && (code === 'KeyX' || code in layerKeys));
+  return code in gripKeys || (supportsLayers(layout, unrestricted) && (code === 'KeyX' || code in layerKeys));
 }
 export function heldGrip(layout, held, flipped = false) {
   let layers = 0;
@@ -121,32 +124,29 @@ export function turnLayers(state, turn, layers) {
 // The physical controller lines the fins up before U/D and F/B operations.
 // Each preparatory motion changes the scaffold only. Commit them together
 // with the requested turn so a single Undo restores the complete position.
-function physicalTurn(state, cell, code, flipped) {
-  if (flipped) code = reversed[code] ?? code;
+function physicalTurn(state, cell, code, unrestricted, layers) {
   const dir = twistKeys[code];
   let action = slideKeys[code];
   if (code === 'Space') action = cell ? 'Gyro-' + cell : 'Transfer';
-  if (dir) {
-    const half =
-      (['Up', 'Down'].includes(cell) && dir.includes('Z') && dir.includes('X')) ||
-      (['Front', 'Back'].includes(cell) && dir.includes('X') && dir.includes('Y'));
-    action = (cell ?? 'Roll') + '-' + (half ? '180' : dir);
+  if (dir && cell) {
+    if (unrestricted && layers) return layerTurn(state, cell, localTurn(cell, code), layers);
+    action = physicalTwist(cell, dir, unrestricted);
+    if (action == null) return { error: 'Enable “Allow all 4D turns in Physical” in Settings for this turn.' };
+    if (typeof action === 'number') return layerTurn(state, cell, turns[action], 1);
   }
+  if (dir && !cell) action = 'Roll-' + dir;
   if (!action) return;
   const next = preparedTurn(state, action);
-  if (!next)
-    return {
-      error:
-        cell && dir
-          ? 'That turn is unavailable on the physical puzzle. Switch to 4D projection for all six directions.'
-          : 'This move is unavailable in the current layout.',
-    };
+  if (!next) return { error: 'This move is unavailable in the current layout.' };
   return { next, name: action, action, cell };
 }
 
-export function keyboardMove(state, layout, grip, code, flipped = false) {
+export function keyboardMove(state, layout, grip, code, flipped = false, unrestricted = false) {
   let { cell, layers } = grip;
-  if (layout === 'physical') return physicalTurn(state, cell, code, flipped);
+  if (layout === 'physical') {
+    if (flipped) code = reversed[code] ?? code;
+    return physicalTurn(state, cell, code, unrestricted, layers);
+  }
   if (layout === 'off') return;
   if (layout === 'rkt') {
     if (cell && twistKeys[code]) layers ||= 1;
@@ -167,8 +167,10 @@ export function keyboardMove(state, layout, grip, code, flipped = false) {
     const action = 'Gyro-' + cell;
     return { next: apply(state, action), name: action, action, cell };
   }
-  const turn = localTurn(cell, code);
-  layers ||= 1;
+  return layerTurn(state, cell, localTurn(cell, code), layers || 1);
+}
+
+function layerTurn(state, cell, turn, layers) {
   const suffix = layers === 1 ? '' : ' [' + [1, 2, 3].filter((n) => layers & (1 << (n - 1))).join(',') + ']';
   const action = layers === 1 ? turn.id : { ...turn, layers };
   return { next: turnLayers(state, turn, layers), name: turn.name + suffix, action, cell };

@@ -511,11 +511,13 @@ function move(action, original = false) {
     b = w.boards[0],
     old = b.current;
   w.active = 0;
+  // Keep the same displayed name as the ring or button, even when the
+  // position needs an original-frame ID for an equivalent turn.
+  const text = typeof action === 'string' ? action : turns[action].name;
   if (typeof action === 'number' && !original) {
     w.cell = cells[turns[action].cell];
     action = turnFromDisplay(old, action);
   }
-  const text = typeof action === 'string' ? action : turns[action].name;
   commit(b, mode().turn(old, action), text);
   refresh(old, action);
 }
