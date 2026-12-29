@@ -9,6 +9,7 @@ import { queueIds } from '../core/game/pieces.mjs';
 import { ruleField } from './game-rule-draft.mjs';
 import { solids } from '../view/solids.mjs';
 import { signed } from '../core/moves.mjs';
+import { tuningGroups } from '../input/smartcube-tuning.mjs';
 
 export const owners = {
   packing: { title: 'Explorer & Solver', profiles: names, common, defaults },
@@ -87,6 +88,23 @@ page('controls', 'Controls & camera');
 page('viewport', 'Viewport & interface');
 page('appearance', 'Appearance');
 page('current', 'Current puzzle');
+
+const smartcube = page('controls/smartcube', 'Bluetooth smartcube');
+add(smartcube, { key: 'connect', label: 'Connect a smartcube', commit: 'command',
+  aliases: 'smart cube pair disconnect input controller wireless BLE' });
+add(smartcube, { key: 'address', label: 'Cube MAC address', commit: 'command', aliases: 'manual history' });
+add(smartcube, { key: 'calibrate', label: 'Calibration and live input', commit: 'command',
+  aliases: 'calibrate UFR reset neutral gyro monitor face turns orientation' });
+add(smartcube, { id: 13001, key: 'allDevices', label: 'Show all Bluetooth devices', owner: 'smartcube',
+  row: [13001, 'allDevices', 'Show all Bluetooth devices', false], commit: 'session', defaultValue: false });
+const monitor = page('controls/smartcube/monitor', 'Gyro & gesture monitor');
+add(monitor, { key: 'diagnostics', label: 'Inspect smartcube motion and turns', commit: 'command',
+  aliases: 'sphere axes layers raw pose calibrated diagnostics neutral wide slice thresholds' });
+const tuning = page('controls/smartcube/tuning', 'Gesture & gyro tuning');
+for (const [title, rows] of tuningGroups) for (const row of rows) {
+  const [id, key, label, defaultValue] = row;
+  add(tuning, { id, key, label, row, defaultValue, owner: 'smartcube', commit: 'device', aliases: title });
+}
 
 const rulePages = [
   ['geometry', 'Geometry and bag', [8101, 8104, 8106, 8107]],

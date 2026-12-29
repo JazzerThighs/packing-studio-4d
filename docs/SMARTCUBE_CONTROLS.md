@@ -1,0 +1,91 @@
+# Smartcube controls library
+
+The browser app uses the gesture and motion model from Stack It Up 3D revision `95afc3f`. The input modules have no dependency on the 3D engine, a 4D board, browser storage or UI widgets. The Settings preview is the only live destination today. Its face, slice and wide labels describe the physical controller.
+
+## Choosing an input
+
+| Interface | Use |
+| --- | --- |
+| `smartcube.watch(fn)` | Current connection and calibration state, then updates. |
+| `smartcube.subscribe(fn)` | Individual calibrated MOVE and GYRO reports immediately after setup. Includes device notation and timestamps. |
+| `smartcube.controls.subscribe(fn)` | One accepted face, slice or wide gesture at a time. Doubles become two quarters. |
+| `smartcube.controls.subscribePose(fn)` | Displayed XYZW quaternion, including correction, landing and easing between reports. |
+| `smartcube.controls.diagnostics('U')` | Read-only snapshot for the monitor, with a choice of preview face when idle. |
+| `smartcube.controls.configure(patch)` | Adjust tuning in memory. The Settings editor also saves its values locally. |
+
+All subscription methods return a cleanup function. Only the status watcher immediately sends current state. The session already feeds the processor. Feeding those reports into the same processor again would duplicate turns.
+
+### Trying the recognizer without a device
+
+Run this example as an ES module from the repository root after a build. It uses the controller’s monotonic capture clock. The output is a single M slice.
+
+```js
+import { createSmartcubeControls } from './dist/input/smartcube-controls.mjs';
+
+const controls = createSmartcubeControls();
+const unsubscribe = controls.subscribe(({ kind, move }) => console.log(kind, move));
+const t = performance.now();
+controls.push({ type: 'MOVE', move: 'R', capturedAt: t - 40, cubeTimestamp: 1000 });
+controls.push({ type: 'MOVE', move: "L'", capturedAt: t, cubeTimestamp: 1040 });
+unsubscribe();
+controls.suspend();
+```
+
+For gyro replay, call `controls.reset({ pose: [0, 0, 0, 1], at: t })` at neutral. Send GYRO reports containing `pose` relative to neutral, optional `sensorPose`, optional `velocity` as an XYZ object, and `capturedAt` in milliseconds. A velocity-only sample has a null pose. The live session initializes this automatically. See [calibrated reports](ARCHITECTURE.md#bluetooth-smartcube-input).
+
+### Connecting a future command handler
+
+[createSmartcubeControls](../web/input/smartcube-controls.mjs) accepts an `execute(gesture)` callback returning a boolean or a promise of one. To make acceptance depend on a future controller, pass that configured processor as the third argument of `createBluetoothCube(provider, now, controls)` at the app's composition point. Use the same monotonic clock in both. Leave the default handler in place to exercise diagnostics alone.
+
+| Gesture field | Meaning |
+| --- | --- |
+| `kind` | `face`, `slice` or `wide` |
+| `move` | Standard notation in the current corrected grip. Uppercase URFDLB, MES or lowercase wide turns, with an optional apostrophe. |
+| `faces` | One or two face turns corrected using the most recently accepted grip. |
+| `reports` | Original calibrated input reports with device notation, serial and available timestamps. |
+| `received` | Capture time of the first report. |
+| `confirmed` | For slices, whether motion also matched the expected endpoint at classification. Timing alone can qualify a pair. |
+
+The [gesture transforms](../web/input/cube-gestures.mjs) use +X toward L, +Y toward U and +Z toward B. R with L′ gives M, U with D′ gives E, and B with F′ gives S. Reversing both directions inverts the slice. A wide gesture uses the opposite outer face, so an R report with a burst becomes lowercase l. All examples start with an uncorrected grip. No W axis has been assigned.
+
+The queue serializes the handler. The preview predicts a new grip immediately. Only a successful result commits that correction before the next gesture is mapped. Rejection or a thrown error drops the waiting commands and restores the committed frame. The queue holds up to 64 waiting commands. Overflow clears waiting input and retains the in-flight result. A destination change calls `smartcube.suspend()` to cancel pending timers, queued input and visual motion and ignore late results. It cannot undo work already performed by the handler.
+
+`controls.animationBacklog` reports playback state, waiting count and oldest age. `controls.animationRate(durationMs)` returns zero when idle or a playback multiplier for catching up. [The scheduling helper](../web/input/animation-timing.mjs) accelerates presentation without dropping logical turns. A renderer can choose its base duration independently.
+
+## Recognition and presentation
+
+[Pairing](../web/input/slice-pairing.mjs) compares device timestamps first. It otherwise requires positive local capture intervals. The capture window also bounds batched reports. Recovered reports with null local timestamps need device timing for slices and cannot start wide gestures. A duplicate delivery time alone cannot establish a pair.
+
+A rise in device velocity level or angular speed estimated from successive fresh poses may precede or follow a live face report. Each burst is consumed once. Slice priority lasts through the slice window even when the wide signal arrives first. A single face may wait for the longer enabled window. A double or unrelated face flushes a waiting face. A turn-only connection never waits for a wide gesture. Set both windows to zero for separate face reports in the corrected grip.
+
+[The tracker](../web/input/gyro-tracker.mjs) keeps continuous drift correction separate from discrete grip correction. The recognizer always uses the unfiltered relative pose. The tracker can keep a landing steady and cancel momentum from a late report. A [damped angular spring](../web/input/gyro-smoothing.mjs) limits acceleration and speed. Gesture returns follow the shortest arc with independent tightness. An optional `present(pose)` callback or a pose subscription receives display frames.
+
+[Neutral correction](../web/input/gyro-neutral.mjs) searches all 24 rotations of the chosen resting angle, including roll. The nearest target must stay inside the zone and below the motion cutoff for the requested dwell. A target change, rapid movement or sample gap over 250 ms restarts the dwell. Disabling correction preserves the learned offset. Gyro reset preserves accepted grip corrections. UFR reset changes the face basis and clears discrete corrections. Full calibration and disconnect start fresh.
+
+## Shared tuning
+
+The [schema](../web/input/smartcube-tuning.mjs) carries the 3D startup values and slider limits. Studio saves only this tuning under `packing-studio-4d.bluetooth.controls.v1`. Pairing, poses, queues, the inspection angle and visible layers are transient.
+
+| ID | Key | Default | Range |
+| --- | --- | --- | --- |
+| 13002 | sliceWindow | 125 ms | 0–150 ms |
+| 13003 | wideWindow | 250 ms | 0–500 ms |
+| 13004 | wideSensitivity | 3 | 1–5 |
+| 13005 | gestureTolerance | 25° | 1–45° |
+| 13006 | smoothing | On | On / off |
+| 13007 | tightness | 4× | 1–8× |
+| 13008 | returnTightness | 4× | 1–8× |
+| 13009 | response | 180 ms | 10–500 ms |
+| 13010 | speed | 250°/s | 30–720°/s |
+| 13011 | acceleration | 2,000°/s² | 100–6,000°/s² |
+| 13012 | autocompensate | On | On / off |
+| 13013 | neutralTolerance | 10° | 0–30° |
+| 13014 | neutralCutoff | 6°/s | 1–90°/s |
+| 13015 | neutralDelay | 0 ms | 0–1,000 ms |
+| 13016 | neutralSpeed | 4× | 0.25–20× |
+
+Each sensitivity level lowers the required rise by one device level or 100°/s. At level 3 the thresholds are 3 levels and 300°/s. Slice return tolerance affects the preview only. The common autocompensation switch applies to the diagnostic grip across all workspaces.
+
+## Verification
+
+Run `npm test` for the device, gesture, queue and motion suites. Run `npm run test:browser` after building for the simulated Bluetooth notifications, monitor controls, mobile layout and workspace changes. On physical hardware, compare single and rapid turns in both directions, regrips without turns, opposite-face pairs, stationary drift, resets and reconnects. The [monitor](../web/ui/gyro-monitor.mjs) shows the same thresholds and orientations used by the processor.

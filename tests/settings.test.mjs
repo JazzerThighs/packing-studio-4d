@@ -12,6 +12,7 @@ import { gameFile, readGame } from '../dist/core/game/session.mjs';
 import { liveBlock, ruleDraft, ruleDependency } from '../dist/ui/game-rule-draft.mjs';
 import { entries, pages, searchSettings, settingsById } from '../dist/ui/settings-routes.mjs';
 import { settingsSources } from '../dist/ui/settings-sources.mjs';
+import { tuningGroups } from '../dist/input/smartcube-tuning.mjs';
 import { format, storageKey, fresh, restore } from '../dist/core/workspace.mjs';
 import { draftFormat, paintKey } from '../dist/core/painter.mjs';
 
@@ -26,6 +27,8 @@ test('every static field, generated slot and rule has one setting ID and one own
     for (const [id, key] of rows) add(owner, id, undefined, key);
   }
   add('game', 7025, undefined, 'compact');
+  add('smartcube', 13001, undefined, 'allDevices');
+  for (const [, rows] of tuningGroups) for (const [id, key] of rows) add('smartcube', id, undefined, key);
   for (const [key, [id]] of Object.entries(gameRuleIds)) add('game', id, undefined, key);
   for (const ticket of Object.values(queueIds)) add('game', gamePoolId(ticket), undefined, 'bag');
   for (const profile of [...Object.keys(names), ...Object.keys(gameNames), ...painterKeys]) {
@@ -80,6 +83,11 @@ test('search matches scoped words and exact short, long and generated IDs', () =
   assert.deepEqual(ids('loose released gameboy'), [5318]);
   assert.deepEqual(ids('bulk show').sort((a, b) => a - b), [1054, 2054, 3054, 7054, 12054]);
   assert.deepEqual(ids('4103'), []);
+  assert.deepEqual(ids('Bluetooth devices'), [13001]);
+  assert.equal(searchSettings('gyro reset')[0].route, 'controls/smartcube');
+  assert.deepEqual(ids('smartcube slice pairing'), [13002]);
+  assert.deepEqual(ids('gyro autocompensation'), [13012]);
+  assert.equal(searchSettings('gyro diagnostics')[0].route, 'controls/smartcube/monitor');
   assert.equal(settingsById.get(4018).defaultValue, 'solids');
   assert.equal(settingsById.get(11040).defaultValue, true);
   assert.equal(settingsById.get(4079).index, 7);

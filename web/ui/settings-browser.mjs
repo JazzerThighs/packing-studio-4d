@@ -275,7 +275,7 @@ export function settingsBrowser({ workspace, mount, dispose, available, canLeave
       ev.preventDefault();
       controls.querySelector('.settingHit')?.click();
     } else if (ev.key === 'Tab') {
-      const all = [...dialog.querySelectorAll('button,input,select,[tabindex="0"]')]
+      const all = [...dialog.querySelectorAll('button,input,select,summary,[tabindex="0"]')]
         .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
       const last = all.at(-1), first = all[0];
       if ((ev.shiftKey && ev.target === first) || (!ev.shiftKey && ev.target === last)) {

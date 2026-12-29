@@ -29,6 +29,7 @@ import { Viewport } from './view/viewport.mjs';
 import { $, icon, optionList, download, mountIcons } from './ui/icons.mjs';
 import { settingsSources } from './ui/settings-sources.mjs';
 import { settingsUI } from './ui/settings.mjs';
+import { createBluetoothCube } from './input/bluetooth-cube.mjs';
 import { inspector } from './ui/inspector.mjs';
 import { picker, searchWorker } from './ui/picker.mjs';
 import { explorerDemo } from './ui/demo.mjs';
@@ -162,7 +163,9 @@ function poseSet(board, rotation, index = work().active) {
   b.current = { ...b.current, board, rotation };
   refresh();
 }
+const smartcube = createBluetoothCube();
 const settings = settingsUI({
+  smartcube,
   sources,
   workspace: () => inGame ? 'game' : painting ? 'paint' : data.mode,
   painter: () => painter,
@@ -537,6 +540,7 @@ function go(id, route = true) {
     history.replaceState(null, '', '#' + $('mode').value);
     return;
   }
+  smartcube.suspend();
   tool = null;
   stop();
   search.cancel();
@@ -919,11 +923,13 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 window.addEventListener('pagehide', () => {
+  void smartcube.disconnect();
   if (inGame) game.views.flush();
   pause();
   save();
 });
 document.addEventListener('visibilitychange', () => {
+  smartcube.setActive(!document.hidden);
   if (document.hidden) {
     if (inGame) game.views.flush();
     if (demo.active()) demo.pause();

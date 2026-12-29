@@ -9,6 +9,7 @@ import { paintColorEditor } from './paint-tools.mjs';
 import { owners, settingsById } from './settings-routes.mjs';
 import { settingsBrowser } from './settings-browser.mjs';
 import { gameSetup, scienceEditor } from './game-setup.mjs';
+import { smartcubePage } from './smartcube-page.mjs';
 
 function element(tag, text, className) {
   const el = document.createElement(tag);
@@ -126,8 +127,9 @@ function shapeReference(gaming) {
   return legend;
 }
 
-export function settingsUI({ sources, workspace, position, poseSet, painted, usePainted, painter, game }) {
+export function settingsUI({ sources, workspace, position, poseSet, painted, usePainted, painter, game, smartcube }) {
   const controls = $('controls');
+  const bluetooth = smartcubePage(smartcube);
   const note = (text) => controls.append(element('p', text, 'settingNote'));
   const state = new Map();
   function editorState(key) {
@@ -188,6 +190,8 @@ export function settingsUI({ sources, workspace, position, poseSet, painted, use
 
   function mount(node, target, choose, rebuild) {
     const { owner, profile, route, items } = node;
+    if (route === 'controls/smartcube' || route.startsWith('controls/smartcube/'))
+      return bluetooth(controls, make, node);
     if (route.startsWith('current/')) return current(node, target, choose);
     if (route === 'rules' || route.startsWith('rules/')) return setup.mount(node, target, choose, rebuild);
     if (!owner || !items.length && !route.startsWith('appearance/')) return;

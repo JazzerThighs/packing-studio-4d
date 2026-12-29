@@ -14,7 +14,7 @@ Follow the page model in `stack-it-up-3d/web/ui/settings-pages.js` and `settings
 | --- | --- | --- |
 | Game rules | Current game or New game | New game → Geometry and bag |
 | Explorer & Solver | Packing generation, Demo, Solver | Demo → Camera spin |
-| Controls & camera | Explorer & Solver, Game, Painter | Game → Drag and turns → Quarter-turn snap angle |
+| Controls & camera | Explorer & Solver, Game, Painter, Bluetooth smartcube | Game → Drag and turns → Quarter-turn snap angle |
 | Viewport & interface | Explorer & Solver, Game, Painter | Game → Fields and feedback → Pulse Active and Released fragments |
 | Appearance | Packing boards, Game pieces, Painter profiles | Game pieces → Released → Models and opacity → Loose pieces |
 | Current puzzle | Context of the open board, game or painting | Painter → Painted ID colors |
@@ -53,6 +53,7 @@ Use the existing definitions in [startup-defaults.mjs](../web/ui/startup-default
 | Branch and scope | Pages and settings |
 | --- | --- |
 | Explorer & Solver | **Generation** · node budget 113 and starting view 114. **Demo** · speed, spin, highlight 116–118. **Solver** · playback speed, camera sync and piece ID matching 107–109. |
+| Controls & camera → Bluetooth smartcube | Shared link, address history, calibration and live monitor. Show all Bluetooth devices 13001 applies for this visit. **Gyro & gesture monitor** provides inspection tools. **Gesture & gyro tuning** saves shared gesture recognition 13002–13005, smoothing 13006–13011 and drift correction 13012–13016. |
 | Controls & camera → Explorer & Solver | **Drag and turns** · gesture 102, sensitivity 103, quarter and half snap, clicked face and unrestricted Physical 120–123. **Keyboard** · 115. **Motion** · animation and turn/fold times 104–106. Keep each board's starting camera and projection with its appearance. |
 | Controls & camera → Game | **Drag and turns** · 7102–7103, 7120–7123, turn button, threshold and orbit axis 7018–7020. **Keyboard** · 7115. **Motion** · 7104–7106. **Starting camera** · 7015–7017. **4D projection** · 7030–7039. |
 | Controls & camera → Painter | **Drag and turns** · 12103, 12120–12123. **Keyboard** · 12115. **Motion** · 12104–12105. **Starting camera** · 12015–12017. **4D projection** · 12030–12039. |

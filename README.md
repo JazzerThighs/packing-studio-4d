@@ -1,6 +1,6 @@
 # Packing Studio 4D
 
-Play Stack It Up or paint, explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. A full packing covers all 80 noncentral positions with twenty sets of four units. Packings are created locally. The site has no server-side puzzle service, catalog download, native host or smartcube dependency.
+Play Stack It Up or paint, explore and solve 3 × 3 × 3 × 3 hypertetracube packings in a browser. A full packing covers all 80 noncentral positions with twenty sets of four units. Packings are created locally. The site runs locally in the browser without a puzzle server, catalog download or native host. Bluetooth smartcube input is optional.
 
 ## Run locally
 
@@ -20,6 +20,23 @@ Open the gear in the top bar from any workspace. Home links directly to the visi
 At 900 px and wider, drag the Settings title bar or focus the title and use the arrow keys. Hold Shift for larger steps. Double-click the title to return to the starting position. Hide the sidebar for more room. The puzzle stays clear and shows live changes behind the panel. The panel remembers its position until you reload the page.
 
 You can change another workspace’s preferences without opening its puzzle. **Current puzzle** edits the open board, painting or game. Browse **Game rules** from anywhere. Open Stack It Up to apply changes or start a new game. Packing filters stay with **Choose packing** and **Pieces**. The **Turn** and **Orbit** buttons switch tools temporarily. Set your preferred drag behavior under **Controls & camera**.
+
+## Bluetooth smartcube
+
+Open **Settings → Controls & camera → Bluetooth smartcube** from any workspace. You can also search for **smartcube**. Use a browser with Web Bluetooth on HTTPS or localhost.
+
+1. Wake the cube and select **Connect**. If the picker misses your cube, try **Show all Bluetooth devices** (13001). If asked for an address, enter the cube’s Bluetooth MAC and select **Connect** again.
+2. Some cubes need a quarter turn and its undo to prove the connection. Wait for the face setup prompt before starting calibration.
+3. Keep the same grip. Turn the top face clockwise and undo it, then do the same for the front and right faces (**U U′ F F′ R R′**). If the cube reports motion, hold it in your neutral grip. Optionally drag the small cube or use the arrow keys to set the resting angle. Hold Shift or check **Roll** for tilt. Choose **Confirm neutral**.
+4. Watch **Live input** for the last ten calibrated turns and the gyro preview. **UFR reset** changes the assigned faces. **Gyro reset** recaptures neutral without repeating the six turns. **Calibrate** restarts the full sequence.
+
+**Gyro & gesture monitor** shows raw, calibrated and displayed poses alongside the neutral and gesture zones. Drag the sphere to inspect it, or focus it and use the arrow keys. Leave one layer selected to enlarge it. Open **Live readings and thresholds** to see the measurements behind a turn classification.
+
+**Gesture & gyro tuning** saves your preferences locally for all four workspaces. The defaults allow 125 ms for opposite-face pairs and 250 ms for a wide-turn burst. A pair takes priority. Shorten a window to reduce single-turn latency, or set it to zero to disable that recognizer. Turn-only cubes skip the wide window. The preview uses separate easing for normal motion and gesture returns.
+
+The gear shows an amber dot during setup and a mint dot when ready. The connection stays active across workspaces until you disconnect, leave the page or lose the link. Reconnect manually after a reload. A turn-only cube works without a gyro.
+
+**Input is diagnostic for now.** See the [smartcube controls library](docs/SMARTCUBE_CONTROLS.md) for the event interfaces and tuning IDs. Physical turns and rotations leave the 4D puzzle and camera unchanged. Mouse, keyboard and touch controls stay available. Verified manual addresses can be removed from the local history. The adapter also caches verified addresses by device for automatic detection. Neither is included in puzzle exports.
 
 ## Paint a packing
 

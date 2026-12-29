@@ -8,6 +8,7 @@
 | `tools/build.mjs` | Bind the original sources and the slot and move tables as an ES module, copy browser sources and include attribution |
 | `web/core/moves.mjs` | Directed turn IDs, frame conversions, composition and group membership comparisons |
 | `web/core/keyboard.mjs`, `web/ui/keyboard.mjs` | Physical and projected keymaps, layer transforms, grip previews, shortcut focus and release |
+| `web/input/`, `web/ui/smartcube-page.mjs` | Smartcube pairing, link verification, calibration and an independent input monitor |
 | `web/core/criteria.mjs` | Recognize pieces, count categories, define presets, check ranges and test mirror symmetry |
 | `web/core/bag-feasibility.mjs` | Necessary conditions for one bag or validated shape intervals |
 | `web/core/demo.mjs`, `web/demo.worker.mjs`, `web/ui/demo.mjs` | Neighbor search, verified stages and Explorer playback |
@@ -28,7 +29,7 @@
 | `web/ui/` | Picker, inspector, settings schema, controls and solver playback |
 | `web/app.mjs` | Mode routing, controls, persistence, generation and animation lifecycle |
 
-The browser build is dependency-free. `dist/` is replaceable. Run `npm run build` before importing from `dist/` in tests. The generated geometry file combines the supplied engine, 16 slot layouts and the reference transitions. The first visit to a packing mode runs short, bounded physical searches for a compatible starting pair when there is no workspace to restore. Each call to `generate` draws a fresh 32-bit seed with Web Crypto unless the engine caller provides a seed for deterministic tests. Each worker job, including B, draws independently. The app ignores legacy seed counters.
+The browser build requires no installed packages. An optional, locally bundled Bluetooth adapter ships with its licenses. `dist/` is replaceable. Run `npm run build` before importing from `dist/` in tests. The generated geometry file combines the supplied engine, 16 slot layouts and the reference transitions. The first visit to a packing mode runs short, bounded physical searches for a compatible starting pair when there is no workspace to restore. Each call to `generate` draws a fresh 32-bit seed with Web Crypto unless the engine caller provides a seed for deterministic tests. Each worker job, including B, draws independently. The app ignores legacy seed counters.
 
 On reload, the first packing mode opened uses the worker to generate a fresh puzzle with its saved criteria. A failed startup search falls back to the physical generator. Explicit searches keep the current position on failure. `startSession` saves the previous positions in the 50-entry navigation history and keys a full in-memory checkpoint by that history entry. Loading it restores both boards, including their undo stacks and locks. Manual imports and subsequent mode switches skip startup generation.
 
@@ -241,6 +242,21 @@ Add the profile offset to these local setting IDs. Models use 18–22 and 24–2
 - `web/view/outlines.mjs` draws visible silhouettes using the same depth order and surface polygons as hit testing. It rasterizes ownership into a reusable mask, then traces boundaries with per-category pens. Whole pieces, sets, different sets and different projected cells have independent merge rules. Separate canvases such as the +W tray and solver boards never share masks.
 - `web/view/surfaces.mjs` partitions a lattice by piece, signed cell and rigid motion. Blocks retain the exposed parts of unequal contacting faces. Tengen meshes share the same component rules. `composite.mjs` shades translucent units on a reusable canvas, clips sibling coverage to its frontmost owner and applies opacity once. Picking and explicit outlines retain per-unit polygons.
 - `web/view/solids.mjs` defines stable model IDs and the 20 defaults. It reflects vertices in three mirrors, retains even reflections for the snub forms and builds the Catalan duals from supporting planes. A shared icosphere supplies wire geometry. Filled spheres use a sampled projected rim. The editor, previews, tray and both main renderers resolve the model by owner ID.
+
+## Bluetooth smartcube input
+
+`web/app.mjs` owns a single `createBluetoothCube()` for the lifetime of the page. The Settings page at `controls/smartcube` subscribes only while mounted. Leaving Settings or changing workspaces preserves the connection. A hidden document suspends delivery, and `pagehide` cancels pairing or disconnects. Discovery is filtered by default. Setting 13001 applies for this visit only.
+
+The browser provider in `web/input/smartcube.mjs` loads [the Stack It Up 3D decoder](../web/vendor/smartcube/SOURCE.txt) on demand before enabling Connect. The click starts the chooser synchronously. Address-dependent adapters perform their own verification. Other adapters must return valid facelets or produce a quarter turn and its inverse. An abort signal cancels verification, and a session token rejects stale completion, error and notification callbacks. The manual address list uses `packing-studio-4d.bluetooth.macHistory` outside workspace saves. The adapter maintains its own per-device cache.
+
+The [smartcube controls library](SMARTCUBE_CONTROLS.md) exposes immediate calibrated reports through `smartcube.subscribe(listener)`, accepted gestures through `smartcube.controls.subscribe(listener)` and display poses through `smartcube.controls.subscribePose(listener)`. Each returns an unsubscribe function. The streams exclude setup turns. Use `smartcube.watch(listener)` for connection and calibration state, including disconnects.
+
+| Report | Payload |
+| --- | --- |
+| `MOVE` | `move` in the calibrated UFR grip, `deviceMove` in decoder notation, `serial`, `capturedAt`, `localTimestamp` and `cubeTimestamp` where available. A null local timestamp indicates a recovered move. |
+| `GYRO` | `pose` relative to neutral in the calibrated grip, `sensorPose` before calibration, optional sensor `velocity` and `capturedAt`. Velocity-only samples have no pose. Quaternions use XYZW order with R along −X, U along +Y and F along −Z. |
+
+`cube-calibration.mjs` accepts the 24 proper rotations of a physical controller. Those axes describe the hand-held cube only. The gesture queue advances an isolated diagnostic grip. It has no connection to board mutation, camera movement or solver playback. Workspace changes discard pending input while keeping the connection and committed grip. The optional visual autocompensation learns its own alignment across the 24 grips.
 
 ## Pointer controls
 

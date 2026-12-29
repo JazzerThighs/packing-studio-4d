@@ -2058,6 +2058,145 @@ dialog footer {
 #controls .setting input[type='range'] { flex: 1 1 125px; }
 #controls .setting small { overflow-wrap: anywhere; }
 #controls .setting select { text-overflow: ellipsis; }
+
+/* The Bluetooth status stays on the single Settings launcher. */
+#settings[data-cube] { position: relative; }
+#settings[data-cube]:where(:not([data-cube='idle']))::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+#settings[data-cube='ready']::after { background: var(--mint); }
+.smartcube button { white-space: normal; }
+.cubeLink, #cubeMonitor {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--stage);
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+}
+.cubeLink { flex-wrap: wrap; justify-content: space-between; }
+.cubeLink strong, .cubeActions, #cubeSteps, #cubeHistory div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cubeLink svg { color: var(--mint); width: 20px; height: 20px; }
+#cubeStatus { width: 100%; margin: 0; overflow-wrap: anywhere; }
+#cubeSteps, .cubeActions, #cubeMonitor { margin: 12px 0; }
+#cubeSteps span {
+  text-align: center;
+  flex: 1;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 7px 2px;
+  border-bottom: 2px solid var(--line);
+}
+#cubeSteps .current { color: var(--mint); border-color: currentColor; background: var(--faint); }
+#cubeSteps .done { border-color: var(--mint); }
+.cubeActions, #cubeHistory div { flex-wrap: wrap; }
+#cubeCount, #cubeAngle, .smartcube .settingNote { color: var(--muted); }
+#cubeMoves { display: block; margin: 4px 0; word-spacing: .35em; overflow-wrap: anywhere; }
+#cubeOptions { border-top: 1px solid var(--line); }
+#cubeAddress { padding: 10px 0; border-top: 1px solid var(--line); }
+#cubeAddress summary { color: var(--mint); }
+#cubeAddress label { display: block; margin: 10px 0 6px; }
+#cubeMac { width: 100%; }
+#cubeMac, #cubeHistory button:first-child { font-family: monospace; }
+#cubeHistory div { margin-top: 5px; }
+.cubePreview {
+  flex: none;
+  margin: 20px 16px;
+  transform: rotateX(-23deg) rotateY(-32deg);
+}
+.cubePreview, .cubeModel { transform-style: preserve-3d; width: 48px; height: 48px; }
+.cubeModel b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--mint);
+  background: var(--raised);
+  color: var(--mint);
+  backface-visibility: hidden;
+  transform: translateZ(24px);
+}
+.cubeModel b:nth-child(2) { transform: rotateX(90deg) translateZ(24px); background: var(--panel); }
+.cubeModel b:nth-child(3) { transform: rotateY(90deg) translateZ(24px); background: var(--bg); }
+.cubeModel b:nth-child(4) { transform: rotateY(180deg) translateZ(24px); }
+.cubeModel b:nth-child(5) { transform: rotateX(-90deg) translateZ(24px); }
+.cubeModel b:nth-child(6) { transform: rotateY(-90deg) translateZ(24px); }
+#cubeGrip { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+#cubeAim {
+  padding: 12px 6px;
+  flex: none;
+  touch-action: none;
+  cursor: grab;
+  background: var(--stage);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+#cubeAim:active { cursor: grabbing; }
+#cubeGrip label { display: flex; align-items: center; gap: 4px; }
+#cubeGesture { color: var(--mint); }
+#cubeGesture::first-letter, .gyroSummary strong::first-letter { text-transform: uppercase; }
+.smartcube { margin-bottom: 12px; }
+.gyroSummary, .gyroTools, .gyroLayers {
+  display: flex;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.gyroSummary { margin: 0 0 8px; font-size: 13px; }
+.gyroSummary strong, .gyroMonitor summary { color: var(--mint); }
+.gyroPlot {
+  background: #10191f;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  padding: 4px 8px 10px;
+}
+.gyroPlot canvas {
+  width: 100%;
+  height: clamp(176px, min(66cqi, 33dvh), 275px);
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.gyroPlot canvas:active { cursor: grabbing; }
+.gyroLayers { justify-content: center; }
+.gyroLayers label, .gyroTools label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.gyroLayers label { color: var(--layer); }
+.gyroLayers input { margin: 0; accent-color: var(--layer); }
+.gyroMonitor .settingNote { margin-bottom: 10px; color: var(--muted); }
+.gyroMonitor [data-zones], .gyroMeters { font-size: 13px; }
+.gyroMeters label {
+  display: grid;
+  grid-template-columns: 85px 1fr 72px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.gyroMeters progress { width: 100%; min-width: 0; accent-color: var(--mint); }
+.gyroMeters span { text-align: right; }
+.gyroMonitor details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.gyroMonitor dl { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gyroMonitor dt { margin-top: 10px; color: var(--muted); }
+.gyroMonitor dd { margin: 0; }
 #controls .paletteOptions .setting { grid-template-columns: minmax(0, 1fr) 48px minmax(80px, 1fr); }
 @container (max-width: 465px) {
   #controls .paletteGrid { grid-template-columns: repeat(5, minmax(0, 1fr)); }

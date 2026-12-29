@@ -799,6 +799,138 @@ async function testSettingsBrowser() {
     'No partial draft or packing save after an inactive edit');
   console.log('PASS: draggable settings, constrained resize, responsive pages, search, default reset and focus');
 }
+async function testSmartcube() {
+  const route = 'controls/smartcube';
+  const stored = () => evaluate('JSON.stringify({...localStorage})');
+  await resize(1440, 900);
+  const before = await stored();
+  await check("!performance.getEntriesByType('resource').some(r => r.name.endsWith('/vendor/smartcube/smartcube.mjs'))",
+    'No Bluetooth decoder on initial load or ordinary settings visits');
+  await evaluate("Object.defineProperty(navigator, 'bluetooth', {configurable: true, value: undefined}); true");
+  await settingsPage(route);
+  await wait("document.getElementById('cubeStatus').textContent.includes('Web Bluetooth') && document.getElementById('cubeConnect').disabled",
+    'Unsupported browsers retain manual control');
+
+  // Exercise the shipped decoder with a simulated notification-only MHC
+  // peripheral. Neither the browser chooser nor a physical radio is opened.
+  await evaluate(`(() => {
+    const uuid = n => '0000100' + n + '-0000-1000-8000-00805f9b34fb';
+    const characteristic = n => Object.assign(new EventTarget(), {
+      uuid: uuid(n), async startNotifications() {}, async stopNotifications() {},
+      send(value) { this.value = value; this.dispatchEvent(new Event('characteristicvaluechanged')); },
+    });
+    const turn = characteristic(3), gyro = characteristic(4);
+    const service = { uuid: uuid(0), getCharacteristics: async () => [turn, gyro] };
+    const device = Object.assign(new EventTarget(), { name: 'MHC_TEST', id: 'test', gatt: {
+      async connect() { this.connected = true; return this; },
+      getPrimaryServices: async () => [service], getPrimaryService: async () => service,
+      disconnect() { this.connected = false; },
+    }});
+    const radio = {
+      requests: 0,
+      getAvailability: async () => true,
+      async requestDevice(options) { this.requests++; this.request = options; return device; },
+      turn(face, direction = 1) {
+        const delta = new DataView(new Uint8Array([1, 0, 0, 0, 0, 'DLBRFU'.indexOf(face), direction * 108]).buffer);
+        for (let i = 0; i < 3; i++) turn.send(delta);
+      },
+      pose(w, x = 0) { gyro.send(new DataView(new Float32Array([0, w, x, 0, 0]).buffer)); },
+      connected() { return !!device.gatt.connected; },
+    };
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: radio });
+  })()`);
+  await showSetting(13001);
+  await wait("!document.getElementById('cubeConnect').disabled && !navigator.bluetooth.request",
+    'Bluetooth settings prepare the local decoder without requesting a device');
+  await click('setting-13001');
+  await tap('#cubeAddress summary');
+  await set('cubeMac', 'aa11bb');
+  await click('cubeConnect');
+  await check("!navigator.bluetooth.request && document.getElementById('cubeMac').value==='AA:11:BB'",
+    'An incomplete address is formatted and rejected before pairing');
+  await set('cubeMac', '');
+  await screenshot('bluetooth-connect');
+  await click('cubeConnect');
+  await wait("navigator.bluetooth.request?.acceptAllDevices && document.getElementById('cubeStatus').textContent.includes('quarter turn')",
+    'Show all devices still requires decoded data');
+  await evaluate("navigator.bluetooth.turn('L'); navigator.bluetooth.turn('L', -1)");
+  await wait("document.getElementById('settings').dataset.cube === 'faces'", 'Live turn and undo verify the link');
+  await evaluate(`(() => {
+    const cube = navigator.bluetooth;
+    cube.pose(1);
+    for (const face of 'UFR') { cube.turn(face); cube.turn(face, -1); }
+  })()`);
+  await check("document.getElementById('settings').dataset.cube === 'neutral'", 'Gyro models prompt for neutral grip');
+  await evaluate("document.getElementById('cubeAim').focus()");
+  for (const type of ['keyDown', 'keyUp'])
+    await call('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', modifiers: 8 });
+  await check("Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('#cubeAim .cubeModel')).transform).m12 - Math.sin(.08)) < .0001",
+    'Tilt and roll adjust the neutral preview independently');
+  await screenshot('gesture-grip');
+  await evaluate("navigator.bluetooth.pose(1)");
+  await click('cubeConfirm');
+  await check("document.getElementById('cubeCount').textContent === '0 turns'", 'No setup turns in the monitor');
+  await tap('#preferences [data-close]');
+  await wait("!document.getElementById('cubeStatus')", 'Settings listener detached');
+  await evaluate("navigator.bluetooth.turn('R'); navigator.bluetooth.turn('U', -1); navigator.bluetooth.pose(1, 1)");
+  await click('settings');
+  await wait(`document.getElementById('cubeMoves').textContent === 'R  U′' &&
+    document.getElementById('cubeAngle').textContent.includes('90°') && navigator.bluetooth.connected()`,
+    'The live stream survives closing and reopening Settings');
+  await screenshot('bluetooth');
+  await resize(320, 640);
+  await check(`['#preferences', '#preferences .scroll', '#controls'].every(s => {
+    const el = document.querySelector(s); return el.scrollWidth <= el.clientWidth + 1;
+  })`, 'Smartcube monitor fits at 320 px');
+  await screenshot('bluetooth320');
+  await tap('#controls [data-route="controls/smartcube/monitor"]');
+  await wait("document.querySelector('.gyroPlot canvas').width > 100 && document.querySelector('.gyroSummary strong').textContent.includes('→')",
+    'Gesture monitor classifies the live stream');
+  const plot = "document.querySelector('.gyroPlot canvas')";
+  await tap('.gyroMonitor summary');
+  await wait("document.querySelector('.gyroMonitor dl').textContent.includes('250 ms')", 'Pairing thresholds in live readings');
+  await check("document.querySelector('#preferences .scroll').scrollWidth <= document.querySelector('#preferences .scroll').clientWidth + 1",
+    'Detailed smartcube readings fit at 320 px');
+  await evaluate("document.querySelector('#preferences .scroll').scrollTop=0");
+  await screenshot('gesture320');
+  await resize(1440, 900);
+  await screenshot('gestures');
+  await evaluate("document.querySelectorAll('.gyroLayers input').forEach(box=>{if(box.value!=='raw')box.click()})");
+  const single = await evaluate(plot + '.toDataURL()');
+  await evaluate(plot + '.focus()');
+  for (const type of ['keyDown', 'keyUp'])
+    await call('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft' });
+  await check(plot + ".toDataURL() !== " + JSON.stringify(single), 'Arrow keys orbit an isolated sensor layer');
+  await tap('.gyroTools button');
+  assert(await evaluate(plot + '.toDataURL()') === single, 'Reset restores the inspection angle');
+  assert(await stored() === before, 'Smartcube setup and reports leave puzzle saves and preferences untouched');
+  await showSetting(13002);
+  await check("document.activeElement.id==='setting-13002' && document.activeElement.value==='125'", 'Search smartcube tuning');
+  await set('setting-13002', 55);
+  await check("JSON.parse(localStorage.getItem('packing-studio-4d.bluetooth.controls.v1')).sliceWindow===55", 'Tuning saved separately');
+  await screenshot('gesture-tuning');
+  await tap('#settingDefault button');
+  await check("document.getElementById('setting-13002').value==='125'", 'Reset just the slice window');
+  await tap('#preferences [data-close]');
+  await resize(1440, 900);
+  let turns = 2;
+  for (const workspace of ['game', 'explorer', 'solver', 'paint']) {
+    await set('mode', workspace, 'change');
+    await evaluate("navigator.bluetooth.turn('F')");
+    await settingsPage(route);
+    await check("document.getElementById('mode').value === '" + workspace + "' && navigator.bluetooth.requests === 1 && " +
+      "document.getElementById('cubeCount').textContent === '" + (++turns) + " turns'", 'One connection in ' + workspace);
+    if (workspace !== 'paint') await tap('#preferences [data-close]');
+  }
+  console.log('PASS: one smartcube session across all four workspaces');
+  await click('cubeDisconnect');
+  await wait("!navigator.bluetooth.connected() && !document.getElementById('cubeConnect').hidden", 'Disconnect releases GATT');
+  await showSetting(13001);
+  await tap('#settingDefault button');
+  await check("!document.getElementById('setting-13001').checked", 'Reset restores filtered selection');
+  await tap('#preferences [data-close]');
+  await evaluate("delete navigator.bluetooth");
+}
 async function testPainterTargets() {
   await set('mode', 'paint', 'change');
   await showSetting(12055);
@@ -2458,6 +2590,7 @@ try {
   await close('picker');
   await testShapeRules();
   await testPainterTargets();
+  await testSmartcube();
   const savedGame = await readGameSave();
   await call('Page.navigate', { url: base + '?direct=paint#paint' });
   await wait("location.search==='?direct=paint' && !!document.querySelector('#painter .scene')", 'Direct Painter entry');

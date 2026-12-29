@@ -896,6 +896,93 @@
         </p>
       </div>
     </dialog>
+    <template id="smartcubePage">
+      <section class="smartcube">
+        <div class="cubeLink">
+          <strong data-icon="bluetooth"><span id="cubePhase"></span></strong>
+          <button id="cubeConnect" class="primary" disabled>Connect</button>
+          <button id="cubeDisconnect" hidden>Disconnect</button>
+          <p id="cubeStatus" role="status"></p>
+        </div>
+        <div id="cubeSetup" hidden>
+          <div id="cubeSteps" aria-label="Calibration progress">
+            <span>U · Top</span><span>F · Front</span><span>R · Right</span>
+          </div>
+          <div id="cubeGrip" hidden>
+            <div id="cubeAim" tabindex="0" aria-label="Neutral grip. Drag or use arrow keys to tilt. Hold Shift to roll.">
+              <div class="cubePreview" aria-hidden="true">
+                <div class="cubeModel"><b>F</b><b>U</b><b>R</b><b>B</b><b>D</b><b>L</b></div>
+              </div>
+            </div>
+            <div>
+              <p class="settingNote">Optional · Drag this model or use arrow keys to set the resting angle.</p>
+              <div class="cubeActions">
+                <label><input type="checkbox" id="cubeRoll" /> Roll</label>
+                <button type="button" id="cubeLevel">Reset angle</button>
+              </div>
+            </div>
+          </div>
+          <div class="cubeActions">
+            <button id="cubeConfirm" class="primary">Confirm neutral</button>
+            <button id="cubeTurnsOnly">Use turns only</button>
+            <button id="cubeCalibrate">Restart calibration</button>
+            <button id="cubeUfr">UFR reset</button>
+            <button id="cubeGyro">Gyro reset</button>
+          </div>
+        </div>
+        <section id="cubeMonitor" hidden>
+          <div class="cubePreview" aria-hidden="true">
+            <div id="cubeModel" class="cubeModel"><b>F</b><b>U</b><b>R</b><b>B</b><b>D</b><b>L</b></div>
+          </div>
+          <div>
+            <h2>Live input</h2>
+            <div id="cubeCount"></div>
+            <strong id="cubeMoves"></strong>
+            <div id="cubeAngle"></div>
+            <div id="cubeGesture"></div>
+          </div>
+        </section>
+        <p class="settingNote">Smartcube input is for testing only. Turns and rotations leave the 4D puzzle unchanged.</p>
+        <div id="cubeOptions">
+          <details id="cubeAddress">
+            <summary>Manual MAC address</summary>
+            <label for="cubeMac">Bluetooth MAC address</label>
+            <input id="cubeMac" placeholder="00:00:00:00:00:00" autocomplete="off" spellcheck="false" />
+            <p class="settingNote">Leave blank for automatic detection. Verified addresses you enter are saved in this browser.</p>
+            <div id="cubeHistory"></div>
+          </details>
+        </div>
+      </section>
+    </template>
+    <template id="gyroMonitorPage">
+      <section class="gyroMonitor">
+        <div class="gyroSummary"><span data-status></span><strong data-last></strong></div>
+        <div class="gyroPlot">
+          <canvas tabindex="0" aria-label="Smartcube orientations. Drag or use the arrow keys to inspect."></canvas>
+          <div class="gyroLayers" role="group" aria-label="Visible layers">
+            <label><input type="checkbox" value="raw" checked />Raw gyro</label>
+            <label><input type="checkbox" value="calibrated" checked />Calibrated</label>
+            <label><input type="checkbox" value="neutral" checked />Neutral zone</label>
+            <label><input type="checkbox" value="displayed" checked />Displayed</label>
+            <label><input type="checkbox" value="gesture" checked />Wide / slice zone</label>
+          </div>
+        </div>
+        <p class="settingNote">Drag or use arrow keys to orbit. Select one layer to enlarge it. +X points left, +Y up and +Z back.</p>
+        <div class="gyroTools">
+          <label>Preview turn <select data-face></select></label>
+          <button type="button" data-reset>Reset view</button>
+        </div>
+        <p data-zones></p>
+        <div class="gyroMeters">
+          <label>Neutral hold <progress data-dwell max="1"></progress><span data-hold></span></label>
+          <label>Wide burst <progress data-rise max="1"></progress><span data-burst></span></label>
+        </div>
+        <details>
+          <summary>Live readings and thresholds</summary>
+          <dl></dl>
+        </details>
+      </section>
+    </template>
     <div id="busy" role="status" hidden>
       <span id="searchStatus"></span><button id="cancelSearch">Cancel</button>
     </div>

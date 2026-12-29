@@ -1,0 +1,21 @@
+Stack It Up 3D browser adapter, copied from dist/vendor/smartcube.js as
+smartcube.mjs for the Studio module server. Loaded only on the Bluetooth page.
+SHA-256 a431d26954bb8de89e46151cad43342bd253b5948d15d3ac46d1463ec84d604e
+
+smartcube-web-bluetooth 4.1.0
+https://github.com/poliva/smartcube-web-bluetooth/tree/2077416d6c828ec926dee424cf1bbfe4c0f25a47
+Bundled dependencies include aes-js 3.1.2, lz-string 1.5.0, rxjs 7.8.2
+and tslib 2.9.1. See the five accompanying LICENSE files.
+
+To update, use Stack It Up 3D's locked installation and tools/build.mjs
+(esbuild 0.28.2). Its browser bundle uses the following build options.
+
+  entryPoints: ['node_modules/smartcube-web-bluetooth/src/smartcube/index.ts']
+  bundle: true
+  format: 'esm'
+  platform: 'browser'
+  target: 'es2022'
+  legalComments: 'eof'
+
+Replace the bundle and notices together, update this record and run the
+Studio input and browser tests. No sibling checkout is needed to build Studio.
