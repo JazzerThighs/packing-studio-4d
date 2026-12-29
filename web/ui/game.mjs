@@ -1,5 +1,5 @@
 import { $, icon } from './icons.mjs';
-import { gameSetup } from './game-setup.mjs';
+import { liveBlock } from './game-rule-draft.mjs';
 import { axes } from '../core/moves.mjs';
 import { puzzle } from '../core/geometry.mjs';
 import { shapeRules } from '../core/shapes.mjs';
@@ -74,20 +74,20 @@ export function gameUI({ notify, sources }) {
     showFit();
     paint();
   } });
-  const setup = gameSetup((options) => {
+  function start(options, bags) {
+    const next = newGame(options);
     views.cancel();
-    session = { ...newGame(options), revision: session.revision + 1 };
+    session = { ...next, revision: session.revision + 1 };
+    if (bags) Object.assign(storage.bags, bags);
     axis = 3;
     side = 1;
     wide = false;
     target = null;
     views.flush();
     render();
-  }, storage.bags, (rules) => dispatch('rules', { rules }));
-  sessionTools({ read: () => session, dispatch, notify, edit: () => {
-    if (views.busy()) return notify('Wait for the turn to finish before editing live rules.');
-    setup(session.state.rules, true);
-  }, restore: (restored) => {
+  }
+  const read = () => session;
+  const save = sessionTools({ read, dispatch, notify, restore: (restored) => {
     views.cancel();
     session = importGame(session, restored);
     target = null;
@@ -134,6 +134,7 @@ export function gameUI({ notify, sources }) {
     const locked = next.state.pieces - old.pieces;
     if (locked || next.state.queue !== old.queue || type !== 'turn') target = null;
     render(next.events, type === 'turn' || locked > 0 && type !== 'undo' ? old : null, extra?.action);
+    return true;
   }
 
   function layer(a, s, w = wide) {
@@ -340,7 +341,10 @@ export function gameUI({ notify, sources }) {
     paint(old, action);
   }
   $('gameHelp').onclick = () => $('gameGuide').showModal();
-  $('gameNew').onclick = $('gameAgain').onclick = () => setup(session.state.rules);
+  $('gameNew').onclick = $('gameAgain').onclick = () => {
+    if (confirm('Restart with current rules and bag? This replaces your progress with a fresh deal. ' +
+        'For custom setup, open Settings → Game rules → New game.')) start(session.state.rules);
+  };
   $('gameHold').onclick = () => dispatch('hold');
   $('gameUndo').onclick = () => dispatch('undo');
   $('gameChoose').onclick = () => dispatch('choose');
@@ -377,9 +381,29 @@ export function gameUI({ notify, sources }) {
     hints.leave();
     views.leave();
     $('gameSessionDialog').close();
-    $('gameSetup').close();
     $('gameGuide').close();
     preview = null;
   }
-  return { show: render, leave, handle, views };
+  // This is the only bridge from Settings to a committed game. Always
+  // recheck the revision and live guards, even for a previously enabled button.
+  const rules = {
+    read, save, busy: views.busy, bags: storage.bags,
+    commit(draft) {
+      if (draft.revision !== session.revision || draft.validate()) return false;
+      if (draft.live) {
+        if (!draft.dirty() || liveBlock(session, draft.revision, views.busy())) return false;
+        return dispatch('rules', { rules: draft.options(), revision: draft.revision });
+      }
+      start(draft.options(), draft.savedBags());
+      return true;
+    },
+    replace(revision, slot, previous, id) {
+      const { state } = session;
+      if (liveBlock(session, revision, views.busy()) || !state.rules.science ||
+          (slot === 'next' && !state.rules.chooseNext) ||
+          ({ current: state.queue[0], held: state.held, next: state.queue[1] })[slot] !== previous) return false;
+      return dispatch('replace', { slot, id, revision });
+    },
+  };
+  return { show: render, leave, handle, views, rules };
 }

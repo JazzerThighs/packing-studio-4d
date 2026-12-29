@@ -73,13 +73,12 @@ function moveable(dialog) {
   return fit;
 }
 
-export function settingsBrowser({ workspace, mount, dispose, rule, available, dirty }) {
+export function settingsBrowser({ workspace, mount, dispose, available, canLeave, dirty }) {
   const dialog = $('preferences'), find = $('find'), nav = $('settingsNav'), path = $('settingsPath');
   const controls = $('controls'), scroll = controls.parentElement, back = $('settingsBack');
   const bar = $('settingDefault'), reset = bar.querySelector('button');
   const fit = moveable(dialog), last = new Map(), history = [];
   let node, query, target, editor, focused;
-  const canLeave = () => !dirty() || confirm('Discard the unapplied color change?');
   const relevant = (item) => {
     const id = workspace();
     return item.owner === (['game', 'paint'].includes(id) ? id : 'packing') ? 0 : 1;
@@ -104,16 +103,14 @@ export function settingsBrowser({ workspace, mount, dispose, rule, available, di
       focus: el.id || el.dataset.hit || el.dataset.route, sidebar: nav.contains(el) };
   }
   function visit(page, item) {
-    if (!canLeave()) return;
     if (!query && node === page && !item && !target) return;
+    if (!canLeave(page, item)) return;
     if (page.route) history.push(snapshot());
     else history.length = 0;
     show({ node: page, target: item });
   }
   function choose(item) {
-    if (item.commit === 'rule' && workspace() === 'game') {
-      if (close()) rule(item);
-    } else visit(pages.get(item.route), item);
+    visit(pages.get(item.route), item);
   }
   function close() {
     if (!dialog.open) return true;
@@ -122,7 +119,7 @@ export function settingsBrowser({ workspace, mount, dispose, rule, available, di
     return true;
   }
   function previous() {
-    if (!canLeave()) return;
+    if (!canLeave(history.at(-1)?.node ?? node.parent)) return;
     if (history.length) show(history.pop());
     else if (node.parent) show({ node: node.parent });
     else dialog.close();
@@ -239,7 +236,7 @@ export function settingsBrowser({ workspace, mount, dispose, rule, available, di
       return;
     }
     if (!query) {
-      if (!canLeave()) { find.value = ''; return; }
+      if (!canLeave(node)) { find.value = ''; return; }
       history.push(snapshot());
     }
     show({ node, query: find.value });
@@ -249,7 +246,7 @@ export function settingsBrowser({ workspace, mount, dispose, rule, available, di
     bar.hidden = !item;
     if (!item) return;
     const v = item.defaultValue, choices = item.row?.[4];
-    const value = typeof v === 'boolean' ? (v ? 'On' : 'Off') :
+    const value = choices === 'seed' ? 'Random' : typeof v === 'boolean' ? (v ? 'On' : 'Off') :
       Array.isArray(choices) ? v + choices[3] : choices?.[v] ?? v;
     bar.querySelector('span').textContent = item.label + ' · Default ' + value;
     reset.disabled = !!$('setting-' + item.id)?.disabled;
@@ -288,9 +285,15 @@ export function settingsBrowser({ workspace, mount, dispose, rule, available, di
     }
   };
   dialog.oncancel = (ev) => { ev.preventDefault(); previous(); };
+  function guardReload(ev) {
+    if (!dialog.open || !dirty()) return;
+    ev.preventDefault();
+    ev.returnValue = true;
+  }
   dialog.querySelector('[data-close]').onclick = close;
   dialog.onclose = () => {
     if (dialog.open) return;
+    window.removeEventListener('beforeunload', guardReload);
     editor?.dispose?.();
     editor = null;
     dispose();
@@ -301,10 +304,12 @@ export function settingsBrowser({ workspace, mount, dispose, rule, available, di
   back.onclick = previous;
   return {
     close,
+    home: () => visit(pages.get('')),
     open() {
       if (dialog.open) return;
       history.length = 0;
       dialog.showModal();
+      window.addEventListener('beforeunload', guardReload);
       fit();
       const saved = last.get(workspace());
       show({ node: saved && available(saved) ? saved : pages.get(''), start: true });

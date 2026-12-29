@@ -166,6 +166,7 @@ const settings = settingsUI({
   sources,
   workspace: () => inGame ? 'game' : painting ? 'paint' : data.mode,
   painter: () => painter,
+  game: () => game?.rules,
   position: packingPosition,
   poseSet,
   painted: (profile) => !standardPalette.has(profile),

@@ -6,6 +6,7 @@ import {
 } from './startup-defaults.mjs';
 import { painterCommon, painterDefaults, painterNames, painterSections } from './painter-settings.mjs';
 import { queueIds } from '../core/game/pieces.mjs';
+import { ruleField } from './game-rule-draft.mjs';
 import { solids } from '../view/solids.mjs';
 import { signed } from '../core/moves.mjs';
 
@@ -29,19 +30,14 @@ function page(route, title, owner, profile) {
 
 const initial = Object.fromEntries(Object.entries(owners).map(([id, spec]) => [id, spec.defaults()]));
 const solidChoices = Object.values(solids).map(({ name, group }) => name + ' ' + group).join(' ');
-const releaseOptions = 'equal chance per group random position largest first smallest first';
 const aliases = {
   modelShape: 'piece model tengen gameboy balls solids',
   keyboard: 'keys bindings layout shortcuts', gesture: 'default tool mouse turn orbit',
   colors: 'swatch custom hex', demoSpin: 'rotate rotation', compact: 'compact HUD queue',
   hue: 'even spacing OKLab OKLCH', spreadL: 'maximize contrast OKLab OKLCH',
   cellLabels: 'floating tags', wireMergeAcross: 'merge overlapping outlines',
-  gameRule: 'extrinsic intrinsic unfoldable', gamePriority: 'all 4D classic priority placements',
-  gameGravityDirection: 'toward away from last clear down −Y random per placement',
-  gameGravityTiming: 'after clears every turn and placement',
-  gameReleaseTiming: 'one per cleared layer one per new piece all after a clear',
-  gameReleaseMethod: releaseOptions, gameClassicSelection: releaseOptions + ' weighted by group size',
-  gameWholeRebuild: 'off all after a clear one per clear', gameClassicRelease: 'off one per clear one per piece',
+  gameRule: 'new game', gamePriority: 'placements', gameScience: 'undo across placements',
+  gameSeed: 'random seed set up I practice', gameVirtualCore: '0C',
 };
 function add(node, options) {
   const { owner, profile, scope, route } = node;
@@ -61,7 +57,8 @@ function add(node, options) {
   const optionsText = choices && typeof choices === 'object' && !Array.isArray(choices)
     ? Object.entries(choices).flat().join(' ') : '';
   item.aliases = [aliases[key], options.aliases, key === 'solids' ? solidChoices : ''].join(' ').trim();
-  item.text = [node.path, scope, owner, key, label,
+  const draft = item.commit === 'rule' ? item.setup ? 'new game' : 'new game current game live rules' : '';
+  item.text = [node.path, scope, owner, key, label, draft,
     item.aliases, optionsText, loose ? 'loose pieces' : ''].join(' ').toLowerCase();
   entries.push(item);
   node.items.push(item);
@@ -103,9 +100,9 @@ const rule = { commit: 'rule', availability: 'game' };
 for (const [slug, title, ids] of rulePages) {
   const node = page('rules/' + slug, title, 'game');
   for (const [key, [id, label]] of Object.entries(gameRuleIds)) if (ids.includes(id))
-    add(node, { ...rule, id, key, label, setup: slug === 'geometry' });
+    add(node, { ...rule, ...ruleField(id, key, label), setup: slug === 'geometry' });
   if (slug === 'geometry') for (const [letter, ticket] of Object.entries(queueIds))
-    add(node, { ...rule, setup: true, id: gamePoolId(ticket), key: 'bag', label: 'Bag · ' + letter,
+    add(node, { ...rule, setup: true, ...ruleField(gamePoolId(ticket), 'bag', 'Bag · ' + letter, ticket),
       aliases: { B: 'branch', D: 'right screw', F: 'left screw', I: 'straight' }[letter] });
 }
 
@@ -201,8 +198,9 @@ const paint = page('current/paint', 'Painter', 'paint');
 add(paint, { key: 'paintLayout', label: 'Physical layout', commit: 'document', availability: 'paint' });
 add(paint, { key: 'paintColor', label: 'Painted ID colors', commit: 'document', availability: 'paint',
   aliases: 'hex swatch copy color' });
-add(page('current/game', 'Game', 'game'), { key: 'science', label: 'For Science pieces',
-  commit: 'command', availability: 'game', aliases: 'build hold next replace' });
+const science = page('current/game', 'For Science', 'game');
+for (const [slot, label] of [['current', 'Build'], ['held', 'Hold'], ['next', 'Next']])
+  add(science, { key: slot, label: 'Replace ' + label, commit: 'command', availability: 'game', aliases: 'piece' });
 
 export function searchSettings(query) {
   if (!query.trim()) return [];

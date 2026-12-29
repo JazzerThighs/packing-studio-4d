@@ -1072,28 +1072,8 @@ body:not(.noDots) .gameStage::before {
   }
 }
 
-/* New game and appearance editors. */
-.gameOptions {
-  display: grid;
-  gap: 10px;
-}
-.gameOptions .check {
-  min-height: 28px;
-  gap: 6px;
-}
-.gameOptions label:has(:disabled) {
-  opacity: 0.55;
-}
-#gameSizes {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 #gameRuleError, #gameMessage.blocked, #gameReleased b {
   color: var(--warn);
-}
-.gameOptions p {
-  margin: 0;
-  font-size: 13px;
 }
 .slot.blocked {
   outline: 2px solid var(--warn);
@@ -1128,62 +1108,10 @@ body:not(.noDots) .gameStage::before {
     gap: 1px;
   }
 }
-#gamePool {
-  display: grid;
-  gap: 7px;
-}
-#gamePool, .gaming .solidGrid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.gaming .paletteGrid {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-}
+.gaming .solidGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.gaming .paletteGrid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 @media (max-width: 660px) {
-  .gaming .paletteGrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  #gamePool {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-#gamePool label {
-  padding: 8px 5px;
-  gap: 4px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  font-size: 13px;
-}
-#gamePool label:has(:checked) {
-  background: var(--faint);
-}
-#gamePool label:has(:disabled) {
-  opacity: 0.45;
-}
-#gamePractice {
-  align-self: end;
-}
-#gameSetup .formGrid :is(input, select) {
-  width: 100%;
-}
-
-#gameSetup .formGrid label {
-  position: relative;
-}
-#gameSetup .formGrid .sid {
-  position: absolute;
-  right: 0;
-  top: 0;
-}
-#gamePool .sid {
-  margin-left: auto;
-}
-#gameRuleInfo {
-  color: var(--mint);
-  font-size: 13px;
-  display: block;
-}
-#gameRuleInfo:empty {
-  display: none;
+  .gaming .paletteGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 #gameSessionDialog .group {
   flex-wrap: wrap;
@@ -1215,31 +1143,94 @@ body:not(.noDots) .gameStage::before {
   padding: 8px;
   font: 12px/1.5 monospace;
 }
-#gameEditors {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-}
-#gameEditors label, #gameEditors select {
-  display: block;
-  width: 100%;
-}
 @media (max-width: 430px) {
   .gaming .brand { display: none; }
   .gaming .top { gap: 2px; padding-inline: 4px; }
   .gaming .top button { min-width: 33px; }
   .gaming #mode { max-width: calc(100vw - 225px); }
 }
-@media (max-width: 515px) {
-  #gameSetup .formGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  #gamePool {
-    gap: 4px;
-  }
-  #gamePool label {
-    gap: 3px;
-    padding: 6px 4px;
-    font-size: 12px;
-  }
+
+/* The rule editor shares the Settings viewport and its field defaults. */
+.ruleModes, .ruleBagHeading, .ruleSave, .ruleActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ruleModes { margin-bottom: 12px; }
+.ruleModes button { flex: 1; }
+.ruleSave, .ruleBagHeading {
+  margin: 10px 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.ruleSave { color: var(--warn); }
+.ruleBagHeading strong { margin-right: auto; }
+.ruleSave button { margin-left: auto; color: var(--ink); }
+.ruleSave button, .ruleBagHeading button, .ruleActions button, #gamePractice {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.ruleActions {
+  flex-wrap: wrap;
+  flex: none;
+  padding: 8px var(--inset);
+  border-top: 1px solid var(--line);
+  background: var(--stage);
+  font-size: 12px;
+  color: var(--mint);
+}
+.ruleActions span { flex: 1; }
+#gameRuleError { flex-basis: 100%; }
+#gameRuleError button {
+  border: none;
+  color: var(--mint);
+  text-decoration: underline;
+  font-weight: 500;
+  background: transparent;
+  padding: 0;
+  min-height: 18px;
+}
+#controls[data-route^="rules"] .setting > label { flex: 1 1 125px; }
+#controls[data-route^="rules"] .setting select { min-width: 0; }
+#setting-8104 { max-width: 140px; }
+#gamePool {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#controls #gamePool .setting {
+  background: var(--stage);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px;
+  font-size: 13px;
+  gap: 4px;
+}
+#controls #gamePool .setting label { flex: 1; gap: 3px; }
+#controls #gamePool .setting:has(:checked) { background: var(--faint); }
+#gamePractice { margin-top: 12px; }
+.ruleReference {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.ruleReference small { display: block; margin-top: 4px; }
+#gameEditors {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  margin: 14px 0;
+}
+#gameEditors label, #gameEditors select {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+}
+#gameEditors select { margin-top: 5px; }
+@media (max-height: 480px) {
+  .ruleActions { padding-block: 3px; gap: 3px; }
+  .ruleActions button { padding-block: 3px; min-height: 26px; }
 }

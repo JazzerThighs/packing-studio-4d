@@ -1239,11 +1239,11 @@ async function testGameViews(positions) {
   await chord('KeyH');
   await check("document.querySelector('#gameUndo').disabled", 'Keyboard focus belongs to settings');
   await showSetting(8102);
-  await check(`document.querySelector('#gameSetup').open && document.activeElement.dataset.ruleId==='8102'`,
-    'Game rule search focuses priority help');
-  await tap('[data-rule-id="8102"]');
-  await check("document.querySelector('#gameRuleInfo').textContent.includes('8102')", 'Rule help ID');
-  await close('gameSetup');
+  await check("document.querySelector('#preferences').open && document.activeElement.id==='setting-8102'",
+    'Game rule search focuses the actual priority selector');
+  await tap('label[for=setting-8102] .sid');
+  await check("document.querySelector('#controls .setting small').textContent.includes('8102')", 'Rule help ID');
+  await tap('#preferences [data-close]');
 
   await set('gameGrip', 'Gyro-Right', 'change');
   assert.notDeepEqual(await positions('moving'), original);
@@ -1354,35 +1354,38 @@ async function testGameViews(positions) {
 }
 async function testGameResolution(positions, turn) {
   await showSetting(8135);
-  await check(`document.querySelector('#gameReleaseRules').open &&
-    document.activeElement.dataset.ruleId === '8135'`, 'Rule search opens folded release options');
-  await close('gameSetup');
-  await click('gameNew');
+  await check("document.activeElement.id==='setting-8135' && document.querySelector('#controls').dataset.route==='rules/release'",
+    'Rule search opens the release page');
+  await showSetting(8101);
   await click('gamePractice');
-  await tap('#gameClearRules summary');
-  await tap('#gameReleaseRules summary');
-  await click('gameOuterFull');
-  await click('gameMiddleClear');
-  await check(`document.querySelector('#gameStart').disabled && document.querySelector('#gameSliceGravity').disabled &&
-    !document.querySelector('#gameRuleError').hidden`, 'At least one effective clear is required');
-  await click('gameOuterFull');
-  await click('gameMiddleClear');
-  await click('gameGravity');
-  await check("document.querySelector('#gameGravityDirection').disabled", 'Gravity dependencies');
-  await click('gameGravity');
-  for (let i = 1; i <= 4; i++) await click('gameSize' + i);
+  await showSetting(8110);
+  await click('setting-8110');
+  await click('setting-8112');
+  await check("document.querySelector('#gameStart').disabled && !document.querySelector('#gameRuleError').hidden",
+    'At least one effective clear is required');
+  await showSetting(8120);
+  await check("document.querySelector('#setting-8122').disabled && document.querySelector('#gameStart').disabled",
+    'Validation and middle slice dependencies persist across pages');
+  await showSetting(8110);
+  await click('setting-8110');
+  await click('setting-8112');
+  await showSetting(8120);
+  await click('setting-8120');
+  await check("document.querySelector('#setting-8123').disabled", 'Gravity dependencies');
+  await click('setting-8120');
+  await showSetting(8130);
+  for (let i = 1; i <= 4; i++) await click('setting-813' + i);
   await check("document.querySelector('#gameStart').disabled", 'Cannot enable release without any sizes');
-  await click('gameSize4');
-  await click('gameConnected');
-  await set('gameReleaseTiming', 'all', 'change');
-  await check(`document.querySelector('#gameReleaseMethod').disabled && document.querySelector('#gameOriginalShape').disabled &&
-    document.querySelector('#gameQueueShapes').disabled && document.querySelector('#gameQueueShapes').checked`,
+  await click('setting-8134');
+  await click('setting-8140');
+  await set('setting-8135', 'all');
+  await check(`document.querySelector('#setting-8136').disabled && document.querySelector('#setting-8142').disabled &&
+    document.querySelector('#setting-8141').disabled && document.querySelector('#setting-8141').checked`,
     'Release all and scattered settlement retain inactive preferences');
-  await click('gameConnected');
-  await set('gameReleaseTiming', 'piece', 'change');
+  await click('setting-8140');
+  await set('setting-8135', 'piece');
   await resize(320, 740);
-  await evaluate("document.querySelector('#gameReleaseRules').scrollIntoView()");
-  await check(`document.querySelector('#gameSetup .scroll').scrollWidth <= document.querySelector('#gameSetup .scroll').clientWidth &&
+  await check(`document.querySelector('#preferences .scroll').scrollWidth <= document.querySelector('#preferences .scroll').clientWidth &&
     !document.querySelector('#gameStart').disabled`, 'Open rule sections fit at 320 px');
   await screenshot('releaseSetup');
   await click('gameStart');
@@ -1417,9 +1420,9 @@ async function testGameResolution(positions, turn) {
 
   // Seven hooks fill +W. The fifth leaves one unit at 33, which slides to 59,
   // releases, then rejoins the Stack at 77 with the eighth placement.
-  await click('gameNew');
+  await showSetting(8101);
   await click('gamePractice');
-  await set('gameRule', 'extrinsic', 'change');
+  await set('setting-8101', 'extrinsic');
   await click('gameNone');
   await tap('#gamePool input[value="10"]');
   await click('gameStart');
@@ -1462,6 +1465,117 @@ async function testGameResolution(positions, turn) {
   console.log('PASS: Game clear, gravity, release, split, undo and reconstruction in both views');
 }
 
+const readGameSave = () => evaluate("JSON.parse(localStorage.getItem('stack-it-up-4d.game'))");
+async function confirmAction(selector, accept, expected) {
+  const question = await evaluate(`(() => {
+    let message;
+    const original = window.confirm;
+    window.confirm = text => { message = text; return ${accept}; };
+    try { document.querySelector(${JSON.stringify(selector)}).click(); } finally { window.confirm = original; }
+    return message;
+  })()`);
+  assert(question?.includes(expected), 'Expected ' + expected + ' for ' + selector + ', got ' + question);
+}
+
+async function testRuleWorkflow() {
+  const before = await readGameSave();
+  const stored = () => evaluate("localStorage.getItem('stack-it-up-4d.game.previous')");
+  const backup = await stored();
+  await confirmAction('#gameNew', false, 'Restart');
+  await settingsPage('rules');
+  await check("!document.querySelector('#gameSetup,#gameLive,#gameScienceTools') && document.querySelector('#gameStart').disabled",
+    'One rule editor and no Apply for unchanged rules');
+  await tap('#controls [data-route="rules/geometry"]');
+  await check("document.querySelector('#setting-8101').disabled && document.querySelector('#setting-8104').disabled",
+    'Geometry and seed are locked for the current game');
+  await click('rule-new');
+  const reloadGuard = "!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))";
+  assert.equal(await evaluate(reloadGuard), false, 'An untouched draft permits reload');
+  await set('setting-8104', '42');
+  assert.equal(await evaluate(reloadGuard), true, 'A changed draft guards reload');
+  await evaluate("document.querySelector('#setting-8104').focus()");
+  await tap('#settingDefault button');
+  assert.equal(await evaluate(reloadGuard), false, 'Undoing the last draft change permits reload');
+  await check("document.querySelector('#setting-8104').value==='' && !document.querySelector('#gameStart').disabled", 'Reset seed to random without starting');
+  await set('setting-8104', '4294967296');
+  await check("document.querySelector('#gameStart').disabled && document.querySelector('#gameRuleError').textContent.includes('seed')",
+    'Out-of-range seed blocks Start');
+  await set('setting-8104', '0');
+  await click('setting-8107');
+  await showSetting(8114);
+  await check("document.querySelector('#setting-8112').closest('.setting').hidden && !document.querySelector('#setting-8114').disabled",
+    'New game draft retains the core between pages');
+  await click('setting-8114');
+  await showSetting(8150);
+  await click('setting-8150');
+  await click('setting-8151');
+  await click('setting-8152');
+  await check("!document.querySelector('#setting-8154').disabled", 'Banding enables early lock');
+  await click('setting-8159');
+  await check("document.querySelector('#setting-8160').disabled", 'Scattered settlement disables shared cell');
+  await showSetting(8130);
+  await check("document.querySelector('#setting-8130').disabled && !!document.querySelector('.settingDependency button')",
+    'Classic schedule supersedes standard releases');
+  await confirmAction('#rule-current', false, 'Discard');
+  await confirmAction('#preferences [data-close]', false, 'Discard');
+  await confirmAction('#settingsPath [data-route=""]', false, 'Discard');
+  await showSetting(8104);
+  await check("document.querySelector('#setting-8104').value==='0'", 'Rejected exits keep the entire draft');
+  await confirmAction('#rule-current', true, 'Discard');
+  await showSetting(8108);
+  await click('setting-8108');
+  await set('find', '#8101');
+  await confirmAction('[data-hit="8101"]', false, 'Discard');
+  await chord('Escape');
+  await check("document.querySelector('#setting-8108').checked && !document.querySelector('#gameStart').disabled",
+    'Setup search respects the live draft');
+  await confirmAction('#settingsPath [data-route=""]', true, 'Discard');
+  await tap('#controls [data-route="current"]');
+  await tap('#controls [data-route="current/game"]');
+  await check("!document.querySelector('#gameEditors')", 'Draft For Science cannot authorize replacement');
+  assert.deepEqual(await readGameSave(), before);
+  assert.equal(await stored(), backup, 'Browsing and cancellation leave the recovery copy alone');
+  await showSetting(8108);
+  await click('setting-8108');
+  await click('setting-8109');
+  await click('gameStart');
+  const applied = await readGameSave();
+  assert.deepEqual(applied.state.queue, before.state.queue);
+  assert.equal(applied.state.rng, before.state.rng);
+  assert(applied.state.rules.science && applied.state.rules.chooseNext);
+  await settingsPage('current/game');
+  await check("document.querySelectorAll('#gameEditors select').length === 3", 'Three authorized Science slots');
+  await resize(320, 568);
+  await screenshot('science320');
+  await check("document.querySelector('#controls').scrollWidth<=document.querySelector('#controls').clientWidth+1", 'Science controls fit portrait');
+  await set('gameEdit-held', 2, 'change');
+  await confirmAction('#preferences [data-close]', false, 'Discard');
+  await click('gameSet-held');
+  assert.equal((await readGameSave()).state.held, 2);
+  const next = before.state.queue[1] === 2 ? 1 : 2;
+  await set('gameEdit-next', next, 'change');
+  await click('gameSet-next');
+  assert.equal((await readGameSave()).state.queue[1], next);
+  const build = before.state.queue[0] === 2 ? 1 : 2;
+  await set('gameEdit-current', build, 'change');
+  await click('gameSet-current');
+  assert.equal((await readGameSave()).state.queue[0], build);
+  await tap('#preferences [data-close]');
+  for (let n = 0; n < 4; n++) await click('gameUndo');
+  assert.deepEqual(await readGameSave(), before, 'One undo per replacement and one for the live rules');
+  await resize(568, 320);
+  await settingsPage('rules');
+  await click('rule-new');
+  await tap('#controls [data-route="rules/geometry"]');
+  await check(`document.querySelector('#preferences .scroll').clientHeight>45 &&
+    document.querySelector('#controls').scrollWidth<=document.querySelector('#controls').clientWidth+1 &&
+    (${onScreen})(document.querySelector('#gameStart'))`, 'Rule navigation and actions fit landscape');
+  await screenshot('rulesLandscape');
+  await tap('#preferences [data-close]');
+  await resize(1440, 900);
+  console.log('PASS: rule drafts, guards, shared search, pending edits, live Apply, For Science and undo');
+}
+
 async function testGame() {
   await wait("document.querySelectorAll('#gameMap .slot').length === 80", 'sparse game on the Pages route');
   await check(
@@ -1476,34 +1590,37 @@ async function testGame() {
   await testSettingsBrowser();
   await testGameHud();
   await testGameBulkGrid();
+  await testRuleWorkflow();
   await chord('KeyH');
   await check("document.querySelector('#gameHold').disabled", 'Hold is used');
   await press('KeyZ', true, 2);
   await press('KeyZ', false, 2);
   assert.deepEqual(await positions('moving'), active);
   await check("!document.querySelector('#gameHold').disabled", 'Undo restores Hold');
-  await click('gameNew');
+  await showSetting(8101);
   await check(`[...document.querySelectorAll('#gamePool input:checked')].map(el=>el.value).join()==='1,2,10,11,7,8,9' &&
-    document.querySelectorAll('#gamePool input').length===8 && !document.querySelector('#gameEitherScrew').checked`,
+    document.querySelectorAll('#gamePool input').length===8 && !document.querySelector('#setting-8106').checked`,
     'Seven default draws and one optional I');
   await click('gameNone');
   await check(
     `document.querySelector('#gameStart').disabled && document.querySelector('#gamePool input[value="12"]').disabled &&
-    document.querySelector('#gameEitherScrew').disabled`, 'Empty bag, screws and Extrinsic I are disabled',
+    document.querySelector('#setting-8106').disabled`, 'Empty bag, screws and Extrinsic I are disabled',
   );
   await click('gamePractice');
-  await tap('#gameSetup footer [data-close]');
+  await confirmAction('#gameDraftCancel', true, 'Discard');
+  await check("document.querySelector('#controls').dataset.route===''",'Cancel returns to Home');
+  await tap('#preferences [data-close]');
   assert.deepEqual(await positions('moving'), active, 'Cancelled draft preserves Active');
-  await click('gameNew');
+  await showSetting(8101);
   await click('gameNone');
   await tap('#gamePool input[value="10"]');
   await tap('#gamePool input[value="9"]');
-  await set('gameSeed', 15);
-  await click('gameEitherScrew');
+  await set('setting-8104', 15);
+  await click('setting-8106');
   await screenshot('screwSetup');
   await resize(320, 740);
-  await check(`document.querySelector('#gameSetup .scroll').scrollWidth<=document.querySelector('#gameSetup .scroll').clientWidth &&
-    document.querySelector('[data-rule-id="8106"]').title.includes('8106')`, 'Either-hand setup fits at 320 px');
+  await check(`document.querySelector('#preferences .scroll').scrollWidth<=document.querySelector('#preferences .scroll').clientWidth &&
+    document.querySelector('label[for=setting-8106] .sid').title.includes('8106')`, 'Either-hand setup fits at 320 px');
   await screenshot('screwSetupCompact');
   await click('gameStart');
   await check(`document.querySelector('#gameCurrent').textContent.includes('Either screw') &&
@@ -1531,8 +1648,8 @@ async function testGame() {
     document.querySelector('#gameMessage').textContent.includes('J/L')`, 'Hook in the screw crook locks on turn six');
   await wait("!document.querySelector('#gameBoards [aria-busy], #gameBoards .retryFrame')", 'Screw and hook rendered');
   await screenshot('screwCrook');
-  await click('gameNew');
-  await check("document.querySelector('#gameEitherScrew').checked", 'Either screw hand remains selected');
+  await showSetting(8101);
+  await check("document.querySelector('#setting-8106').checked", 'Either screw hand remains selected');
   await click('gameDefaults');
   await click('gamePractice');
   await click('gameStart');
@@ -1546,10 +1663,10 @@ async function testGame() {
   const fitsWidth = 'document.documentElement.scrollWidth <= innerWidth';
   await check(fitsWidth, 'Game fits at 320 px');
   await screenshot('gameCompact');
-  await click('gameNew');
-  await check("document.querySelector('#gameSetup .scroll').scrollWidth <= document.querySelector('#gameSetup .scroll').clientWidth",
+  await showSetting(8101);
+  await check("document.querySelector('#preferences .scroll').scrollWidth <= document.querySelector('#preferences .scroll').clientWidth",
     'New game fits at 320 px');
-  await close('gameSetup');
+  await tap('#preferences [data-close]');
   await resize(1440, 900);
   const count = await evaluate(`(() => {
     const ids = new Set();
@@ -1613,11 +1730,22 @@ async function testGame() {
   await screenshot('gameOver');
 
   // A one-ticket bag and seed 307 give the ordered T used by the offline study.
-  await click('gameAgain');
-  await set('gameRule', 'extrinsic', 'change');
+  await confirmAction('#gameAgain', false, 'Restart');
+  await showSetting(8102);
+  await check("document.querySelector('#gameStart').disabled && document.querySelector('#gameRuleError').textContent.includes('ended')", 'Live edits locked at top-out');
+  await tap('#preferences [data-close]');
+  const ended = await readGameSave();
+  await confirmAction('#gameAgain', true, 'Restart');
+  const restarted = await readGameSave();
+  assert.deepEqual(restarted.state.rules, ended.state.rules);
+  assert.equal(restarted.state.score, 0);
+  assert.equal(restarted.state.over, false);
+  await check("document.querySelector('#gameUndo').disabled && document.querySelector('#gameAgain').hidden", 'Confirmed restart resets an ended game');
+  await showSetting(8101);
+  await set('setting-8101', 'extrinsic');
   await click('gameNone');
   await tap('#gamePool input[value="2"]');
-  await set('gameSeed', 307);
+  await set('setting-8104', 307);
   await click('gameStart');
   await turn(1, 3, 5);
   await turn(4, 1, 3);
@@ -1627,6 +1755,11 @@ async function testGame() {
   await check("!document.querySelector('#gameChoose').hidden", 'A tie still allows turns');
   await editSetting(7025);
   await click('gameChoose');
+  const pendingGame = await readGameSave();
+  await showSetting(8108);
+  await check("document.querySelector('#gameStart').disabled && document.querySelector('#gameRuleError').textContent.includes('placement')", 'Pending choices block live edits');
+  await tap('#preferences [data-close]');
+  assert.deepEqual(await readGameSave(), pendingGame);
   await checkGameHud('Queue stays visible during a compact placement choice');
   await check(`(${onScreen})(document.querySelector('#gameConfirm'))`, 'Compact HUD keeps placement actions accessible');
   await editSetting(7025);
@@ -2325,6 +2458,14 @@ try {
   await close('picker');
   await testShapeRules();
   await testPainterTargets();
+  const savedGame = await readGameSave();
+  await call('Page.navigate', { url: base + '?direct=paint#paint' });
+  await wait("location.search==='?direct=paint' && !!document.querySelector('#painter .scene')", 'Direct Painter entry');
+  await showSetting(8123);
+  await check("document.querySelector('.ruleReference.match')?.textContent.includes('8123') && !document.querySelector('#gameStart, #gameMap .slot, #boards .viewport')",
+    'Other modes can inspect game rules without initializing Game or packings');
+  await tap('#preferences [data-close]');
+  assert.deepEqual(await readGameSave(), savedGame);
   assert.deepEqual(errors, []);
   console.log('PASS: controls, persistent settings, worker, history and responsive boards');
 } finally {

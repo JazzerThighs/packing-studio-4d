@@ -19,7 +19,7 @@ Open the gear in the top bar from any workspace. Home links directly to the visi
 
 At 900 px and wider, drag the Settings title bar or focus the title and use the arrow keys. Hold Shift for larger steps. Double-click the title to return to the starting position. Hide the sidebar for more room. The puzzle stays clear and shows live changes behind the panel. The panel remembers its position until you reload the page.
 
-You can change another workspace’s preferences without opening its puzzle. **Current puzzle** edits the open board or painting. **Game rules** links to the existing setup and live editors in Stack It Up. Packing filters stay with **Choose packing** and **Pieces**. The **Turn** and **Orbit** buttons switch tools temporarily. Set your preferred drag behavior under **Controls & camera**.
+You can change another workspace’s preferences without opening its puzzle. **Current puzzle** edits the open board, painting or game. Browse **Game rules** from anywhere. Open Stack It Up to apply changes or start a new game. Packing filters stay with **Choose packing** and **Pieces**. The **Turn** and **Orbit** buttons switch tools temporarily. Set your preferred drag behavior under **Controls & camera**.
 
 ## Paint a packing
 
@@ -56,10 +56,11 @@ Open **Settings → Viewport & interface → Game → Fields and feedback** to s
 - **Layers** shows each position once. The default XY sheets run across Z and up W. Change the sheet plane in Settings. A striped circle marks an overlap. On this map, **1–6** turn in button order.
 - Choose X, Y, Z or W, select a signed layer or Middle, then turn in one of three planes. **Wide** includes the middle layer. Hover over a turn to preview its destinations. Arrow keys select the axis and layer. The virtual buttons include turns that the physical puzzle cannot perform.
 - **Hold** or **Shift + H** swaps once per placement. Plain **H** also works outside RKT. **Ctrl/Cmd + Z** undoes turns and Hold back to the last lock. On a new deal, a sole fit locks automatically if all released groups can settle with it. A blocked fit stays playable.
-- **New game** selects geometry, bag, priority, automatic chooser and an optional reproducible seed. The seven default draws are O, T, J/L, S/Z, Branch, right screw and left screw. J/L and S/Z each accept both orientations and share one color and model per pair. The optional I requires Intrinsic or Unfoldable geometry.
+- **Restart** asks before replacing your progress. It keeps the current rules and bag and draws a fresh seed. The same shortcut appears at top-out unless you disable setting 7022.
+- **Settings → Game rules → New game** opens a draft. Use **Geometry and bag** to choose the geometry, pieces and optional seed. Use **Placement and practice** to change priority and the automatic chooser. **Save current game** downloads a copy before you replace it. **Start** commits the new rules and remembers the bag for each geometry. The seven default draws are O, T, J/L, S/Z, Branch, right screw and left screw. J/L and S/Z each accept both orientations and share one color and model per pair. The optional I requires Intrinsic or Unfoldable geometry.
 - **Allow either screw hand** (setting 8106) lets you build either hand on a screw draw. It starts off. Each checked screw adds one draw per bag. Check just one screw with this option on for a single unrestricted screw per bag. The Stack records which hand you built.
 
-For a short example, choose **New game → Set up I practice → Start**. Make **−Y ZW+**, **Middle Y ZW−**, then **+W YZ+**. The middle turn moves the 1C units relative to Stack. The I crosses a seam and scores 100. This preset uses Intrinsic geometry, only I and seed 307.
+For a short example, choose **Settings → Game rules → New game → Geometry and bag → Set up I practice → Start**. Make **−Y ZW+**, **Middle Y ZW−**, then **+W YZ+**. The middle turn moves the 1C units relative to Stack. The I crosses a seam and scores 100. This preset uses Intrinsic geometry, only I and seed 307.
 
 To try a hook inside a screw, choose **Extrinsic**, **All 4D**, only **J/L** and **Right screw**, and seed **15**. Leave Wide off. Make **+X YW−**, **−W XY+**, **Middle Z YW+** to lock the screw. Then make **−Y XZ+**, **+X YZ+**, **Middle X ZW+**. The hook locks in the crook on turn six. To test either-hand play, swap Right screw for Left screw in the bag and enable **Allow either screw hand**. The same turns work.
 
@@ -69,7 +70,7 @@ In **Physical**, three thin black lines divide the bulk into the two three-unit 
 
 ### Clears and gravity
 
-Open **Game → Live rules → Clears and gravity** to change the current game, or use **New game** to start over. By default a full outer cell clears at 27 units and a middle slice clears at 26. **Outer shells** lets a cell clear with just its 26 boundary units. A shell also removes its center if occupied. Each completed layer scores once per batch.
+Open **Settings → Game rules → Current game**, then choose **Clears** or **Gravity**. Use **Apply** to commit both pages together. By default a full outer cell clears at 27 units and a middle slice clears at 26. **Outer shells** lets a cell clear with just its 26 boundary units. A shell also removes its center if occupied. Each completed layer scores once per batch.
 
 Each completed layer scores **500 points**. Two intersecting full cells remove 45 units and score 1,000. Only settled Stack units count. After gravity, any newly complete layers clear in another batch.
 
@@ -77,11 +78,11 @@ By default whole layers slide one step toward the last eligible clear, carrying 
 
 ### Release and reconstruction
 
-**New game → Release and reconstruction** controls which sizes move with Active. After a cascade the default gives one random group per cleared layer while eligible groups remain. You can release once per new piece, release everything eligible after a clear, prioritize larger or smaller groups, or sample a random position. Empty and ineligible positions spend that attempt. Hold keeps the released groups and never repeats the draw.
+**Game rules → Release and reconstruction** controls which sizes move with Active. After a cascade the default gives one random group per cleared layer while eligible groups remain. You can release once per new piece, release everything eligible after a clear, prioritize larger or smaller groups, or sample a random position. Empty and ineligible positions spend that attempt. Hold keeps the released groups and never repeats the draw.
 
 Look for **R1**, **R2** and similar labels. Orange marks a group blocking the lock. Move it off the Stack and rebuild it in open positions alongside the new piece. Whole pieces with compatible origins can exchange units. With both shape restrictions on, the result must satisfy both. Original shapes also distinguish three-unit bars from elbows. Turn off **Require connected groups** to allow scattered settlement. On a crowded field with no dispersed deal, choose a pale preview and confirm with **Place here**.
 
-To see release in three turns, select **Set up I practice**, change **Release and reconstruction → Timing** to **One per new piece**, then start. Play **−Y ZW+**, **Middle Y ZW−**, **+W YZ+**. The I scores 100 and immediately becomes R1. Play **−Z XW+** to split it, then undo to restore it.
+To see release in three turns, select **Set up I practice**, change **Release and reconstruction → Release timing** to **One per new piece**, then start. Play **−Y ZW+**, **Middle Y ZW−**, **+W YZ+**. The I scores 100 and immediately becomes R1. Play **−Z XW+** to split it, then undo to restore it.
 
 For a full clear, follow the [eight-placement J/L walkthrough](docs/STACK_IT_UP_PLAN.md#reproduce-a-clear-in-the-rendered-game).
 
@@ -91,11 +92,11 @@ Green buttons show virtual turns that would lock a piece or offer a placement ch
 
 ### Customize a running game
 
-Open **Game → Live rules** between turns. Finish or cancel an open placement choice first. Changing priority or switching every-turn gravity on or off can re-deal Active. Geometry, screw policy, bag and board size stay fixed until **New game**.
+Open **Settings → Game rules → Current game** between turns. Finish or cancel an open placement choice first. Changes stay in the draft across rule pages. Apply them together, or use **Cancel** to discard them. If you leave the draft or switch to **New game** with changes pending, Settings asks before discarding them. Changing priority or switching every-turn gravity on or off can re-deal Active. Geometry, screw policy, bag and board size stay fixed until **New game**.
 
-- **For Science** enables Undo across subsequent locks, up to 100 commands. Apply it and reopen **Game** to change Build, replace or empty Hold, or edit the first preview with **Choose the next piece** enabled. Editing Build deals new Active units. Editing Hold keeps its use limit.
+- **Placement and practice → For Science** enables Undo across subsequent locks, up to 100 commands. Apply it, then open **Settings → Current puzzle → For Science**. Select a piece and press **Set Build** or **Set Hold**. Hold also accepts **Empty**. Enable **Choose next piece** to edit the first preview with **Set Next**. Editing Build deals new Active units. Editing Hold keeps its use limit.
 - **Classic release rules** lets you free broken fragments for one placement per clear, rebuild whole pieces, select groups by size, or release single units. A white square marks a band. A turn must move all or none of its units. With early locking enabled, use **Game → Lock a white group** to settle a ready band. Clears wait for the next normal placement. Disabling Classic keeps moving groups and removes their bands.
-- **New game → Virtual core** adds a fixed 0C position for Extrinsic games. A full middle slice now needs 27 positions, and a shell needs 26. An inset shows 0C in the rendered views. It also appears at the center of Layers. Core placements become available when ordinary fits run out. A single ready fit locks on deal. For multiple fits use **Choose**, preview and **Place here**.
+- **New game → Geometry and bag → Virtual core** adds a fixed 0C position for Extrinsic games. A full middle slice now needs 27 positions, and a shell needs 26. An inset shows 0C in the rendered views. It also appears at the center of Layers. Core placements become available when ordinary fits run out. A single ready fit locks on deal. For multiple fits use **Choose**, preview and **Place here**.
 
 ### Resume, save and share
 
@@ -281,7 +282,7 @@ git push -u origin main
 
 ## Project guide
 
-The [settings migration plan](docs/SETTINGS_MIGRATION_PLAN.md) maps all four workspaces to one paginated Settings menu in the top bar. Packing filters stay with the packing controls.
+The [settings migration plan](docs/SETTINGS_MIGRATION_PLAN.md) lists the menu paths and search IDs for all four workspaces. Packing filters stay with the packing controls.
 
 The [Stack It Up 4D implementation plan](docs/STACK_IT_UP_PLAN.md) tracks game milestones. The [game core](docs/ARCHITECTURE.md#stack-it-up-game-core) handles dealing, turns, locking and history. The [placement study](docs/STACK_IT_UP_PLACEMENTS.md) covers minimum active inventories, relative center turns and how to separate simultaneous matches.
 

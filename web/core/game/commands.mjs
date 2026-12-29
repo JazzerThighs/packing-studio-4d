@@ -137,6 +137,7 @@ export function gameCommand(session, command) {
       return { ...session, pending: { key }, revision: revision + 1, events };
     }
   }
+  if ((type === 'rules' || type === 'replace') && command.revision != null && command.revision !== revision) return session;
   if (type === 'rules') return editRules(session, command.rules);
   if (type === 'replace') return replaceTicket(session, command);
   if (type === 'lockBand') {

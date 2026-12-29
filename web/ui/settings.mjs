@@ -8,6 +8,7 @@ import { signed } from '../core/moves.mjs';
 import { paintColorEditor } from './paint-tools.mjs';
 import { owners, settingsById } from './settings-routes.mjs';
 import { settingsBrowser } from './settings-browser.mjs';
+import { gameSetup, scienceEditor } from './game-setup.mjs';
 
 function element(tag, text, className) {
   const el = document.createElement(tag);
@@ -86,6 +87,11 @@ function make(item, object, change) {
       hex.onkeydown = (e) => { if (e.key === 'Enter') hex.blur(); };
       wrapper.append(hex);
     }
+  } else if (limits === 'seed') {
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.placeholder = 'Random';
+    input.autocomplete = 'off';
   } else if (limits) optionList(input, limits);
   else input.type = 'checkbox';
   if (input.type === 'checkbox') input.checked = value;
@@ -120,7 +126,7 @@ function shapeReference(gaming) {
   return legend;
 }
 
-export function settingsUI({ sources, workspace, position, poseSet, painted, usePainted, painter }) {
+export function settingsUI({ sources, workspace, position, poseSet, painted, usePainted, painter, game }) {
   const controls = $('controls');
   const note = (text) => controls.append(element('p', text, 'settingNote'));
   const state = new Map();
@@ -135,21 +141,23 @@ export function settingsUI({ sources, workspace, position, poseSet, painted, use
       ? (node.profile === 'explorer' ? id === 'explorer' : id === 'solver')
       : node.owner === id;
   }
-  let colorDraft;
-  // Keep game setup isolated until the rule draft pages own Apply and Start.
-  function rule(item) {
-    $('gameNew').click();
-    const help = document.querySelector('[data-rule-id="' + item.id + '"]');
-    const section = help?.closest('details');
-    if (section) section.open = true;
-    help?.focus();
-  }
+  let colorDraft, science;
+  const setup = gameSetup({
+    game: () => workspace() === 'game' ? game() : null,
+    make, close: () => browser.close(), cancel: () => browser.home(),
+  });
   const browser = settingsBrowser({
-    workspace, mount, rule, available, dirty: () => colorDraft?.dirty(),
-    dispose() { colorDraft = null; state.clear(); sources.clear(); },
+    workspace, mount, available,
+    dirty: () => colorDraft?.dirty() || science?.dirty() || setup.dirty(),
+    canLeave(page, item) {
+      if (colorDraft?.dirty() && !confirm('Discard the unapplied color change?')) return false;
+      if (science?.dirty() && !confirm('Discard the unconfirmed piece selections?')) return false;
+      return setup.transition(page, item);
+    },
+    dispose() { colorDraft = science = null; setup.clear(); state.clear(); sources.clear(); },
   });
 
-  function current(node, target) {
+  function current(node, target, choose) {
     if (!available(node)) {
       note('Open ' + (node.owner === 'packing' ? node.profile === 'explorer' ? 'Explorer' : 'A to B Solver'
         : node.owner === 'paint' ? 'Packing Painter' : 'Stack It Up') + ' to edit this puzzle.');
@@ -166,9 +174,8 @@ export function settingsUI({ sources, workspace, position, poseSet, painted, use
         dispose() { colorDraft = null; } };
     }
     if (node.owner === 'game') {
-      note('With For Science enabled, use Game tools to replace Build, Hold or Next.');
-      controls.append(action('Open Game tools', () => { if (browser.close()) $('gameSession').click(); }));
-      return;
+      science = scienceEditor(game(), choose);
+      return { reveal: science.reveal, dispose() { science.dispose(); science = null; } };
     }
     const read = () => position(node.profile);
     const index = node.profile === 'target' ? 1 : 0;
@@ -181,27 +188,8 @@ export function settingsUI({ sources, workspace, position, poseSet, painted, use
 
   function mount(node, target, choose, rebuild) {
     const { owner, profile, route, items } = node;
-    if (route.startsWith('current/')) return current(node, target);
-    if (route === 'rules' || route.startsWith('rules/')) {
-      const active = workspace() === 'game';
-      if (!active) note('Open Stack It Up to edit these rules. Changes to the bag or geometry require a new game.');
-      if (active && route === 'rules') {
-        controls.append(action('New game…', () => { if (browser.close()) $('gameNew').click(); }),
-          action('Current game…', () => {
-            if (!browser.close()) return;
-            $('gameSession').click();
-            $('gameLive').click();
-          }));
-      }
-      for (const item of items) {
-        const b = action(item.label + ' · #' + item.id, () => choose(item));
-        b.disabled = !active;
-        b.className = 'settingsChild';
-        b.classList.toggle('match', target === item);
-        controls.append(b);
-      }
-      return;
-    }
+    if (route.startsWith('current/')) return current(node, target, choose);
+    if (route === 'rules' || route.startsWith('rules/')) return setup.mount(node, target, choose, rebuild);
     if (!owner || !items.length && !route.startsWith('appearance/')) return;
     const source = sources.get(owner);
     const settings = source.settings, style = profile ? settings[profile] : settings;

@@ -255,7 +255,7 @@ export const gameFields = [
   [7010, 'activeGrid', 'Split Active grid', true],
   [7011, 'stackGrid', 'Split Stack grid', true],
   [7021, 'placementGlow', 'Highlight one-turn placements', true],
-  [7022, 'topOutShortcut', 'New game shortcut at top-out', true],
+  [7022, 'topOutShortcut', 'Restart shortcut at top-out', true],
 ];
 export const gameControls = [
   [7012, 'mapPlane', 'Layer map plane', 'XY', { XY: 'XY', XZ: 'XZ', XW: 'XW', YZ: 'YZ', YW: 'YW', ZW: 'ZW' }],

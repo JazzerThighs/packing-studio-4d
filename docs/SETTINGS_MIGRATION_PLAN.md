@@ -1,6 +1,6 @@
 # One Settings menu for Packing Studio 4D
 
-**Status** · In progress. The M1–M3 inventory, save handling, shared browser, controls and nine appearance profiles are in place. Settings links to the existing New game, Live rules and For Science tools pending M4. Local tests cover the browser and storage paths. M5 deployment verification remains open.
+**Status** · Implemented locally. The top-bar gear now owns all preference, rule and document settings. Current game, New game and For Science use the shared browser. Restart uses the committed rules and bag. Packing filters stay in place.
 
 [Navigation](#what-the-player-sees) · [Controls to move](#which-controls-move) · [Page inventory](#page-inventory) · [Game rules](#game-rules) · [Milestones](#implementation-sequence)
 
@@ -101,6 +101,8 @@ Use one set of pages and IDs with a clearly labeled **Current game** or **New ga
 
 ## Implementation sequence
 
+The inventory, browser, profile migration and game editors are implemented. The automated checks cover navigation, mobile layouts, live preview, validation, cancellation, Apply, Start, Restart, replacement and save isolation. Run `npm run check` in the deployment environment before publishing.
+
 Each milestone has an exit condition. Keep existing controls working until their replacement is ready. Remove the corresponding legacy bindings in the same change.
 
 ### M1 · Inventory and data access
@@ -123,7 +125,7 @@ Opening, searching and paging must work from a direct Game or Painter launch wit
 
 Build `web/ui/settings-browser.mjs` around `#preferences` in `web/index.html`. Update `web/style.css`, `web/game.css` and `web/painter.css` for the shared header and responsive navigation. Use the 3D app's `setting-hints.js` and `setting-default.js` as references.
 
-- Search all branches by title, path, label, key, option text, aliases and exact ID. Accept three to five digits, including `123`, `#7024` and `sid 12054`. Require all words, ignore case, show result counts and include the full scope on each hit. Route shared rule hits to the active draft and setup-only hits to New game, honoring the discard guard.
+- Search all branches by title, path, label, key, option text, aliases and exact ID. Accept three to five digits, including `123`, `#7024` and `sid 12054`. Require all words, ignore case, show result counts and include the full scope on each hit. Route shared rule hits to the active draft and setup-only hits to New game, honoring the discard guard. Shared hits default to Current game when no draft is open.
 - Mount only the selected page. Open a result at its actual control. Explain unmet prerequisites and link to the controlling field. Keep the existing **(?)** ID lookup accessible by keyboard, touch and hover.
 - Show the focused setting's published default. Reset one field through its normal handler, including Alt+Backspace when focus is on an eligible control. Name the scope of profile, shared and graphics resets. Preserve each existing reset's reach and require confirmation for broad resets. Never reset packing filters, rules, bags or painted document colors through a graphics reset.
 

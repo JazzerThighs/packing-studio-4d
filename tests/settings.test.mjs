@@ -7,6 +7,9 @@ import {
 } from '../dist/ui/startup-defaults.mjs';
 import { painterCommon, painterKeys, painterSections } from '../dist/ui/painter-settings.mjs';
 import { queueIds } from '../dist/core/game/pieces.mjs';
+import { gameCommand, newGame } from '../dist/core/game/commands.mjs';
+import { gameFile, readGame } from '../dist/core/game/session.mjs';
+import { liveBlock, ruleDraft, ruleDependency } from '../dist/ui/game-rule-draft.mjs';
 import { entries, pages, searchSettings, settingsById } from '../dist/ui/settings-routes.mjs';
 import { settingsSources } from '../dist/ui/settings-sources.mjs';
 import { format, storageKey, fresh, restore } from '../dist/core/workspace.mjs';
@@ -58,7 +61,7 @@ test('every static field, generated slot and rule has one setting ID and one own
     assert.equal(item.key, key);
     assert.equal(item.profile, profile);
     assert(pages.get(item.route).items.includes(item));
-    if (item.commit !== 'rule') assert.notEqual(item.defaultValue, undefined, 'default of ' + id);
+    assert.notEqual(item.defaultValue, undefined, 'default of ' + id);
   }
   assert(!entries.some((item) => ['filter', 'shapeRule', 'ranges', 'shapeLocks'].includes(item.key)));
 });
@@ -191,4 +194,117 @@ test('a second tab, unreadable storage, or unknown versions never overwrite a sa
   assert(!sources.change('packing', null, 'quality'));
   assert.equal(calls.length, 0);
   assert(errors.length >= 2);
+});
+
+const rule = (id) => settingsById.get(id);
+test('all rule IDs read the reducer defaults and live changes leave setup-only values fixed', () => {
+  const game = newGame({ seed: 123 });
+  const draft = ruleDraft('current', game);
+  for (const item of entries.filter((item) => item.commit === 'rule')) {
+    assert.deepEqual(draft.read(item), item.defaultValue, item.label);
+    if (!item.setup) continue;
+    assert(ruleDependency(item, draft).locked);
+    draft.write(item, !item.defaultValue);
+    assert.deepEqual(draft.read(item), item.defaultValue);
+  }
+  draft.practice();
+  draft.setPool([]);
+  assert(!draft.dirty());
+  assert.deepEqual(draft.options(), game.state.rules);
+  assert.deepEqual(searchSettings('weighted by group size').map((x) => x.id), [8158]);
+  assert.equal(searchSettings('hold for science')[0].key, 'held');
+});
+
+test('geometry drafts remember legal bags, validate the entire form and leave game and preferences untouched', () => {
+  const game = newGame({ seed: 24 });
+  const remembered = { intrinsic: [12, 10], unfoldable: [1, 12] };
+  const saved = structuredClone({ game, remembered });
+  const draft = ruleDraft('new', game, remembered);
+  assert.equal(draft.validate(), undefined);
+  for (const seed of ['-1', '2.3', 'abc', '1e2', '4294967296']) {
+    draft.write(rule(8104), seed);
+    assert.equal(draft.validate().id, 8104);
+    assert.throws(() => draft.options());
+  }
+  for (const seed of ['0', '4294967295', '']) {
+    draft.write(rule(8104), seed);
+    assert.equal(draft.options().seed, seed ? Number(seed) : undefined);
+  }
+  draft.write(rule(8107), true);
+  draft.write(rule(8101), 'intrinsic');
+  assert(!draft.rules.virtualCore);
+  assert.deepEqual(draft.rules.pool, [12, 10]);
+  draft.write(rule(8011), false);
+  draft.write(rule(8101), 'unfoldable');
+  assert.deepEqual(draft.rules.pool, [1, 12]);
+  draft.write(rule(8101), 'extrinsic');
+  assert(draft.rules.virtualCore, 'Returning to Extrinsic restores its core setting');
+  draft.write(rule(8105), true);
+  assert(!draft.rules.pool.includes(12));
+  draft.setPool([]);
+  assert.equal(draft.validate().id, 8002);
+  draft.write(rule(8101), 'intrinsic');
+  assert.deepEqual(draft.rules.pool, [12]);
+  draft.practice();
+  const practice = draft.options();
+  assert.equal(practice.seed, 307);
+  assert.deepEqual(draft.savedBags(), { intrinsic: [12], unfoldable: [1, 12] });
+  assert.deepEqual({ game, remembered }, saved);
+  const started = newGame(practice);
+  assert.deepEqual(readGame(gameFile(started)).state, started.state);
+});
+
+test('clear, gravity, release and Classic dependencies follow edits across pages', () => {
+  const draft = ruleDraft('new', newGame({ seed: 307 }));
+  const set = (id, value) => draft.write(rule(id), value);
+  const needs = (id) => ruleDependency(rule(id), draft)?.target;
+  assert.equal(needs(8113), 8107);
+  set(8110, false);
+  set(8112, false);
+  assert.equal(draft.validate().id, 8110);
+  assert.equal(needs(8122), 8112);
+  set(8107, true);
+  set(8114, true);
+  assert(draft.read(rule(8112)));
+  assert.equal(needs(8112), 8113);
+  assert.equal(needs(8122), undefined);
+  set(8124, 'turn');
+  assert(draft.redeals());
+  set(8120, false);
+  assert(!draft.redeals());
+  assert.equal(needs(8123), 8120);
+  for (let i = 8131; i <= 8134; i++) set(i, false);
+  assert.equal(draft.validate().id, 8131);
+  set(8150, true);
+  assert.equal(needs(8130), 8150);
+  assert.equal(draft.validate(), undefined);
+  assert.equal(needs(8152), 8151);
+  set(8151, true);
+  set(8152, true);
+  assert.equal(needs(8154), undefined);
+  set(8159, true);
+  assert.equal(needs(8160), 8159);
+  assert.equal(needs(8141), 8159);
+  assert.equal(needs(8109), 8108);
+  set(8108, true);
+  assert.equal(needs(8109), undefined);
+});
+
+test('live Apply and piece replacement protect the revision, queue and random stream', () => {
+  const game = newGame({ seed: 234 });
+  const draft = ruleDraft('current', game);
+  draft.write(rule(8108), true);
+  const applied = gameCommand(game, { type: 'rules', rules: draft.options(), revision: draft.revision });
+  assert.equal(applied.revision, game.revision + 1);
+  assert.equal(gameCommand(applied, { type: 'rules', rules: game.state.rules, revision: draft.revision }), applied);
+  assert.equal(gameCommand(applied, { type: 'replace', slot: 'held', id: 1, revision: draft.revision }), applied);
+  assert.equal(gameCommand(applied, { type: 'replace', slot: 'next', id: 1, revision: applied.revision }), applied);
+  assert.equal(applied.state.rng, game.state.rng);
+  assert.deepEqual(applied.state.queue, game.state.queue);
+  assert(liveBlock(applied, draft.revision, false));
+  assert(liveBlock(game, draft.revision, true));
+  assert(liveBlock({ ...game, pending: {} }, draft.revision, false));
+  assert(liveBlock({ ...game, state: { ...game.state, over: true } }, draft.revision, false));
+  assert(!liveBlock(game, draft.revision, false));
+  assert.deepEqual(gameCommand(applied, { type: 'undo' }).state, game.state);
 });
