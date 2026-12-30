@@ -554,7 +554,10 @@ export class Viewport {
         if (u > 0.5) outerHits = nextHits;
       }
     }
-    if (placeLabels) this.labels.position(this.main, groups, outer.hidden ? null : outer, style.cells, active);
+    if (placeLabels) {
+      const badge = this.cubeGrip != null ? this.root.querySelector('#cubeSelection') : null;
+      this.labels.position(this.main, groups, outer.hidden ? null : outer, style.cells, active, badge);
+    }
     present(this.main, this.buffer);
     if (!outer.hidden) present(this.tray, this.trayBuffer);
     this.hits = hits;

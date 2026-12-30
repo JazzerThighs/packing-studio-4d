@@ -273,11 +273,13 @@ async function labelsFit(selector = '.cellLabels') {
     const group=document.querySelector('${selector}');
     const board=group.getBoundingClientRect();
     const tags=[...group.querySelectorAll('button:not([hidden])')];
-    return tags.length===8 && tags.every(b=>{
+    const badge=group.parentElement.querySelector('#cubeSelection:not([hidden])');
+    const targets=badge ? [...tags,badge] : tags;
+    return tags.length===8 && targets.every(b=>{
       const r=b.getBoundingClientRect();
       return r.top>=board.top && r.left>=board.left && r.right<=board.right && r.bottom<=board.bottom &&
         document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===b &&
-        tags.every(other=>{
+        targets.every(other=>{
           const q=other.getBoundingClientRect();
           return other===b || r.right<=q.left || r.left>=q.right || r.bottom<=q.top || r.top>=q.bottom;
         });
@@ -1010,6 +1012,12 @@ async function testSmartcubePlay() {
   await wait(`(${onScreen})(document.getElementById('cubeSelection'))`, 'Mobile selection can be cancelled');
   await labelsFit('#boards .cellLabels');
   await screenshot('smartcube-back320');
+  // Check the bottom row on tall screens and the wider Outer label
+  // above the narrow tray on a medium screen.
+  for (const [width, height] of [[320, 910], [550, 810]]) {
+    await resize(width, height);
+    await labelsFit('#boards .cellLabels');
+  }
   await click('cubeSelection');
   await resize(1440, 900);
   await check(idle, 'Click cancels a selection');

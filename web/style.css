@@ -490,10 +490,12 @@ aside {
   box-shadow: 0 3px 12px #0004;
 }
 #cubeSelection svg { width: 16px; height: 16px; }
+.viewport:has(.cellLabels) #cubeSelection {
+  left: var(--badge-left, 6px);
+  bottom: var(--badge-bottom, 6px);
+}
 @container (max-width: 660px) {
   .viewport:has(.cellLabels) #cubeSelection {
-    bottom: calc(var(--paint-bottom, 0px) + 64px);
-    left: 5px;
     font-size: 12px;
     padding: 3px 6px;
   }

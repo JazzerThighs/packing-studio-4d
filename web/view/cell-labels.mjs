@@ -29,6 +29,32 @@ function placeLabels(centers, slots) {
   return positions;
 }
 
+// Keep the cancel button near the lower left. A wrapped toolbar can
+// switch the labels from rows to columns even at the same window width.
+function placeBadge(badge, layer, obstacles) {
+  const board = layer.getBoundingClientRect();
+  const { width, height } = badge.getBoundingClientRect();
+  const boxes = obstacles.map((el) => el.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+  const gap = 6;
+  const floor = board.bottom - height - gap;
+  let best;
+  // At each possible bottom edge, slide right past occupied intervals.
+  for (const y of [floor, ...boxes.map((box) => box.top - height - gap)]) {
+    if (y < board.top) continue;
+    let x = board.left + gap;
+    for (const box of boxes) {
+      if (box.bottom + gap <= y || box.top >= y + height + gap) continue;
+      if (x + width + gap <= box.left) break;
+      x = Math.max(x, box.right + gap);
+    }
+    if (x + width + gap > board.right) continue;
+    const distance = x - board.left + floor - y;
+    if (!best || distance < best.distance) best = { x, y, distance };
+  }
+  badge.style.setProperty('--badge-left', (best ? best.x - board.left : gap) + 'px');
+  badge.style.setProperty('--badge-bottom', (best ? board.bottom - best.y - height : gap) + 'px');
+}
+
 export class CellLabels {
   constructor(root, redraw) {
     this.redraw = redraw;
@@ -79,7 +105,7 @@ export class CellLabels {
     this.redraw();
     return true;
   }
-  position(canvas, groups, tray, colors, active) {
+  position(canvas, groups, tray, colors, active, badge) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     const cx = w / 2,
@@ -109,6 +135,8 @@ export class CellLabels {
     const margin = Math.min(w, h) * 0.105;
     const compact = w < 490 || h < 260 || (w > h && cx - rx - margin < 97);
     const half = compact ? 23 : 46;
+    // The mobile tray can be narrower than the full Outer label.
+    if (tray) traySlot[0] = Math.min(traySlot[0], this.layer.clientWidth - left - half - 4);
     const dx = Math.min(cx + left - half - 6, Math.max(3 * half + 17, rx + margin + half + 5));
     const dy = Math.min(cy - 18, Math.max(58, ry + margin + 14));
     const slots = [];
@@ -156,5 +184,10 @@ export class CellLabels {
       b.style.top = Math.round(p[1] + top) + 'px';
       b.style.setProperty('--cell', colors[i]);
     });
+    if (badge) {
+      const obstacles = this.buttons.filter((button) => !button.hidden);
+      if (tray) obstacles.push(tray);
+      placeBadge(badge, this.layer, obstacles);
+    }
   }
 }
