@@ -476,6 +476,28 @@ aside {
 .viewport + .viewport {
   border-left: 1px solid var(--line);
 }
+#cubeSelection {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(var(--paint-bottom, 0px) + 8px);
+  left: 10px;
+  background: var(--panel);
+  border-color: var(--mint);
+  color: var(--mint);
+  padding: 4px 10px;
+  min-height: 32px;
+  font-size: 13px;
+  box-shadow: 0 3px 12px #0004;
+}
+#cubeSelection svg { width: 16px; height: 16px; }
+@container (max-width: 660px) {
+  .viewport:has(.cellLabels) #cubeSelection {
+    bottom: calc(var(--paint-bottom, 0px) + 64px);
+    left: 5px;
+    font-size: 12px;
+    padding: 3px 6px;
+  }
+}
 .boardLabel {
   font-size: 13px;
   max-width: 96%;
@@ -2149,6 +2171,7 @@ dialog footer {
 #cubeGesture { color: var(--mint); }
 #cubeGesture::first-letter, .gyroSummary strong::first-letter { text-transform: uppercase; }
 .smartcube { margin-bottom: 12px; }
+.settingNote.cubeSpeed { color: var(--mint); font-variant-numeric: tabular-nums; }
 .gyroSummary, .gyroTools, .gyroLayers {
   display: flex;
   gap: 6px 10px;

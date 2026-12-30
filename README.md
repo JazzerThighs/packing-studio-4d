@@ -32,11 +32,17 @@ Open **Settings → Controls & camera → Bluetooth smartcube** from any workspa
 
 **Gyro & gesture monitor** shows raw, calibrated and displayed poses alongside the neutral and gesture zones. Drag the sphere to inspect it, or focus it and use the arrow keys. Leave one layer selected to enlarge it. Open **Live readings and thresholds** to see the measurements behind a turn classification.
 
-**Gesture & gyro tuning** saves your preferences locally for all four workspaces. The defaults allow 125 ms for opposite-face pairs and 250 ms for a wide-turn burst. A pair takes priority. Shorten a window to reduce single-turn latency, or set it to zero to disable that recognizer. Turn-only cubes skip the wide window. The preview uses separate easing for normal motion and gesture returns.
+**Close Settings to play.** Rotate the smartcube to look around. Turn the same face in either direction **once for its cell, twice for Inner, three times for Outer or four times to deselect**. A different face starts a new count. For example, **R, U, U′, U** selects Outer.
+
+A deliberate whole-cube x, y, z or inverse turns the selected cell once relative to the camera. You return to inspection automatically. Tap the selected cell’s badge or press Escape to cancel.
+
+After selecting a cell, make **M, E or S** for its middle layer, in the direction of L, D or F respectively. Reverse the slice for the inverse. Use **4D projection** or enable **Allow all 4D turns in Physical** for all axes and slices. Solver edits Start A. Turn-only devices can select cells and pair slices.
+
+**Gesture & gyro tuning** saves preferences for all four workspaces. Use the live speed readings to set **Minimum gyro move speed** (13018, 120°/s) above casual motion. Set the **Neutral motion cutoff** (13014, 6°/s) near resting speed for drift correction. The default slice window allows 125 ms for opposing reports. The 250 ms wide-turn window applies to diagnostics only. Disable **Control the puzzle with a smartcube** (13017) to use diagnostics alone.
 
 The gear shows an amber dot during setup and a mint dot when ready. The connection stays active across workspaces until you disconnect, leave the page or lose the link. Reconnect manually after a reload. A turn-only cube works without a gyro.
 
-**Input is diagnostic for now.** See the [smartcube controls library](docs/SMARTCUBE_CONTROLS.md) for the event interfaces and tuning IDs. Physical turns and rotations leave the 4D puzzle and camera unchanged. Mouse, keyboard and touch controls stay available. Verified manual addresses can be removed from the local history. The adapter also caches verified addresses by device for automatic detection. Neither is included in puzzle exports.
+See the [implementation plan](docs/SMARTCUBE_IMPLEMENTATION_PLAN.md) for the five layouts and the [controls library](docs/SMARTCUBE_CONTROLS.md) for event interfaces and tuning IDs. Mouse, keyboard and touch controls stay available. Verified manual addresses can be removed from the local history. The adapter also caches verified addresses by device for automatic detection. Neither is included in puzzle exports.
 
 ## Paint a packing
 

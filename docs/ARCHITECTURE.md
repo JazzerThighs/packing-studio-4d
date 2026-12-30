@@ -256,7 +256,7 @@ The [smartcube controls library](SMARTCUBE_CONTROLS.md) exposes immediate calibr
 | `MOVE` | `move` in the calibrated UFR grip, `deviceMove` in decoder notation, `serial`, `capturedAt`, `localTimestamp` and `cubeTimestamp` where available. A null local timestamp indicates a recovered move. |
 | `GYRO` | `pose` relative to neutral in the calibrated grip, `sensorPose` before calibration, optional sensor `velocity` and `capturedAt`. Velocity-only samples have no pose. Quaternions use XYZW order with R along −X, U along +Y and F along −Z. |
 
-`cube-calibration.mjs` accepts the 24 proper rotations of a physical controller. Those axes describe the hand-held cube only. The gesture queue advances an isolated diagnostic grip. It has no connection to board mutation, camera movement or solver playback. Workspace changes discard pending input while keeping the connection and committed grip. The optional visual autocompensation learns its own alignment across the 24 grips.
+`cube-calibration.mjs` accepts the 24 proper rotations of a physical controller. Those axes describe the hand-held cube only. The gesture queue advances an isolated diagnostic grip. A separate [Option 5 controller](SMARTCUBE_IMPLEMENTATION_PLAN.md) reads calibrated events before the wide recognizer. It uses slice pairing and a dedicated camera tracker. The [workspace adapter](../web/ui/smartcube-player.mjs) routes one command through the same edit or game action used by the keyboard. Opening a dialog suspends puzzle control while diagnostics continue. Workspace changes discard pending input while keeping the connection and committed grip. The optional visual autocompensation learns its own alignment across the 24 grips.
 
 ## Pointer controls
 

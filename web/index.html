@@ -942,7 +942,9 @@
             <div id="cubeGesture"></div>
           </div>
         </section>
-        <p class="settingNote">Smartcube input is for testing only. Turns and rotations leave the 4D puzzle unchanged.</p>
+        <p class="settingNote">Close Settings to play. Rotate the cube to look around. Turn the same face once for its cell, twice for Inner, three times for Outer or four times to deselect. Either direction counts. A different face starts over.</p>
+        <p class="settingNote">With a cell selected, rotate the cube a quarter turn or make a middle slice to move once. Tap the cell badge or press Escape to cancel.</p>
+        <p class="settingNote">Use 4D projection or allow all 4D turns in Physical for every axis and slice. Adjust move speed or turn off puzzle control in Gesture &amp; gyro tuning.</p>
         <div id="cubeOptions">
           <details id="cubeAddress">
             <summary>Manual MAC address</summary>
@@ -986,6 +988,7 @@
     <div id="busy" role="status" hidden>
       <span id="searchStatus"></span><button id="cancelSearch">Cancel</button>
     </div>
+    <button id="cubeSelection" hidden data-icon="bluetooth" title="Cancel smartcube selection (Esc)" aria-live="polite"><span></span></button>
     <div id="toast" role="status" hidden></div>
     <script type="module" src="./app.mjs"></script>
   </body>

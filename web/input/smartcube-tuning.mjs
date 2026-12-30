@@ -2,6 +2,14 @@
 // ranges from controls-schema.js. The Studio IDs are independent of 3D saves.
 export const tuningGroups = [
   [
+    'Smartcube puzzle controls',
+    [
+      [13017, 'controlPuzzle', 'Control the puzzle with a smartcube', true],
+      [13018, 'moveSpeed', 'Minimum gyro move speed', 120, [30, 720, 5, '°/s']],
+      [13019, 'moveTolerance', 'Gyro quarter-turn tolerance', 25, [5, 40, 1, '°']],
+    ],
+  ],
+  [
     'Gesture recognition',
     [
       [13002, 'sliceWindow', 'Slice pairing window', 125, [0, 150, 5, ' ms']],

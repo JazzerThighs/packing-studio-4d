@@ -1,6 +1,10 @@
 # Smartcube controls library
 
-The browser app uses the gesture and motion model from Stack It Up 3D revision `95afc3f`. The input modules have no dependency on the 3D engine, a 4D board, browser storage or UI widgets. The Settings preview is the only live destination today. Its face, slice and wide labels describe the physical controller.
+The browser app uses the gesture and motion model from Stack It Up 3D revision `95afc3f`. The input modules have no dependency on the 3D engine, a 4D board, browser storage or UI widgets. The Settings preview describes physical face, slice and wide gestures. [Option 5](SMARTCUBE_IMPLEMENTATION_PLAN.md) consumes the same calibrated reports independently to control the puzzle.
+
+## Live puzzle control
+
+[createCellController](../web/input/cell-controller.mjs) accepts the calibrated stream, an initial grip and callbacks for selection, camera deltas and turns. Call `reset(pose)` at entry and after an interruption. The [player](../web/ui/smartcube-player.mjs) manages this lifecycle. Its [turn adapter](../web/core/smartcube-moves.mjs) maps the camera frame to local axes before delegating to Studio. The raw path preserves a selector immediately followed by a fast rotation, even when the diagnostic preview sees a wide turn.
 
 ## Choosing an input
 
@@ -83,8 +87,11 @@ The [schema](../web/input/smartcube-tuning.mjs) carries the 3D startup values an
 | 13014 | neutralCutoff | 6°/s | 1–90°/s |
 | 13015 | neutralDelay | 0 ms | 0–1,000 ms |
 | 13016 | neutralSpeed | 4× | 0.25–20× |
+| 13017 | controlPuzzle | On | On / off |
+| 13018 | moveSpeed | 120°/s | 30–720°/s |
+| 13019 | moveTolerance | 25° | 5–40° |
 
-Each sensitivity level lowers the required rise by one device level or 100°/s. At level 3 the thresholds are 3 levels and 300°/s. Slice return tolerance affects the preview only. The common autocompensation switch applies to the diagnostic grip across all workspaces.
+Each sensitivity level lowers the required rise by one device level or 100°/s. At level 3 the thresholds are 3 levels and 300°/s. Slice return tolerance affects the preview only. The common autocompensation switch applies to both inspection and the diagnostic grip. Only a selected cell can turn. The minimum move speed uses unsmoothed pose changes, independently of the display speed limit.
 
 ## Verification
 

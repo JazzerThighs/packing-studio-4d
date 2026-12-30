@@ -1,6 +1,7 @@
 import { $, mountIcons } from './icons.mjs';
 import { identity, axisAngle, multiply } from '../input/cube-math.mjs';
 import { tuningGroups } from '../input/smartcube-tuning.mjs';
+import { motionSample } from '../input/cell-controller.mjs';
 import { mountGyroMonitor } from './gyro-monitor.mjs';
 
 const historyKey = 'packing-studio-4d.bluetooth.macHistory';
@@ -73,13 +74,33 @@ function angleText(pose) {
   return 'Sensor · ' + Math.round(360 * Math.acos(Math.min(1, Math.abs(pose[3]))) / Math.PI) + '° from neutral';
 }
 
-function editTuning(controls, make, items, processor) {
+function editTuning(controls, make, items, cube) {
+  const processor = cube.controls;
   const values = processor.settings;
   const notes = [
-    'A slice takes priority over a wide turn. Zero disables a pairing window. Larger windows delay single turns.',
+    'Try a quarter turn here. Set the minimum speed above slow hand movements and below your deliberate turns. Tolerance sets how close you must get to 90°. Puzzle input pauses while Settings is open.',
+    'The slice window lets opposite faces pair before a selection or rotation takes effect. Zero disables pairing. Wide turns apply only to the diagnostic preview.',
     'These limits affect the displayed pose only. The detector always reads the original motion.',
-    'Hold still near any of the 24 resting grips to correct drift. A zero zone stops new corrections.',
+    'Hold still near a resting grip to correct drift. Set the cutoff below your move speed. A zero zone stops new corrections.',
   ];
+  const meter = document.createElement('p');
+  meter.className = 'settingNote cubeSpeed';
+  meter.textContent = 'Waiting for calibrated gyro readings';
+  let last, frame, speed = 0, peak = 0, peakTime = 0;
+  const unsubscribe = cube.subscribe((event) => {
+    if (event.type !== 'GYRO' || !event.pose) return;
+    const motion = motionSample(last, event.pose, event.capturedAt);
+    last = motion.reference;
+    speed = motion.speed ?? 0;
+    if (speed >= peak || event.capturedAt - peakTime > 2000) {
+      peak = speed;
+      peakTime = event.capturedAt;
+    }
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = null;
+      meter.textContent = 'Motion ' + Math.round(speed) + '°/s · Peak ' + Math.round(peak) + '°/s';
+    });
+  });
   function change() {
     processor.configure(values);
     try { localStorage.setItem(tuningKey, JSON.stringify(processor.settings)); }
@@ -94,9 +115,11 @@ function editTuning(controls, make, items, processor) {
     note.textContent = notes[i];
     note.className = 'settingNote';
     controls.append(heading, note);
+    if (!i) controls.append(meter);
     for (const [id] of rows) controls.append(make(items.find((item) => item.id === id), values, change));
   }
   return {
+    dispose() { unsubscribe(); cancelAnimationFrame(frame); },
     reveal(item) { $('setting-' + item.id).focus(); },
     reset(item) {
       const input = $('setting-' + item.id);
@@ -124,7 +147,7 @@ export function smartcubePage(cube) {
   });
 
   return function mount(controls, make, node) {
-    if (node.route.endsWith('/tuning')) return editTuning(controls, make, node.items, cube.controls);
+    if (node.route.endsWith('/tuning')) return editTuning(controls, make, node.items, cube);
     if (node.route.endsWith('/monitor')) return mountGyroMonitor(controls, cube);
     const devices = node.items.find((item) => item.key === 'allDevices');
     const page = $('smartcubePage').content.firstElementChild.cloneNode(true);

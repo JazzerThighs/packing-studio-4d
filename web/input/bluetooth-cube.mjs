@@ -10,7 +10,7 @@ const initial = () => ({
 });
 
 // One device per app. watch() is for status changes. subscribe() is a live,
-// non-replaying input stream for a future puzzle controller. Neither path
+// non-replaying input stream for the puzzle controller. Neither path
 // owns a workspace, a camera, an undo stack or a puzzle command queue.
 export function createBluetoothCube(provider = createCubeProvider(), now = () => performance.now(),
   controls = createSmartcubeControls({ now })) {

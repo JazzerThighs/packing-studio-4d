@@ -30,6 +30,7 @@ import { $, icon, optionList, download, mountIcons } from './ui/icons.mjs';
 import { settingsSources } from './ui/settings-sources.mjs';
 import { settingsUI } from './ui/settings.mjs';
 import { createBluetoothCube } from './input/bluetooth-cube.mjs';
+import { smartcubePlayer } from './ui/smartcube-player.mjs';
 import { inspector } from './ui/inspector.mjs';
 import { picker, searchWorker } from './ui/picker.mjs';
 import { explorerDemo } from './ui/demo.mjs';
@@ -345,6 +346,20 @@ function executeTurn({ next, name, action, cell }) {
   commit(b, next, name);
   refresh(old, action);
 }
+const cubePlayer = smartcubePlayer(smartcube, () => {
+  if (inGame) return game.views.cubeTarget();
+  if (painting) return painter.cubeTarget();
+  if (!data || morph || demo.active() || solver.playing()) return;
+  const w = work();
+  if (w.view !== 'model') return;
+  // Start A owns edits even while the user inspects Target B.
+  const sync = paired() && data.settings.sync;
+  return {
+    state: w.boards[0].current, settings: data.settings, blend: w.blend, cam: w.cameras[0],
+    cameras: sync ? w.cameras : [w.cameras[0]], views: sync ? views : [views[0]],
+    execute: executeTurn, save: scheduleSave,
+  };
+}, notify);
 let gripHint = '';
 const keys = keyboard({
   read() {
@@ -540,6 +555,7 @@ function go(id, route = true) {
     history.replaceState(null, '', '#' + $('mode').value);
     return;
   }
+  cubePlayer.cancel();
   smartcube.suspend();
   tool = null;
   stop();

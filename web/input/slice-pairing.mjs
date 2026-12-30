@@ -211,6 +211,9 @@ export function createSlicePairing({
   return {
     clear,
     diagnostics,
+    get pending() {
+      return !!pending;
+    },
     push: (moves, event) => at(event.capturedAt, () => push(moves, event)),
     gyro: (q, velocity, freshPose, time) => at(time, () => gyro(q, velocity, freshPose)),
   };

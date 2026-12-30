@@ -872,8 +872,9 @@ async function testSmartcube() {
   await check("document.getElementById('cubeCount').textContent === '0 turns'", 'No setup turns in the monitor');
   await tap('#preferences [data-close]');
   await wait("!document.getElementById('cubeStatus')", 'Settings listener detached');
-  await evaluate("navigator.bluetooth.turn('R'); navigator.bluetooth.turn('U', -1); navigator.bluetooth.pose(1, 1)");
+  await evaluate("navigator.bluetooth.turn('R'); navigator.bluetooth.turn('U', -1)");
   await click('settings');
+  await evaluate("navigator.bluetooth.pose(1, 1)");
   await wait(`document.getElementById('cubeMoves').textContent === 'R  U′' &&
     document.getElementById('cubeAngle').textContent.includes('90°') && navigator.bluetooth.connected()`,
     'The live stream survives closing and reopening Settings');
@@ -923,6 +924,8 @@ async function testSmartcube() {
     if (workspace !== 'paint') await tap('#preferences [data-close]');
   }
   console.log('PASS: one smartcube session across all four workspaces');
+  await testSmartcubePlay();
+  await settingsPage(route);
   await click('cubeDisconnect');
   await wait("!navigator.bluetooth.connected() && !document.getElementById('cubeConnect').hidden", 'Disconnect releases GATT');
   await showSetting(13001);
@@ -930,6 +933,146 @@ async function testSmartcube() {
   await check("!document.getElementById('setting-13001').checked", 'Reset restores filtered selection');
   await tap('#preferences [data-close]');
   await evaluate("delete navigator.bluetooth");
+}
+async function testSmartcubePlay() {
+  const selected = (cell) =>
+    "document.querySelector('#cubeSelection:not([hidden]) span')?.textContent === '" + cell + " ×'";
+  const idle = "document.getElementById('cubeSelection').hidden";
+  const radio = (code) => evaluate('(() => { const c = navigator.bluetooth; ' + code + ' })()');
+  const face = async (letter, cell) => {
+    await radio("c.turn('" + letter[0] + "'," + (letter.length > 1 ? -1 : 1) + ')');
+    await wait(selected(cell), 'Smartcube selects ' + cell);
+  };
+  const slice = () =>
+    evaluate(`(async () => {
+    navigator.bluetooth.turn('R');
+    await new Promise(resolve => setTimeout(resolve, 18));
+    navigator.bluetooth.turn('L', -1);
+  })()`);
+  await showSetting(13018);
+  await set('setting-13018', 160);
+  await radio('c.pose(1, 1); c.pose(1)');
+  await wait("document.querySelector('.cubeSpeed')?.textContent.includes('Peak')", 'Live gyro tuning');
+  await check(
+    "JSON.parse(localStorage.getItem('packing-studio-4d.bluetooth.controls.v1')).moveSpeed===160",
+    'Smartcube speed is shared across workspaces',
+  );
+  await tap('#settingDefault button');
+  await tap('#preferences [data-close]');
+  await set('mode', 'explorer', 'change');
+  await wait(
+    "document.getElementById('busy').hidden && document.querySelector('#boards .scene')",
+    'Smartcube Explorer ready',
+  );
+  await set('blend', 1000);
+  await click('projection');
+  await click('home');
+  const saved = "JSON.parse(localStorage.getItem('packing-studio-4d.v1'))";
+  const explorer = saved + '.explorer';
+  await delay(300);
+  const original = await evaluate(explorer);
+  const count = "parseInt(document.getElementById('moves').textContent)";
+  const before = await evaluate(count);
+  await radio('c.pose(1, -.25)');
+  await wait(
+    'JSON.stringify(' +
+      explorer +
+      '.cameras[0].hyper)!==' +
+      JSON.stringify(JSON.stringify(original.cameras[0].hyper)),
+    'Unselected gyro orbits the camera',
+  );
+  await click('home');
+  await face('R', 'Right');
+  await face("F'", 'Front');
+  await face('F', 'Inner');
+  await face("F'", 'Outer');
+  await wait("document.querySelector('#boards .cellLabels .highlight')?.dataset.cell === 'Outer'",
+    'Third turn highlights the Outer cell');
+  await radio("c.turn('F')");
+  await wait(idle + " && !document.querySelector('#boards .cellLabels .highlight')",
+    'Fourth turn clears the selection without moving');
+  await face('F', 'Front');
+  await face("F'", 'Inner');
+  await check(count + '===' + before, 'Selectors and inspection leave history untouched');
+  await screenshot('smartcube-inner');
+  await radio('c.pose(1, -.25); c.pose(.75, -1.25)');
+  await wait(idle + ' && ' + count + '===' + (before + 1), 'One gyro turn commits, then releases Inner');
+  await radio('c.pose(.75, -1.25)');
+  await delay(300);
+  const after = await evaluate(explorer);
+  assert.match(after.boards[0].undo.at(-1).action, /−W/);
+  assert.deepEqual(after.cameras[0].hyper, original.cameras[0].hyper);
+  await click('undo');
+  await delay(220);
+  assert.deepEqual((await evaluate(explorer)).boards[0].current, original.boards[0].current);
+  await face('B', 'Back');
+  await resize(320, 640);
+  await wait(`(${onScreen})(document.getElementById('cubeSelection'))`, 'Mobile selection can be cancelled');
+  await labelsFit('#boards .cellLabels');
+  await screenshot('smartcube-back320');
+  await click('cubeSelection');
+  await resize(1440, 900);
+  await check(idle, 'Click cancels a selection');
+  await face('D', 'Down');
+  await chord('Escape');
+  await check(idle, 'Escape cancels a selection');
+  await face('U', 'Up');
+  await slice();
+  await wait(idle + ' && ' + count + '===' + (before + 1), 'Paired reports make one middle turn');
+  await delay(250);
+  assert.match((await evaluate(explorer)).boards[0].undo.at(-1).action, /\+Y .*\[2\]/);
+  await click('undo');
+  await radio("c.turn('R'); document.getElementById('settings').click(); c.pose(1)");
+  await delay(200);
+  await check(idle, 'Opening Settings clears the pending selector');
+  await editSetting(13017);
+  await radio("c.turn('R'); c.pose(1, -1)");
+  await delay(300);
+  await check(idle + ' && ' + count + '===' + before, 'Diagnostic mode suppresses puzzle input');
+  await editSetting(13017);
+  await set('mode', 'solver', 'change');
+  await set('blend', 1000);
+  await click('projection');
+  await delay(250);
+  const boards = saved + '.solver.boards';
+  const endpoints = await evaluate(boards);
+  await radio("c.turn('L'); c.pose(1)");
+  await wait(
+    boards + '[0].moves===' + (endpoints[0].moves + 1),
+    'Immediate gyro during the pairing window turns Start A',
+  );
+  assert.deepEqual((await evaluate(boards))[1], endpoints[1]);
+  await click('undo');
+  await set('mode', 'paint', 'change');
+  await tap('#paintViews [data-view="projection"]');
+  const draft = "JSON.parse(localStorage.getItem('packing-studio-4d.paint.v1'))";
+  const rotation = await evaluate(draft + '.rotation');
+  await face('R', 'Right');
+  await slice();
+  await wait(draft + '.rotation!==' + rotation, 'Painter applies a middle turn to the draft');
+  await click('paintUndo');
+  await check(draft + '.rotation===' + rotation, 'One Painter undo restores the grip');
+  await set('mode', 'game', 'change');
+  // An empty cell is a valid no-op in Game. Use a reproducible T deal
+  // with moving units in the Right cell for the reducer and undo check.
+  await showSetting(8101);
+  await set('setting-8101', 'extrinsic');
+  await click('gameNone');
+  await tap('#gamePool input[value="2"]');
+  await set('setting-8104', 307);
+  await click('gameStart');
+  await click('gameHome');
+  await set('gameBlend', 1000);
+  const gameCount = "Number(document.getElementById('gameMoves').textContent)";
+  const started = await evaluate(gameCount);
+  await face('R', 'Right');
+  await radio('c.pose(1); c.pose(1, -1)');
+  await wait(gameCount + '===' + (started + 1), 'Game handles a smartcube turn through its reducer');
+  await click('gameUndo');
+  await check(gameCount + '===' + started, 'Game undo restores a smartcube turn');
+  await face('F', 'Front');
+  await set('mode', 'paint', 'change');
+  await check(idle, 'Changing workspace clears the old selection');
 }
 async function testPainterTargets() {
   await set('mode', 'paint', 'change');

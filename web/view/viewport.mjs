@@ -489,7 +489,7 @@ export class Viewport {
       items = motion ? motion(u) : pose.items.map((t) => ({ ...t }));
       if (tour?.spinning && motion) options.anchor = pose.items;
     }
-    const active = this.grab?.frame.cell ?? this.grip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
+    const active = this.grab?.frame.cell ?? this.grip ?? this.cubeGrip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
     const face = this.grab ? this.grab.frame.face : active === this.hover ? this.hoverFace : null;
     const groupCells = (list) => cellGroups(view.game ? list.filter((item) => item.layer === 'grid') : list);
     // The idle pulse never changes a cell's footprint or label anchor.

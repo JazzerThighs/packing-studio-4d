@@ -113,13 +113,13 @@ export function gameViews({ read, turn, notify, redraw, settings = gameDefaults(
     panels.push(view);
     return view;
   }
+  const position = () => {
+    const { state } = read();
+    return { board: state.board, rotation: state.rotation, groups: [state.active] };
+  };
   const keys = keyboard({
     notify,
-    read() {
-      const { state } = read();
-      const position = { board: state.board, rotation: state.rotation, groups: [state.active] };
-      return { settings, w: { cameras: [cam], blend, view: 'model', boards: [{ current: position }] } };
-    },
+    read: () => ({ settings, w: { cameras: [cam], blend, view: 'model', boards: [{ current: position() }] } }),
     preview(cell, title) {
       for (const v of panels) v.grip = cell;
       $('gameInspect').textContent = title || inspected;
@@ -270,6 +270,11 @@ export function gameViews({ read, turn, notify, redraw, settings = gameDefaults(
     return keys.handle(e);
   }
   return { update, leave, changed: settingsChanged, home, handle, settings, flush,
+    cubeTarget() {
+      if (!visible || map || frame || blocked()) return;
+      return { state: position(), revision: read().state, settings, cam, blend, views: mounted(),
+        execute: ({ action }) => turn(action), save: saveSoon };
+    },
     get compact() { return game.classList.contains('expanded'); },
     set compact(value) { game.classList.toggle('expanded', value); },
     busy: () => !!frame || mounted().some((v) => v.animation || v.grab || v.drag),

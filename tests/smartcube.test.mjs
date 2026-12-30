@@ -233,7 +233,8 @@ test('gyro neutral requires a fresh reading, supports independent resets and gat
   link.move('D');
   cube.confirmNeutral();
   assert.equal(cube.read().phase, 'neutral');
-  link.pose();
+  // Age this sample on the fixture clock, independent of Node startup time.
+  link.send({ type: 'GYRO', capturedAt: time, quaternion: { x: 0, y: 0, z: 0, w: 1 } });
   time = 2000;
   cube.confirmNeutral();
   assert.equal(cube.read().phase, 'neutral');

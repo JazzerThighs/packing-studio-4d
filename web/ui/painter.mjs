@@ -356,6 +356,11 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
 
   return {
     handle, settings, home, changed, read, edit,
+    cubeTarget() {
+      if (!visible || layers) return;
+      return { state: draft, settings, cam, blend, views: [view],
+        execute: ({ next, action }) => edit(next, selected, undefined, action) };
+    },
     get colors() { return draft.pieceColors; },
     show() {
       visible = true;

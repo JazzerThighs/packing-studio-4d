@@ -1,0 +1,115 @@
+import { $ } from './icons.mjs';
+import { cells } from '../core/moves.mjs';
+import { orbitCamera, smartcubeMove } from '../core/smartcube-moves.mjs';
+import { createCellController } from '../input/cell-controller.mjs';
+
+// A single live controller follows the editable board. The connection and
+// the diagnostic processor continue receiving samples inside Settings.
+export function smartcubePlayer(cube, target, notify) {
+  const badge = $('cubeSelection');
+  let controller, phase, highlighted, armedState;
+  function current() {
+    if (document.hidden || !$('busy').hidden || document.querySelector('dialog[open]')) return;
+    const t = target();
+    if (
+      !t ||
+      !t.views.length ||
+      (t.blend !== 0 && t.blend !== 1) ||
+      t.views.some((v) => v.grab || v.drag || v.grip != null)
+    )
+      return;
+    return t;
+  }
+  function select(cell) {
+    if (highlighted) {
+      highlighted.cubeGrip = null;
+      highlighted.invalidate();
+      highlighted = armedState = null;
+    }
+    badge.hidden = !cell;
+    if (!cell) {
+      // Game unmounts both field panels when leaving the workspace.
+      document.body.append(badge);
+      return;
+    }
+    const t = current();
+    highlighted = t.views[0];
+    armedState = t.revision ?? t.state;
+    highlighted.cubeGrip = cells.indexOf(cell);
+    highlighted.invalidate();
+    badge.querySelector('span').textContent = cell + ' ×';
+    badge.setAttribute('aria-label', 'Cancel smartcube selection of ' + cell);
+    highlighted.root.append(badge);
+  }
+  function cancel() {
+    controller?.reset(cube.read().pose);
+  }
+  function restart() {
+    cancel();
+    controller = null;
+    if (
+      phase !== 'ready' ||
+      !cube.controls.settings.controlPuzzle ||
+      document.hidden ||
+      document.querySelector('dialog[open]')
+    )
+      return;
+    controller = createCellController({
+      settings: cube.controls.settings,
+      grip: cube.controls.diagnostics().neutral.anchor,
+      select,
+      available() {
+        const t = current();
+        return !!t && (!armedState || armedState === (t.revision ?? t.state));
+      },
+      orbit(delta) {
+        const t = current();
+        for (const camera of t.cameras ?? [t.cam]) orbitCamera(camera, t.blend, delta);
+        for (const view of t.views) view.invalidate();
+        t.save?.();
+      },
+      execute(input) {
+        const t = current();
+        const command = smartcubeMove(t, input);
+        if (command.error) return notify(command.error);
+        t.execute(command);
+      },
+    });
+    cancel();
+  }
+  cube.watch((state) => {
+    if (phase === state.phase) return;
+    phase = state.phase;
+    restart();
+  });
+  cube.subscribe((event) => controller?.push(event));
+
+  // Opening a dialog or leaving a page also cancels delayed face and
+  // slice decisions if the device stops sending packets altogether.
+  const dialogs = new MutationObserver(restart);
+  for (const el of document.querySelectorAll('dialog')) dialogs.observe(el, { attributeFilter: ['open'] });
+  dialogs.observe($('busy'), { attributeFilter: ['hidden'] });
+  document.addEventListener('visibilitychange', restart);
+  window.addEventListener('blur', cancel);
+  badge.onclick = cancel;
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!controller?.armed || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (e.key !== 'Tab') cancel();
+    },
+    true,
+  );
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (controller?.armed && !badge.contains(e.target)) cancel();
+    },
+    true,
+  );
+  return { cancel };
+}

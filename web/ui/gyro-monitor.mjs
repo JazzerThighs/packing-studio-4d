@@ -22,6 +22,7 @@ export function mountGyroMonitor(root, cube) {
     'Face mapping',
     'Neutral alignment',
     'Steady hold',
+    'Smartcube move',
     'Quarter-turn endpoint',
     'Motion burst',
     'Pairing windows',
@@ -144,6 +145,7 @@ export function mountGyroMonitor(root, cube) {
         ['U', 'F', 'R'].map((f) => (faces[f] ?? '—') + ' → ' + f).join('   '),
         zone + ' · ' + value(n.error) + '° / ' + c.neutralTolerance + '° · gain ' + c.neutralSpeed + '×',
         value(n.speed) + '°/s / ' + c.neutralCutoff + '°/s cutoff · ' + n.dwell + ' / ' + c.neutralDelay + ' ms',
+        (c.controlPuzzle ? 'Paused in Settings' : 'Off') + ' · ' + c.moveSpeed + '°/s minimum · 90° ±' + c.moveTolerance + '°',
         g.source +
           ' ' +
           label(g.face) +
