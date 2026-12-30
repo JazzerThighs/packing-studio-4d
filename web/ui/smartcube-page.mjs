@@ -89,7 +89,7 @@ function editTuning(controls, make, items, cube) {
   let last, frame, speed = 0, peak = 0, peakTime = 0;
   const unsubscribe = cube.subscribe((event) => {
     if (event.type !== 'GYRO' || !event.pose) return;
-    const motion = motionSample(last, event.pose, event.capturedAt);
+    const motion = motionSample(last, event.pose, event.capturedAt, values.moveSpeed);
     last = motion.reference;
     speed = motion.speed ?? 0;
     if (speed >= peak || event.capturedAt - peakTime > 2000) {

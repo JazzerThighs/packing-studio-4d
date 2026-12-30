@@ -4,11 +4,15 @@ import { createCellController } from '../dist/input/cell-controller.mjs';
 import { smartcubeTuning } from '../dist/input/smartcube-tuning.mjs';
 import { identity, axisAngle, distance, inverse, matrix, multiply } from '../dist/input/cube-math.mjs';
 import { gripRotations } from '../dist/input/cube-calibration.mjs';
-import { camera, basis } from '../dist/view/geometry.mjs';
+import { camera, basis, cellGroups, model, physicalPoint, project, stickerScene, sub3 } from '../dist/view/geometry.mjs';
+import { cellPreview } from '../dist/view/cell-preview.mjs';
+import { shapeExample } from '../dist/core/workspace.mjs';
+import { cells, turns } from '../dist/core/moves.mjs';
+import { defaults } from '../dist/ui/startup-defaults.mjs';
 import { keyboardMove } from '../dist/core/keyboard.mjs';
 import { puzzle } from '../dist/core/geometry.mjs';
 import { gameInput } from '../dist/core/game/turns.mjs';
-import { cameraAxes, orbitCamera, smartcubeMove } from '../dist/core/smartcube-moves.mjs';
+import { cameraAxes, cellPose, orbitCamera, smartcubeMove } from '../dist/core/smartcube-moves.mjs';
 
 const sensor = (axis, degrees) => axisAngle(basis[axis], ((axis === 1 ? -1 : 1) * degrees * Math.PI) / 180);
 const near = (a, b) => assert(distance(a, b) < 1e-6);
@@ -29,6 +33,7 @@ function rig(settings, initial = identity, grip) {
   const timers = new Map(),
     selections = [],
     moves = [],
+    previews = [],
     orbits = [];
   const controller = createCellController({
     settings: { smoothing: false, ...settings },
@@ -42,6 +47,7 @@ function rig(settings, initial = identity, grip) {
     },
     cancelTimer: (key) => timers.delete(key),
     select: (cell) => selections.push(cell),
+    preview: (pose) => previews.push(pose),
     execute: (cmd) => moves.push(cmd),
     orbit: (q) => orbits.push(q),
   });
@@ -62,6 +68,7 @@ function rig(settings, initial = identity, grip) {
     advance,
     selections,
     moves,
+    previews,
     orbits,
     timers,
     block() {
@@ -90,7 +97,7 @@ test('inspection only, switching selectors and repeating the current face in eit
     t.face(move);
     t.advance(150);
   }
-  assert.deepEqual(t.selections, ['Right', 'Front', 'Inner', 'Up', 'Inner', 'Right', 'Inner', 'Outer']);
+  assert.deepEqual(t.selections, ['Right', 'Up', 'Inner', 'Back', 'Inner', 'Right', 'Inner', 'Outer']);
   t.advance(3000);
   assert(t.controller.armed);
   t.pose(sensor(0, 90));
@@ -107,6 +114,7 @@ test('inspection only, switching selectors and repeating the current face in eit
 });
 
 test('each face cycles through its own cell, Inner, Outer and free inspection', () => {
+  const afterX = { L: 'Left', R: 'Right', U: 'Back', D: 'Front', F: 'Up', B: 'Down' };
   for (const face of 'LRUDFB') {
     const t = rig();
     for (const move of [face, face + "'", face]) {
@@ -123,7 +131,7 @@ test('each face cycles through its own cell, Inner, Outer and free inspection', 
     assert.equal(t.orbits.length, 1);
     t.face(face);
     t.advance(150);
-    assert.equal(t.selections.at(-1), faces[face]);
+    assert.equal(t.selections.at(-1), afterX[face]);
   }
 });
 
@@ -134,7 +142,7 @@ test('switching faces, completing a move and cancelling all restart the same-fac
   t.face('U2');
   t.pose(sensor(0, 90));
   t.face('U');
-  assert.equal(t.selections.at(-1), 'Up');
+  assert.equal(t.selections.at(-1), 'Back');
   t.face('U2');
   t.controller.reset(identity);
   t.face('U');
@@ -149,7 +157,8 @@ test('all 48 cell twists work during the pairing window, including after a physi
     for (const axis of [0, 1, 2])
       for (const direction of [1, -1]) {
         const t = rig({}, initial);
-        for (const face of selector) t.face(face);
+        // After y, F is on the left and R is at the front.
+        for (const face of selector) t.face(({ L: 'F', F: 'R', R: 'B', B: 'L' })[face] ?? face);
         t.pose(multiply(sensor(axis, direction * 45), initial), 35);
         t.pose(multiply(sensor(axis, direction * 90), initial), 35);
         t.advance(125);
@@ -162,6 +171,143 @@ test('all 48 cell twists work during the pairing window, including after a physi
         assert.deepEqual(smartcubeMove(view(cmd.next), { ...t.moves[0], direction: -direction }).next, start);
       }
   assert.equal(ids.size, 48);
+});
+
+test('consecutive turns keep their full angle through slow starts, dips and a delayed next selector', () => {
+  const t = rig();
+  let start = identity;
+  for (const [i, cell] of ['Front', 'Up', 'Back', 'Down', 'Front'].entries()) {
+    t.face('F');
+    // A brisk finish after 31 degrees of gradual acceleration. Measuring
+    // from the first fast sample alone sees only 59 degrees.
+    for (const [angle, ms] of [[4, 50], [13, 90], [23, 90], [31, 75], [45, 35], [65, 40], [82, 40], [90, 35]]) {
+      t.pose(multiply(sensor(0, angle), start), ms);
+    }
+    start = multiply(sensor(0, 90), start);
+    // The next face can arrive while the previous slice window is open.
+    if (i === 4) t.advance(130);
+    near(t.previews.at(-1), inverse(sensor(0, 90)));
+    assert.equal(t.selections.filter(Boolean).at(-1), cell);
+  }
+  assert.deepEqual(t.moves, ['Front', 'Up', 'Back', 'Down', 'Front'].map((cell) =>
+    ({ cell, axis: 0, direction: 1, layers: 1 })));
+  assert.deepEqual(t.orbits, []);
+  assert.equal(t.controller.armed, false);
+});
+
+test('detectors and paired slices follow all 24 hand grips, including a core swing before both reports', () => {
+  const normals = ['L', 'U', 'B'], opposite = ['R', 'D', 'F'];
+  for (const q of gripRotations) {
+    const m = matrix(q);
+    for (const axis of [0, 1, 2]) {
+      const column = m.slice(3 * axis, 3 * axis + 3);
+      const held = column.findIndex((v) => Math.abs(v) > 0.5);
+      const sign = Math.sign(column[held]);
+      for (const side of [1, -1]) {
+        const t = rig({}, q);
+        const name = (sign * side > 0 ? normals : opposite)[held];
+        t.face((side > 0 ? normals : opposite)[axis]);
+        t.advance(130);
+        assert.deepEqual(t.selections, [faces[name]]);
+        t.pose(multiply(sensor(held, 90), q));
+        t.face(normals[axis]);
+        t.advance(12);
+        t.face(opposite[axis] + "'");
+        t.advance(250);
+        assert.deepEqual(t.moves, [{
+          cell: faces[name], axis: held, direction: sign * (held === 1 ? -1 : 1), layers: 2,
+        }]);
+        assert.deepEqual(t.orbits, []);
+      }
+    }
+  }
+});
+
+test('selection previews compound hand motion without orbit, including buffered and provisional motion', () => {
+  const t = rig();
+  t.face('U');
+  const tilt = multiply(sensor(2, 26), sensor(0, 30));
+  t.pose(tilt);
+  assert.deepEqual(t.previews, []);
+  t.advance(120);
+  near(t.previews.at(-1), multiply(inverse(sensor(2, 26)), inverse(sensor(0, 30))));
+  t.pose(identity);
+  t.pose(sensor(1, 70));
+  t.pose(sensor(1, 88));
+  near(t.previews.at(-1), sensor(1, 88));
+  assert.deepEqual(t.moves, []);
+  t.controller.reset(sensor(1, 88));
+  t.advance(500);
+  assert.deepEqual([t.moves, t.orbits], [[], []]);
+  assert.deepEqual(t.selections, ['Up', null]);
+});
+
+test('a sparse second quarter uses the configured speed and an actual gap rebases without moving', () => {
+  for (const speed of [120, 180]) {
+    const t = rig({ moveSpeed: speed });
+    t.face('R');
+    t.pose(sensor(2, 90), 40);
+    t.advance(150);
+    t.face('R');
+    t.pose(sensor(2, 180), 572);
+    t.advance(150);
+    assert.equal(t.moves.length, speed === 120 ? 2 : 1);
+    if (speed === 120) t.face('R');
+    t.pose(sensor(2, 270), 1200);
+    near(t.previews.at(-1), identity);
+    t.pose(sensor(2, 360), 80);
+    t.advance(150);
+    assert.equal(t.moves.length, speed === 120 ? 3 : 2);
+    assert.deepEqual(t.orbits, []);
+  }
+});
+
+test('a held partial tilt can finish deliberately without a return to neutral', () => {
+  const t = rig();
+  t.face('B');
+  for (let i = 0; i < 20; i++) t.pose(sensor(0, 40), 100);
+  near(t.previews.at(-1), inverse(sensor(0, 40)));
+  assert.deepEqual(t.moves, []);
+  for (const angle of [47, 57, 70, 84, 90]) t.pose(sensor(0, angle), 35);
+  t.advance(130);
+  assert.deepEqual(t.moves, [{ cell: 'Back', axis: 0, direction: 1, layers: 1 }]);
+  assert.deepEqual(t.orbits, []);
+});
+
+test('mixed axes use the calibrated resting angle for both face assignments and turns', () => {
+  const grip = sensor(2, 35);
+  const t = rig({}, identity, grip);
+  let pose = identity;
+  // Report each viewer rotation back in the tilted device basis.
+  const turn = (face, axis, direction) => {
+    t.face(face);
+    const change = multiply(inverse(grip), multiply(sensor(axis, direction * 90), grip));
+    pose = multiply(change, pose);
+    t.pose(pose, 60);
+    t.advance(140);
+  };
+  turn('U', 0, 1);
+  turn('F', 1, -1);
+  turn('D', 2, 1);
+  turn('D', 2, -1);
+  assert.deepEqual(t.moves, [
+    { cell: 'Up', axis: 0, direction: 1, layers: 1 },
+    { cell: 'Up', axis: 1, direction: -1, layers: 1 },
+    { cell: 'Right', axis: 2, direction: 1, layers: 1 },
+    { cell: 'Down', axis: 2, direction: -1, layers: 1 },
+  ]);
+  assert.deepEqual(t.orbits, []);
+});
+
+test('turns-only connections retain the calibrated faces and can still use a slice', () => {
+  const t = rig({}, null);
+  t.face('F');
+  t.advance(140);
+  t.face('U');
+  t.advance(40);
+  t.face("D'");
+  assert.deepEqual(t.moves, [{ cell: 'Front', axis: 1, direction: -1, layers: 2 }]);
+  assert.deepEqual(t.previews, []);
 });
 
 test('M E S and inverses address all 24 middle permutations, move four 1Cs and leave Stack fixed', () => {
@@ -300,7 +446,10 @@ test('camera orientation is a signed permutation in all 24 grips, including roll
     const m = matrix(q);
     const axes = cameraAxes(cam.hyper);
     assert.equal(new Set(axes.map((x) => x.axis)).size, 3);
-    for (const [screen, { axis, sign }] of axes.entries()) assert(Math.abs(m[axis * 3 + screen] - sign) < 1e-8);
+    for (const [screen, { axis, sign }] of axes.entries()) {
+      assert(Math.abs(m[axis * 3 + screen] - sign) < 1e-8);
+      near(cellPose(axes, axisAngle(basis[screen], 0.64)), axisAngle(basis[axis], sign * 0.64));
+    }
   }
   for (const cam of [camera(), camera(40, 32)]) assert.deepEqual(cameraAxes(cam), cameraAxes(basis));
   const input = { cell: 'Right', axis: 0, direction: 1, layers: 1 };
@@ -346,4 +495,88 @@ test('interruptions cancel pending selectors and pending turns, with no delayed 
   off.pose(sensor(0, 90));
   off.advance(200);
   assert.deepEqual([off.moves, off.selections, off.orbits], [[], [], []]);
+});
+
+const positionsMatch = (items, other) => items.length === other.length &&
+  items.every(({ pos }, k) => Math.hypot(...sub3(pos, other[k].pos)) < 1e-7);
+
+test('physical selection gathers 27 units once, follows a free tilt rigidly and cancels from the drawn pose', () => {
+  const state = shapeExample(), source = model(state);
+  const v = view(state, basis, 0, true);
+  for (const [cell, name] of cells.entries()) {
+    const preview = cellPreview(v, source, cell, 200);
+    const split = !['Left', 'Right', 'Inner'].includes(name);
+    const start = preview.live(0);
+    assert.equal(start.animating, split);
+    assert(positionsMatch(start.motion(), source.items));
+    const partial = preview.live(80).motion();
+    const undo = preview.finish();
+    if (split) {
+      assert(!positionsMatch(partial, source.items));
+      assert(positionsMatch(undo.sample(0).motion(), partial));
+      assert(positionsMatch(undo.sample(1).motion(), source.items));
+    } else assert.equal(undo, null);
+    const gathered = preview.live(280).motion();
+    preview.follow(axisAngle([1, -2, 3], 0.57));
+    const tilted = preview.live(320).motion();
+    const moving = cellGroups(tilted)[cell];
+    const center = moving.find((t) => puzzle.count[t.j] === 1);
+    assert.equal(moving.length, 27);
+    for (const tile of moving) {
+      const relative = sub3(tile.pos, center.pos);
+      assert(Math.hypot(...sub3(relative, project(tile.lattice, center.basis))) < 1e-7);
+    }
+    assert(!positionsMatch(tilted, gathered));
+    assert(positionsMatch(preview.finish().sample(0).motion(), tilted));
+    assert(positionsMatch(preview.finish().sample(1).motion(), source.items));
+    assert(source.items.every((t) => !t.basis));
+    const instant = cellPreview(v, source, cell, 0);
+    assert(positionsMatch(instant.live(0).motion(), gathered));
+    assert.equal(instant.finish(), null);
+  }
+});
+
+test('fast and held physical previews seat at the commanded slots on all scaffolds, including prepared half turns', () => {
+  for (const board of puzzle.boards.keys()) {
+    const state = { ...shapeExample(), board, rotation: board * 7 };
+    const source = model(state);
+    for (const unrestricted of [false, true]) {
+      const v = view(state, basis, 0, unrestricted);
+      for (const [index, cell] of cells.entries()) for (const axis of [0, 1, 2]) for (const direction of [1, -1]) {
+        const command = smartcubeMove(v, { cell, axis, direction, layers: 1 });
+        if (command.error) continue;
+        const preview = cellPreview(v, source, index, 200);
+        const goal = axisAngle(basis[axis], -direction * Math.PI / 2);
+        preview.live(0);
+        preview.follow(goal);
+        // One direction commits during Gather. The other reaches the
+        // endpoint in the player's hands and needs no second rotation.
+        const held = preview.live(direction === 1 ? 80 : 300).motion();
+        const motion = preview.finish(goal, command);
+        const next = command.next;
+        const target = next.groups.flat().map((j) => ({
+          pos: physicalPoint(puzzle.boards[next.board], puzzle.rotations[next.rotation][j]),
+        }));
+        if (motion) assert(positionsMatch(motion.sample(0).motion(), held), 'seamless handoff for ' + command.name);
+        if (direction === -1 && unrestricted) assert((motion?.span ?? 0) <= 1);
+        assert(positionsMatch(motion ? motion.sample(1).motion() : held, target), command.name + ' on ' + board);
+      }
+    }
+  }
+});
+
+test('projected previews match the real 4D turn and +W inset on every signed axis', () => {
+  const state = shapeExample(), source = model(state);
+  const style = { ...defaults().explorer, cull: false };
+  const v = view(state, camera(90, 0));
+  for (const [index, cell] of cells.entries()) for (const axis of [0, 1, 2]) for (const direction of [1, -1]) {
+    const { action } = smartcubeMove(v, { cell, axis, direction, layers: 1 });
+    const preview = cellPreview(v, source, index, 200);
+    preview.follow(axisAngle(basis[axis], -direction * Math.PI / 2));
+    const { motion, u } = preview.live(0);
+    const shown = stickerScene(source, 1, v.cam, style, motion, u);
+    const final = stickerScene(source, 1, v.cam, style, turns[action], 1);
+    assert(positionsMatch(shown.items, final.items));
+    assert(positionsMatch(shown.incoming ?? shown.tray, final.incoming ?? final.tray));
+  }
 });

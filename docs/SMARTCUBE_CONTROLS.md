@@ -4,7 +4,11 @@ The browser app uses the gesture and motion model from Stack It Up 3D revision `
 
 ## Live puzzle control
 
-[createCellController](../web/input/cell-controller.mjs) accepts the calibrated stream, an initial grip and callbacks for selection, camera deltas and turns. Call `reset(pose)` at entry and after an interruption. The [player](../web/ui/smartcube-player.mjs) manages this lifecycle. Its [turn adapter](../web/core/smartcube-moves.mjs) maps the camera frame to local axes before delegating to Studio. The raw path preserves a selector immediately followed by a fast rotation, even when the diagnostic preview sees a wide turn.
+[createCellController](../web/input/cell-controller.mjs) accepts the calibrated stream, an initial grip and callbacks for selection, preview, camera deltas and turns. Call `reset(pose)` at entry and after an interruption. The [player](../web/ui/smartcube-player.mjs) manages this lifecycle. The raw path preserves a selector immediately followed by a fast rotation, even when the diagnostic preview sees a wide turn.
+
+The controller snapshots the hand orientation at the face report. Its `preview(delta, ready)` callback receives a continuous XYZW rotation in viewer axes and a provisional quarter-turn match flag. The [turn adapter](../web/core/smartcube-moves.mjs) applies the same signed camera mapping to this rotation and the final command. `execute(input, endpoint)` runs while the preview is still available. The endpoint is the exact viewer quarter turn for a cell twist and is absent for a paired slice. Only a successful workspace refresh takes over the pose.
+
+The endpoint angle is measured from selection. To pass the speed check the hand must cover at least half the minimum travel at the configured speed over a recent interval. At the default 25° tolerance that means at least 32.5° of progress toward a quarter turn, plus reaching the 65°–115° target zone on the correct axis. The sample gap limit is the greater of 400 ms and the duration of a quarter turn at the configured minimum speed (750 ms by default).
 
 ## Choosing an input
 

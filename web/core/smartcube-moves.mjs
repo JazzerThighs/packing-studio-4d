@@ -31,6 +31,14 @@ export function cameraAxes(camera) {
   });
 }
 
+// Express a live hand quaternion in the same signed axes as a discrete
+// twist. Keep the full rotation, including tilts between two legal axes.
+export function cellPose(axes, pose) {
+  const local = pose.slice();
+  for (const [screen, { axis, sign }] of axes.entries()) local[axis] = sign * pose[screen];
+  return local;
+}
+
 export function orbitCamera(camera, blend, delta) {
   const m = matrix(delta);
   const key = blend ? 'hyper' : 'physical';

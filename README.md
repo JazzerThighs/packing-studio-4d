@@ -32,9 +32,9 @@ Open **Settings → Controls & camera → Bluetooth smartcube** from any workspa
 
 **Gyro & gesture monitor** shows raw, calibrated and displayed poses alongside the neutral and gesture zones. Drag the sphere to inspect it, or focus it and use the arrow keys. Leave one layer selected to enlarge it. Open **Live readings and thresholds** to see the measurements behind a turn classification.
 
-**Close Settings to play.** Rotate the smartcube to look around. Turn the same face in either direction **once for its cell, twice for Inner, three times for Outer or four times to deselect**. A different face starts a new count. For example, **R, U, U′, U** selects Outer.
+**Close Settings to play.** Rotate the smartcube to look around. Turn the same face in either direction **once for its cell, twice for Inner, three times for Outer or four times to deselect**. A different face starts a new count. On gyro cubes the six directions follow your current grip. After an x turn, the face that was at the front is now on top. Turn it to select Up. You can keep playing without returning to the calibration pose.
 
-A deliberate whole-cube x, y, z or inverse turns the selected cell once relative to the camera. You return to inspection automatically. Tap the selected cell’s badge or press Escape to cancel.
+Selection holds the camera still. In Physical, split cells gather into a single 3×3×3 block. Tilt the cube to preview the rotation in either view. With turn rings enabled, the active ring shows the angle. A deliberate whole-cube x, y, z or inverse turns the selected cell once relative to the camera and returns you to inspection. Tap the badge or press Escape to cancel without making a move.
 
 After selecting a cell, make **M, E or S** for its middle layer, in the direction of L, D or F respectively. Reverse the slice for the inverse. Use **4D projection** or enable **Allow all 4D turns in Physical** for all axes and slices. Solver edits Start A. Turn-only devices can select cells and pair slices.
 

@@ -20,12 +20,12 @@ export function smartcubePlayer(cube, target, notify) {
       return;
     return t;
   }
+  function release(animate = true) {
+    highlighted?.releaseCube(animate);
+    highlighted = armedState = null;
+  }
   function select(cell) {
-    if (highlighted) {
-      highlighted.cubeGrip = null;
-      highlighted.invalidate();
-      highlighted = armedState = null;
-    }
+    release();
     badge.hidden = !cell;
     if (!cell) {
       // Game unmounts both field panels when leaving the workspace.
@@ -35,8 +35,7 @@ export function smartcubePlayer(cube, target, notify) {
     const t = current();
     highlighted = t.views[0];
     armedState = t.revision ?? t.state;
-    highlighted.cubeGrip = cells.indexOf(cell);
-    highlighted.invalidate();
+    highlighted.selectCube(cells.indexOf(cell));
     badge.querySelector('span').textContent = cell + ' ×';
     badge.setAttribute('aria-label', 'Cancel smartcube selection of ' + cell);
     highlighted.root.append(badge);
@@ -44,8 +43,12 @@ export function smartcubePlayer(cube, target, notify) {
   function cancel() {
     controller?.reset(cube.read().pose);
   }
-  function restart() {
+  function interrupt() {
+    release(false);
     cancel();
+  }
+  function restart() {
+    interrupt();
     controller = null;
     if (
       phase !== 'ready' ||
@@ -58,6 +61,7 @@ export function smartcubePlayer(cube, target, notify) {
       settings: cube.controls.settings,
       grip: cube.controls.diagnostics().neutral.anchor,
       select,
+      preview: (pose, ready) => highlighted?.followCube(pose, ready),
       available() {
         const t = current();
         return !!t && (!armedState || armedState === (t.revision ?? t.state));
@@ -68,10 +72,14 @@ export function smartcubePlayer(cube, target, notify) {
         for (const view of t.views) view.invalidate();
         t.save?.();
       },
-      execute(input) {
+      execute(input, endpoint) {
         const t = current();
         const command = smartcubeMove(t, input);
         if (command.error) return notify(command.error);
+        // Only a successful synchronous workspace refresh consumes this.
+        // A paired slice uses the ordinary middle-layer animation instead.
+        if (!endpoint) release();
+        else if (highlighted.cubePreview) highlighted.cubePreview.accepted = { endpoint, command };
         t.execute(command);
       },
     });
@@ -90,7 +98,7 @@ export function smartcubePlayer(cube, target, notify) {
   for (const el of document.querySelectorAll('dialog')) dialogs.observe(el, { attributeFilter: ['open'] });
   dialogs.observe($('busy'), { attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', restart);
-  window.addEventListener('blur', cancel);
+  window.addEventListener('blur', interrupt);
   badge.onclick = cancel;
   window.addEventListener(
     'keydown',
@@ -99,17 +107,17 @@ export function smartcubePlayer(cube, target, notify) {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-      }
-      if (e.key !== 'Tab') cancel();
+        cancel();
+      } else if (e.key !== 'Tab') interrupt();
     },
     true,
   );
   document.addEventListener(
     'pointerdown',
     (e) => {
-      if (controller?.armed && !badge.contains(e.target)) cancel();
+      if (controller?.armed && !badge.contains(e.target)) interrupt();
     },
     true,
   );
-  return { cancel };
+  return { cancel: interrupt };
 }

@@ -1,11 +1,15 @@
 import { axisAngle, distance, identity, inverse, multiply } from './cube-math.mjs';
-import { faceMoves, pairedSlice } from './cube-gestures.mjs';
+import { gripRotations } from './cube-calibration.mjs';
+import { correctedFace, faceMoves, pairedSlice } from './cube-gestures.mjs';
 import { createSlicePairing } from './slice-pairing.mjs';
 import { createGyroTracker } from './gyro-tracker.mjs';
 import { smartcubeTuning } from './smartcube-tuning.mjs';
 
 const cells = { L: 'Left', R: 'Right', U: 'Up', D: 'Down', F: 'Front', B: 'Back' };
 const rad = Math.PI / 180;
+// A quiet device can send a whole, still-fast-enough quarter in one
+// report. Keep the normal packet allowance even at high speed settings.
+const sampleGap = (speed) => Math.max(400, 90000 / speed);
 // The sensor's positive axes point left, up and back. Studio uses right,
 // up and front. A clockwise x, y or z is a negative right-handed rotation.
 const viewer = ([x, y, z, w]) => [-x, y, -z, w];
@@ -21,6 +25,23 @@ const quarters = [0, 1, 2].flatMap((axis) =>
   })),
 );
 
+// The calibrated pose maps detector normals into the player's current grip.
+// Snap the entire frame at the face report, never each normal independently.
+// correctedFace takes the inverse transform in the sensor convention.
+function faceFrame(pose) {
+  if (!pose) return identity;
+  const sensor = viewer(pose);
+  let best = identity, error = distance(sensor, identity);
+  for (const q of gripRotations) {
+    const angle = distance(sensor, q);
+    if (angle < error - 1e-9) {
+      best = q;
+      error = angle;
+    }
+  }
+  return inverse(best);
+}
+
 function angularSpeed(a, b, elapsed) {
   return ((distance(a, b) / rad) * 1000) / Math.max(16, elapsed);
 }
@@ -28,9 +49,9 @@ function angularSpeed(a, b, elapsed) {
 // Accumulate high-frequency samples over at least one frame. Timing every
 // 5 ms report as a separate 16 ms motion would understate the player's speed.
 // A whole quarter delivered in a single Bluetooth batch still registers.
-export function motionSample(last, pose, at) {
+export function motionSample(last, pose, at, moveSpeed = 120) {
   const dt = at - last?.at;
-  if (!(dt >= 0 && dt <= 400)) return { reference: { pose, at }, speed: null };
+  if (!(dt >= 0 && dt <= sampleGap(moveSpeed))) return { reference: { pose, at }, speed: null };
   return { reference: dt < 16 ? last : { pose, at }, speed: angularSpeed(last.pose, pose, dt) };
 }
 
@@ -41,6 +62,7 @@ export function createCellController({
   settings: initial,
   grip = identity,
   select,
+  preview = () => {},
   execute,
   orbit,
   available = () => true,
@@ -51,6 +73,8 @@ export function createCellController({
 }) {
   const settings = smartcubeTuning(initial);
   const anchor = viewer(grip);
+  const gap = sampleGap(settings.moveSpeed);
+  const minTravel = (90 - settings.moveTolerance) / 2;
   // Even when the two sliders overlap, move-speed motion cannot teach drift.
   settings.neutralCutoff = Math.min(settings.neutralCutoff, settings.moveSpeed);
   let cell = null,
@@ -59,8 +83,10 @@ export function createCellController({
     latest,
     origin,
     displayed,
-    previous,
-    stroke,
+    frame,
+    home,
+    travel,
+    lastAt,
     candidate,
     timer;
   let buffered = [];
@@ -86,7 +112,7 @@ export function createCellController({
   function clearMotion() {
     landing = undefined;
     cancelTimer(timer);
-    candidate = timer = stroke = previous = undefined;
+    candidate = timer = home = travel = lastAt = undefined;
     camera.suspend(identity);
   }
   function inspect(start = latest) {
@@ -95,7 +121,7 @@ export function createCellController({
     displayed = undefined;
     camera.reset({ kind: 'full', pose: identity, grip: anchor }, identity);
     if (cell) select(null);
-    selector = cell = null;
+    selector = cell = frame = null;
   }
   function look(pose, at) {
     origin ??= pose;
@@ -111,7 +137,10 @@ export function createCellController({
   function commit({ axis, direction, pose }, layers) {
     if (!available()) return reset();
     const target = cell;
-    const endpoint = pose && multiply(multiply(inverse(anchor), pose), multiply(anchor, stroke.pose));
+    const endpoint = pose && multiply(multiply(inverse(anchor), pose), multiply(anchor, home));
+    // The viewport can finish from the last published preview while the
+    // workspace still owns the selected cell. Rejection simply unwinds it.
+    if (target) execute({ cell: target, axis, direction, layers }, pose);
     inspect();
     // A slice's final pose can trail both reports. A quarter may also
     // finish after crossing the tolerance boundary, especially when the
@@ -119,7 +148,6 @@ export function createCellController({
     const tail =
       layers === 2 ? settings.sliceWindow : Math.min(500, (1000 * settings.moveTolerance) / settings.moveSpeed);
     landing = { endpoint, until: now() + tail };
-    if (target) execute({ cell: target, axis, direction, layers });
   }
 
   function resolve({ moves, reports, received }) {
@@ -129,7 +157,9 @@ export function createCellController({
     if (moves.length === 2) {
       // A real slice also rotates the core. Consume both reports and any
       // provisional gyro turn as a single middle-layer operation.
-      const { move } = pairedSlice(...moves);
+      // The core may have moved by the time either detector fires. Both
+      // sides of a slice belong to the grip that armed the selection.
+      const { move } = pairedSlice(...moves.map((m) => correctedFace(m, frame ?? identity)));
       const axis = 'MES'.indexOf(move[0]);
       const direction = (axis === 2 ? 1 : -1) * (move.endsWith("'") ? -1 : 1);
       return commit({ axis, direction }, 2);
@@ -147,36 +177,46 @@ export function createCellController({
       return;
     }
     clearMotion();
-    if (face !== selector) cell = cells[face];
+    const pose = reports[0].poseAtFace;
+    frame = faceFrame(pose && multiply(anchor, pose));
+    if (face !== selector) cell = cells[correctedFace(face, frame)];
     else cell = cell === 'Inner' ? 'Outer' : 'Inner';
     selector = face;
     select(cell);
-    previous = reports[0].poseAtFace && { pose: reports[0].poseAtFace, at: received };
+    rebase(pose, received);
     // The hand may already be rotating while the detector waits for an
     // opposite face. Replay this interval only for a confirmed selector.
-    for (const sample of waiting) if (cell && !candidate) measure(sample);
+    for (const sample of waiting) if (cell) measure(sample);
   }
 
-  function measure(sample) {
-    const { pose, at } = sample;
-    const last = previous;
-    const { reference, speed } = motionSample(last, pose, at);
-    previous = reference;
-    if (speed === null) {
-      stroke = undefined;
-      return;
-    }
-    if (speed >= settings.moveSpeed) stroke ??= last;
-    if (!stroke) return;
-    // Require a sufficiently fast stroke as a whole. A spike at the end
-    // of a slow regrip cannot convert accumulated drift into a move.
-    if (angularSpeed(stroke.pose, pose, at - stroke.at) < settings.moveSpeed) {
-      stroke = undefined;
-      return;
-    }
-    const delta = multiply(multiply(anchor, relative(pose, stroke.pose)), inverse(anchor));
+  function rebase(pose, at) {
+    home = pose;
+    travel = [{ angle: 0, at }];
+    lastAt = at;
+  }
+
+  function measure({ pose, at }) {
+    if (at < lastAt) return;
+    if (!candidate && (!home || at - lastAt > gap)) rebase(pose, at);
+    lastAt = at;
+    const delta = multiply(multiply(anchor, relative(pose, home)), inverse(anchor));
+    if (candidate) return preview(delta, true);
+    // Always show and test the angle from selection. Time the approach
+    // separately: require sustained speed over at least half the minimum
+    // travel. A pause can leave the time window without losing its angle,
+    // and a small final twitch cannot promote a slow regrip.
+    const angle = distance(home, pose) / rad;
+    while (travel.length && at - travel[0].at > gap) travel.shift();
     const turn = quarters.find((q) => distance(delta, q.pose) <= settings.moveTolerance * rad + 1e-9);
-    if (!turn) return;
+    const fast = turn && travel.some((start) => {
+      const gain = angle - start.angle;
+      return gain >= minTravel - 1e-8 && gain * 1000 >= settings.moveSpeed * Math.max(16, at - start.at) - 1e-6;
+    });
+    preview(delta, !!fast);
+    if (!fast) {
+      if (!travel.length || at - travel.at(-1).at >= 16) travel.push({ angle, at });
+      return;
+    }
     candidate = turn;
     // Some cubes deliver the last core sample before either slice face.
     // A pending pair owns the decision until its second report or expiry.
@@ -204,7 +244,7 @@ export function createCellController({
     if (pairing.pending) {
       if (buffered.length < 128) buffered.push({ pose: latest, at });
     } else if (cell) {
-      if (!candidate) measure({ pose: latest, at });
+      measure({ pose: latest, at });
     } else if (
       landing &&
       at <= landing.until &&
