@@ -201,7 +201,11 @@ The cell follows your pointer in **Physical**, **4D projection** and the **+W in
 
 In **Physical**, the section under the pointer chooses the cell. Pin a label or hold a keyboard grip to turn a different cell sharing that cubie. Inner, Left and Right turn about X, Y and Z. Outer turns about X. Up, Down, Front and Back allow half-turns. **Flip + 180°** means the fins will align first. One Undo restores the whole gesture.
 
-Enable **Allow all 4D turns in Physical** for quarter turns in both directions around all three axes of every cell. Under **Settings → Controls & camera**, open **Drag and turns** for **Explorer & Solver** (123), **Game** (7123) or **Painter** (12123). Each defaults to off. This unlocks the drag rings, the Physical buttons and the 3to4++ keyboard, including the layer keys. The clicked-face preference still applies. Virtual turns can move units between separate parts of the physical puzzle.
+Enable **Allow all 4D turns in Physical** for quarter turns in both directions around all three axes of every cell. Under **Settings → Controls & camera**, open **Drag and turns** for **Explorer & Solver** (123), **Game** (7123) or **Painter** (12123). Each defaults to off. This unlocks the drag rings, the Physical buttons and the 3to4++ keyboard, including the layer keys. The clicked-face preference still applies.
+
+For the extra quarter turns, watch the rows gather into a 3×3×3 cell, rotate together, then slide back into the puzzle. Outer gathers three full plates for its Y and Z turns. Automatic playback uses **Turn duration** for each stage.
+
+When you drag one of these turns, the first 30° gather the cell. The next 60° turn it through 90°. You control the speed throughout the drag. The ring measures your gesture, so the green check can appear during the gather. Release to finish the move and seat the rows, or pull back below the snap angle to cancel. The entire turn counts as one move.
 
 The **Turns** tab also includes gyro regrips, rolls, magnets and all 48 directed 4D plane turns. Projected plane names use the displayed coordinate frame before visual projection. An XY+ turn sends (X, Y) to (−Y, X).
 

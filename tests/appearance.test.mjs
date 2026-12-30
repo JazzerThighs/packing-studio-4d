@@ -33,6 +33,7 @@ import {
   spinCamera,
   spin,
   rad,
+  foldedTurnPhase,
   halfTurnPhase,
   camera,
 } from '../dist/view/geometry.mjs';
@@ -41,7 +42,8 @@ import { solidDefaults, solidMesh, solids } from '../dist/view/solids.mjs';
 import { blockSurfaces } from '../dist/view/surfaces.mjs';
 import { tengenMeshes } from '../dist/view/angular.mjs';
 import { enabled, merges } from '../dist/view/outlines.mjs';
-import { hitAt } from '../dist/view/paint.mjs';
+import { foldedTurnView, hitAt } from '../dist/view/paint.mjs';
+import { physicalGameScale } from '../dist/view/game-grid.mjs';
 import { bulkSections, paintBulkGrid } from '../dist/view/bulk-grid.mjs';
 import { pointingCell, turnSurfaces, pickTurn, turnFrame, grabPoint, dragChoice } from '../dist/view/turn-guides.mjs';
 import { dragMotion, dragTurn } from '../dist/view/turn-drag.mjs';
@@ -868,6 +870,116 @@ test('unrestricted physical drag previews land on the same slots as the projecte
         }
       }
     }
+  }
+});
+
+test('unlocked quarters gather rigid strips, turn together and retrace every layout on undo', () => {
+  const source = shapeExample();
+  const close = (a, b) => Math.abs(a - b) < 1e-7;
+  // One direction per plane. Sample its inverse from the landing pose.
+  const extra = turns.filter((t) => !(t.id % 2) &&
+    ((t.axis === 1 || t.axis === 2) || (t.cell === 7 && t.i === 0)));
+  assert.equal(extra.length, 14);
+  for (const board of puzzle.boards.keys()) {
+    const state = { ...source, board, rotation: 0 }, from = model(state);
+    for (const turn of extra) {
+      const next = apply(state, turn.id), to = model(next);
+      const forward = physicalMotion(state, from, to, turn.id);
+      const reverse = physicalMotion(next, to, from, turn.id ^ 1);
+      const moving = cellGroups(from.items)[turn.cell].map((tile) => from.items.indexOf(tile));
+      assert.equal(moving.length, 27);
+      const fixed = from.items.filter((_, k) => !moving.includes(k));
+      const normal = turn.axis === 3 ? 3 - turn.j : turn.axis;
+      const edge = Math.max(...fixed.map((tile) => turn.side * tile.pos[normal])) + 0.5;
+      const center = moving.find((k) => puzzle.count[from.items[k].j] === 1);
+      for (let step = 0; step <= 30; step++) {
+        const u = step / 30, frame = forward(u), back = reverse(1 - u);
+        const label = turn.name + ' on layout ' + board + ' at ' + u;
+        const home = u < 0.5 ? from : to;
+        const strips = new Map();
+        for (const [k, tile] of frame.entries()) {
+          const p = tile.pos;
+          assert(p.every((v, d) => close(v, back[k].pos[d])), label);
+          if (!step || step === 30 || !moving.includes(k))
+            assert(p.every((v, d) => close(v, home.items[k].pos[d])), label);
+          if (!tile.basis) continue;
+          if (step >= 10 && step <= 20) {
+            // Every center follows the same rigid rotation, with clearance
+            // for the full oriented unit cube above the stationary body.
+            const local = puzzle.pts[tile.j].slice(0, 3);
+            if (turn.axis !== 3) local[normal] = turn.side * puzzle.pts[tile.j][3];
+            const delta = project(local, frame[center].basis);
+            assert(p.every((v, d) => close(v - frame[center].pos[d], delta[d])), label);
+            const half = tile.basis.reduce((r, axis) => r + 0.5 * Math.abs(axis[normal]), 0);
+            assert(turn.side * p[normal] - half >= edge - 1e-7, label);
+          } else {
+            // During straight slides, no pair of unit boxes may intersect.
+            for (const other of frame) {
+              if (other === tile) continue;
+              const q = other.pos;
+              assert(Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2])) >= 1 - 1e-7, label);
+            }
+            const slot = home.items[k], [x, , , w] = puzzle.pts[slot.j];
+            if (!x && !w) continue; // The two transverse fin corners dock separately.
+            const key = x + '/' + w;
+            const shift = sub3(p, slot.pos);
+            if (!strips.has(key)) strips.set(key, shift);
+            assert(shift.every((v, d) => close(v, strips.get(key)[d])), label);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('folded grips gather for 30 degrees, then complete the quarter turn in the remaining travel', () => {
+  const state = { ...shapeExample(), rotation: 0, board: 0 };
+  const from = model(state);
+  assert.equal(foldedTurnPhase(0), 0);
+  assert.equal(foldedTurnPhase(15), 1 / 6);
+  assert.equal(foldedTurnPhase(30), 1 / 3);
+  assert.equal(foldedTurnPhase(90), 2 / 3);
+  for (const cell of ['Front', 'Up', 'Outer']) {
+    const { id } = localPlane(cell, 'XZ');
+    const to = model(apply(state, id)), motion = physicalMotion(state, from, to, id);
+    for (const [grip, rotation] of [[12, 0], [28, 0], [30, 0], [45, 14.0625], [60, 45], [75, 75.9375], [90, 90]]) {
+      const items = motion(foldedTurnPhase(grip));
+      const expected = spin(basis[0], 0, 2, rotation * rad);
+      for (const tile of cellGroups(items)[cells.indexOf(cell)])
+        assert(Math.hypot(...sub3(tile.basis[0], expected)) < 1e-7);
+    }
+    for (const cam of [camera(), camera(180, 30)]) {
+      const base = Math.min(450 / 9.35, 400 / 7.45, physicalGameScale(cam, 450, 400, 1));
+      const fit = (u) => foldedTurnView(motion.folded, u, cam, 450, 400, 1, base);
+      assert.equal(fit(0).scale, base);
+      assert.deepEqual(fit(0), fit(1));
+      assert.deepEqual(fit(0.2), fit(0.8));
+      assert.deepEqual(fit(0.2), fit(0.5));
+      for (let step = 0; step <= 60; step++) {
+        const u = step / 60, { scale, offset } = fit(u);
+        for (const item of motion(u)) {
+          const p = project(item.pos, cam);
+          const axes = (item.basis ?? basis).map((v) => project(v, cam));
+          for (const d of [0, 1]) {
+            const half = axes.reduce((r, v) => r + 0.5 * Math.abs(v[d]), 0);
+            assert(Math.abs(p[d] * scale - offset[d]) + half * scale <= (d ? 200 : 225), cell + ' at ' + u);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('folded drags use the latest angle across fast sweeps, reversals and the snap threshold', () => {
+  const controls = { ...defaults(), unrestrictedTurns: true };
+  const view = { state: shapeExample(), style: controls.explorer, controls, cam: { physical: camera(0, 0) } };
+  const frame = turnFrame(view, cells.indexOf('Up'), 'physical');
+  const grab = { frame, controls, scale: 100, local: [1.5, 0, 0] };
+  for (const d of [90, 15, -60, -27, -28, 0, 30, 90]) {
+    const choice = dragTurn(grab, 150 * (Math.cos(d * rad) - 1), -150 * Math.sin(d * rad));
+    assert(Math.abs(choice.u - foldedTurnPhase(Math.abs(d))) < 1e-7);
+    assert.equal(choice.ready, Math.abs(d) >= controls.snapAngle);
+    if (d) assert.equal(choice.direction, Math.sign(d));
   }
 });
 

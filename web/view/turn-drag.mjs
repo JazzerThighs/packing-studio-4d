@@ -1,6 +1,6 @@
 import { apply, turnFromDisplay, turns } from '../core/moves.mjs';
 import { preparedTurn } from '../core/physical-controls.mjs';
-import { model, physicalMotion, halfTurnPhase, halfLift, rad, spin, smooth } from './geometry.mjs';
+import { model, physicalMotion, foldedTurnPhase, halfTurnPhase, halfLift, rad, spin, smooth } from './geometry.mjs';
 import { dragChoice } from './turn-guides.mjs';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -128,8 +128,9 @@ export function dragTurn(grab, dx, dy) {
   const direction = Math.sign(angle) || Math.sign(path.previous) || 1;
   path.previous = angle;
   const amount = Math.abs(angle);
+  const folded = frame.space === 'physical' && typeof ring.positive === 'number';
   const { degrees, u } = ring.half ? halfTurnPhase(amount, ring.setup.length > 0)
-    : { degrees: amount, u: amount / 90 };
+    : { degrees: amount, u: folded ? foldedTurnPhase(amount) : amount / 90 };
   const threshold = ring.half ? controls.halfSnapAngle : controls.snapAngle;
   return {
     axis: ring.axis, cell: frame.cell, direction, action: direction > 0 ? ring.positive : ring.negative,

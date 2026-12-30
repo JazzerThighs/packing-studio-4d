@@ -435,38 +435,120 @@ function blockClearance(item, pivot, axes) {
   };
 }
 
-// A virtual quarter turn can span both ends of the folded puzzle. Rotate
-// in the cell's own XYZ coordinates, interpolating each fragment's offset
-// from that lattice to its actual destination on the scaffold.
-function foldedQuarter(from, to, turn) {
+// A manual quarter turn spends the first 30° gathering. Scrub the
+// eased rotation over the remaining 60° and leave seating for release.
+// The ring and snap threshold still measure the full gesture.
+export function foldedTurnPhase(degrees) {
+  const gather = 30;
+  if (degrees < gather) return degrees / (3 * gather);
+  return (1 + (degrees - gather) / (90 - gather)) / 3;
+}
+
+const stripStops = [0.25, 0.53, 0.85];
+const plateStops = [0.21, 0.43, 0.8];
+const stroke = (t, start, end) => smooth((t - start) / (end - start));
+
+// Up/Down and Front/Back have eight straight strips and a ninth on the
+// fins. Center the fin first, then lift the strips into three W layers.
+// The lone end strip needs one extra lane to pass over its neighbor.
+function gatherStrips(t, pivot, normal, sign) {
+  const [aligned, raised, closed] = stripStops;
+  const center = stroke(t, 0, aligned);
+  const lift = stroke(t, aligned, raised);
+  const close = stroke(t, raised, closed);
+  const seat = stroke(t, closed, 1);
+  const along = 3 - normal;
+  return ({ pos, local }) => {
+    const fin = !local[0] && !local[normal];
+    const end = !local[0] && local[normal] === sign;
+    const p = pos.slice();
+    p[0] = mix(pos[0], pivot[0] + local[0], fin ? center : close);
+    p[normal] = mix(pos[normal], pivot[normal] + local[normal], lift);
+    if (end) p[normal] += sign * (lift - seat);
+    // On the transverse fin the two corners start one step too far out.
+    if (fin) p[along] = mix(pos[along], local[along], close);
+    return p;
+  };
+}
+
+// Outer consists of three YZ plates. Its middle plate starts beyond one
+// of the other two. Clear the fin frame if attached, carry the middle
+// plate over the body, then bring both end plates in together.
+function gatherPlates(t, pivot, normal, outer, trapped) {
+  const [free, raised, level] = plateStops;
+  const out = trapped ? stroke(t, 0, free) * outer : 0;
+  const lift = stroke(t, trapped ? free : 0, raised);
+  const cross = stroke(t, raised, 0.67);
+  // Start the pair once the passing plate is clear of the nearer end.
+  const raise = stroke(t, 0.58, level);
+  const close = stroke(t, level, 1);
+  return ({ pos, local }) => {
+    const p = pos.slice();
+    const middle = !local[0];
+    p[0] = mix(pos[0] + (middle ? out : 0), pivot[0] + local[0], middle ? cross : close);
+    p[normal] += pivot[normal] * (middle ? lift : raise);
+    return p;
+  };
+}
+
+// Assemble, turn as a single cube, then run the same assembly backwards
+// from the destination slots. A returning row can be a departing column.
+// Only the displayed permutation changes which units share the return trip.
+function foldedQuarter(board, from, to, turn) {
   const { axis, side, i } = turn;
   const j = turn.j === 3 ? axis : turn.j;
   const angle = turn.j === 3 ? side * turn.angle : turn.angle;
-  const local = (p) => p.slice(0, 3).map((v, k) => k === axis ? side * p[3] : v);
-  const paths = from.items.map((item, k) => {
-    const p = e.pts[item.j];
-    if (p[axis] !== side) return null;
-    const lattice = local(p);
-    const start = sub3(item.pos, lattice);
-    const end = sub3(to.items[k].pos, local(e.pts[to.items[k].j]));
-    return { lattice, start, end, motionPart: 'fold/' + start + '/' + end };
-  });
-  return (u) => {
-    const axes = basis.map((v) => spin(v, i, j, angle * u));
+  const { outer, middle } = manifest.raw_configurations[board];
+  const plates = axis === 3;
+  const trapped = plates && Math.abs(middle) === 2;
+  const normal = plates ? 3 - j : axis;
+  const pivot = physicalPivot(board, 'Inner');
+  // Keep a small visible gap above the remaining body or its fins.
+  pivot[normal] = side * ((plates ? 4 : 2) + 0.15);
+  function slot({ j, pos }) {
+    const p = e.pts[j];
+    const local = p.slice(0, 3);
+    if (!plates) local[axis] = side * p[3];
+    return { pos, local, part: 'fold/' + sub3(pos, local) };
+  }
+  const paths = from.items.map((item, k) =>
+    e.pts[item.j][axis] === side ? [slot(item), slot(to.items[k])] : null,
+  );
+  const assemble = (t) =>
+    plates ? gatherPlates(t, pivot, normal, outer, trapped) : gatherStrips(t, pivot, normal, side);
+  const lift = i === normal || j === normal ? side * 1.5 : 0;
+  const motion = (u) => {
+    const t = 3 * Math.min(u, 1 - u);
+    const a = angle * smooth(3 * u - 1);
+    const axes = basis.map((v) => spin(v, i, j, a));
+    const gather = t < 1 ? assemble(t) : null;
+    const center = pivot.slice();
+    center[normal] += lift * (Math.cos(a) + Math.abs(Math.sin(a)) - 1);
     return from.items.map((item, k) => {
       if (!paths[k]) return { ...item };
-      const { lattice, start, end, motionPart } = paths[k];
-      const center = mixPoint(start, end, smooth(u));
-      const pos = add3(center, spin(lattice, i, j, angle * u));
-      return { ...item, pos, lattice, basis: axes, motionPart };
+      const lattice = paths[k][0].local;
+      const strip = paths[k][u < 0.5 ? 0 : 1];
+      const pos = gather ? gather(strip) : add3(center, spin(lattice, i, j, a));
+      return { ...item, pos, lattice, basis: axes, motionPart: gather ? strip.part : 'fold' };
     });
   };
+  // The extrema of each straight slide and the swept circle of the
+  // rotating square give one stable framing target for the whole turn.
+  const stops = plates ? plateStops : stripStops;
+  const points = from.items.map((item) => item.pos);
+  for (const t of stops) {
+    const gather = assemble(t);
+    for (const path of paths) if (path) points.push(gather(path[0]));
+  }
+  motion.folded = { points, pivot, i, j, normal, lift, ready: trapped ? 0.28 : stops[1] };
+  return motion;
 }
 
 export function physicalMotion(old, from, to, action) {
   // A solver or projection control may request the same turn by its 4D
-  // index. Use the physical arc whenever the displayed permutation agrees.
-  if (typeof action === 'number') {
+  // index. Layer 3 alone also turns a single cell, opposite the grip.
+  // Use the physical arc whenever the displayed permutation agrees.
+  if (typeof action === 'number' || action?.layers === 4) {
     const match = Object.keys(physical.states[old.board]).find((name) =>
       from.items.every((t, i) => physical.maps[name][t.j] === to.items[i].j),
     );
@@ -475,7 +557,7 @@ export function physicalMotion(old, from, to, action) {
       // Callers use both original and displayed IDs. Resolve the actual
       // displayed plane from the complete before/after permutation.
       const turn = inferMotion(from, to);
-      if (turn?.map) return foldedQuarter(from, to, turn);
+      if (turn?.map) return foldedQuarter(old.board, from, to, turn);
     }
   }
   const direction = action?.direction ?? 1;

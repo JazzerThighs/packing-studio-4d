@@ -430,7 +430,9 @@ async function testFrameRetention() {
     const {shapeExample}=await import('./core/workspace.mjs');
     const {apply}=await import('./core/moves.mjs');
     const {defaults}=await import('./ui/startup-defaults.mjs');
-    const {cameras}=await import('./view/geometry.mjs');
+    const {cameras,camera,rad}=await import('./view/geometry.mjs');
+    const {turnFrame}=await import('./view/turn-guides.mjs');
+    const {dragTurn}=await import('./view/turn-drag.mjs');
     const root=document.getElementById('viewport').content.firstElementChild.cloneNode(true);
     root.style.cssText='position:fixed;top:0;left:0;width:620px;height:440px';
     document.body.append(root);
@@ -472,7 +474,30 @@ async function testFrameRetention() {
       delete v.tray.getBoundingClientRect;
       v.draw();
       const replaced=last!==v.main.toDataURL() && v.hits!==hits && v.outer!==outer && !v.retry;
-      return {before,mid,held,landing,settled,back,idle,retained,replaced};
+      // A folded drag can cross the gather in one frame. A final pointer
+      // event before the next draw also determines where release starts.
+      const controls={...defaults(),unrestrictedTurns:true};
+      Object.assign(view,{blend:0,controls,canTurn:true});
+      view.cam.physical=camera(0,0);
+      Object.assign(style,{hoverRings:false,hoverOutline:false});
+      v.handlers.turn=choice=>turn(choice.action);
+      const resume=degrees=>{
+        v.refresh();
+        const grab=v.grab={pose:v.pose,blend:0,frame:turnFrame(view,3,'physical'),controls,scale:100,local:[1.5,0,0]};
+        const scrub=d=>v.follow(dragTurn(grab,150*(Math.cos(d*rad)-1),-150*Math.sin(d*rad)));
+        const direct=[[90,90],[15,0],[-60,-45]].every(([grip,angle],i)=>{
+          scrub(grip);
+          v.draw(i);
+          return v.pending==null && v.hits.some(({t})=>t.basis && Math.abs(t.basis[0][1]-Math.sin(angle*rad))<1e-7);
+        });
+        scrub(degrees);
+        const target=v.drag.choice.u;
+        v.release(grab,false,true);
+        const {start,end}=v.turns[0];
+        return direct && start===target && end===Number(degrees>=28);
+      };
+      const rewind=resume(27), finish=resume(28);
+      return {before,mid,held,landing,settled,back,idle,retained,replaced,rewind,finish};
     }finally{v.stop();v.observer.disconnect();root.remove()}
   })()`);
   assert.equal(result.before, 20);
@@ -481,6 +506,7 @@ async function testFrameRetention() {
   assert(result.settled > 0 && result.settled < result.before, 'Loose opacity applies on landing');
   assert(result.idle && result.back === result.before, 'Rapid inverse turns play and settle in order');
   assert(result.retained && result.replaced, 'Main, tray and picking must advance together');
+  assert(result.rewind && result.finish, 'Folded drags draw, finish and cancel at the latest pointer angle');
   console.log('PASS: retained puzzle frames, rapid turns and delayed tray layout');
 }
 async function testPiecePresentation() {

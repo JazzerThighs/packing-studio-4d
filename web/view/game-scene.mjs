@@ -124,7 +124,7 @@ export function gameMotion(state, source, action, projection, turnGrid = false) 
   const flip = isTurn && state.board !== field.board
     ? physicalMotion(state, start, scaffold({ ...state, board: field.board }), 'Flip')
     : null;
-  return (u) => {
+  const motion = (u) => {
     const moved = path(u);
     const fixed = flip ? flip(Math.min(1, u / finPrepTime)) : start.items;
     return source.items.map((item) => {
@@ -136,6 +136,8 @@ export function gameMotion(state, source, action, projection, turnGrid = false) 
       return { ...item, pos, lattice, basis, motionPart };
     });
   };
+  motion.folded = path.folded;
+  return motion;
 }
 
 // All projections, including the map and turn preview, use the current

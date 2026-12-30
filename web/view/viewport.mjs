@@ -8,6 +8,9 @@ import {
   stickerScene,
   inferMotion,
   physicalMotion,
+  add3,
+  sub3,
+  mul3,
   basis,
   smooth,
 } from './geometry.mjs';
@@ -283,7 +286,8 @@ export class Viewport {
     }
   }
   enqueue(source, motion, blend, duration, stages, start = 0, end = 1) {
-    const moveMs = duration * Math.abs(end - start);
+    // Unrestricted folded turns have three individually eased strokes.
+    const moveMs = duration * (motion?.folded ? 3 : 1) * Math.abs(end - start);
     return new Promise((done) => {
       this.turns.push({ source, target: this.pose, motion, blend, duration, moveMs, start, end,
         elapsed: 0, done, stages: stages.slice() });
@@ -392,7 +396,8 @@ export class Viewport {
         const dt = now - (turn.last ?? now);
         turn.last = now;
         const elapsed = turn.elapsed + Math.min(turn.moveMs / 2, dt * Math.min(4, this.turns.length));
-        const u = turn.start + (turn.end - turn.start) * smooth(elapsed / turn.moveMs);
+        const t = elapsed / turn.moveMs;
+        const u = turn.start + (turn.end - turn.start) * (turn.motion.folded ? t : smooth(t));
         if (!this.render(view, turn.source, turn.motion, u)) return;
         turn.elapsed = elapsed;
       } else if (turn?.stages.length) {
@@ -487,6 +492,10 @@ export class Viewport {
       // Painting attaches mesh, depth and picking information to each
       // item. Never mutate the cached pose or the last published hits.
       items = motion ? motion(u) : pose.items.map((t) => ({ ...t }));
+      if (motion?.folded && items.some((item) => item.basis)) {
+        options.foldedTurn = motion.folded;
+        options.turnProgress = u;
+      }
       if (tour?.spinning && motion) options.anchor = pose.items;
     }
     const active = this.grab?.frame.cell ?? this.grip ?? this.cubeGrip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
@@ -500,8 +509,17 @@ export class Viewport {
       active != null && style.hoverRings && view.canTurn && !tour && (!motion || this.grab) &&
       (blend === 0 || blend === 1);
     if (outline) options.highlight = { items: groups[active], color: style.cells[active] };
-    if (rings && groups[active].length)
-      options.guide = turnFrame(view, active, blend ? 'projection' : 'physical', face);
+    if (rings && groups[active].length) {
+      const guide = turnFrame(view, active, blend ? 'projection' : 'physical', face);
+      options.guide = guide;
+      // Follow the assembled cell's 1C with the painted ring. The pointer
+      // still measures its angle in the frame captured at press time.
+      if (options.foldedTurn) {
+        const center = groups[active].find((t) => e.count[t.j] === 1);
+        const offset = mul3(sub3(center.pos, guide.pivot), smooth(3 * u));
+        options.guide = { ...guide, point: (p) => guide.point(add3(p, offset)) };
+      }
+    }
     options.choice = this.drag?.choice;
     let hits = paintFrame(this.buffer, blend > 0 ? basis : cam.physical, items, pose.links, options);
     if (blend > 0 && physicalSkin(blend) > 0) {

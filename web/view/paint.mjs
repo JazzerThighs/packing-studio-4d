@@ -68,6 +68,31 @@ export function paint(canvas, cam, items, links, options) {
   return hits;
 }
 
+// Fit the complete excursion once, preserving the user's zoom. Only
+// shift a screen axis if the lifted strips would run out of room on it.
+export function foldedTurnView(turn, progress, cam, width, height, spacing, scale) {
+  const { points, pivot, i, j, normal, lift, ready } = turn;
+  const ranges = [width, height].map((size, k) => {
+    const d = cam.map((axis) => axis[k]);
+    const dot = (p) => spacing * (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]);
+    const radius = (spacing + 0.5) * (Math.SQRT2 * Math.hypot(d[i], d[j]) + Math.abs(d[3 - i - j]));
+    const rise = spacing * lift * d[normal] * (Math.SQRT2 - 1);
+    let lo = dot(pivot) - radius + Math.min(0, rise);
+    let hi = dot(pivot) + radius + Math.max(0, rise);
+    const half = (Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2])) / 2;
+    for (const point of points) {
+      const v = dot(point);
+      lo = Math.min(lo, v - half);
+      hi = Math.max(hi, v + half);
+    }
+    return { lo, hi, room: size * 0.47 };
+  });
+  const fit = Math.min(scale, ...ranges.map(({ lo, hi, room }) => 2 * room / (hi - lo)));
+  const t = smooth(3 * Math.min(progress, 1 - progress) / ready);
+  const offset = ranges.map(({ lo, hi, room }) => t * Math.max(hi * fit - room, Math.min(0, lo * fit + room)));
+  return { scale: mix(scale, fit, t), offset };
+}
+
 export function paintFrame(
   canvas,
   cam,
@@ -84,6 +109,8 @@ export function paintFrame(
     tray = false,
     preview = null,
     anchor = null,
+    foldedTurn = null,
+    turnProgress = 0,
     highlight = null,
     guide = null,
     choice = null,
@@ -146,12 +173,18 @@ export function paintFrame(
     const fitWeight = spinning ? 1 : smooth((fraction - 0.25) / 0.12);
     return (mix(size, Math.min(size, limit), fitWeight) * zoom) / 100;
   }
-  const scale = viewScale();
+  let scale = viewScale(), cx = w / 2, cy = top + height / 2;
+  if (foldedTurn) {
+    const fit = foldedTurnView(foldedTurn, turnProgress, cam, w, height, spacing, folded);
+    scale = fit.scale * zoom / 100;
+    cx -= fit.offset[0] * zoom / 100;
+    cy += fit.offset[1] * zoom / 100;
+  }
   // Keep the unmasked camera envelope, then exclude filtered units from
   // meshes, silhouettes, labels, bonds and hit tests on both canvases.
   const unfiltered = items;
   if (items.some((t) => t.ghost)) items = items.filter((t) => !t.ghost);
-  const screen = (p) => [w / 2 + p[0] * scale, top + height / 2 - p[1] * scale, p[2]];
+  const screen = (p) => [cx + p[0] * scale, cy - p[1] * scale, p[2]];
   const coords = (p) => screen(project(p, cam));
   const points = new Map(),
     copies = new Map(),
@@ -545,7 +578,7 @@ export function paintFrame(
   } else outlinePass(c, hits, style, w, h, { mini, selected, preview, shade, demoFocus });
   // Only the folded board has a bulk. The existing skin blend fades its
   // lines during unfolding. Guides, unit labels and hit regions stay intact.
-  if (!mini && !tray && !fraction && style.bulkGrid && style.bulkGridOpacity &&
+  if (!mini && !tray && !fraction && !foldedTurn && style.bulkGrid && style.bulkGridOpacity &&
       (!game || style[(game.field ?? 'combined') + 'BulkGrid'] !== false)) {
     // Painter's class filter can hide every 1C used to locate the cuts.
     // Keep their coordinates, but clip the lines only against visible fins.
