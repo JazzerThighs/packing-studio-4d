@@ -889,14 +889,32 @@ async function testSmartcube() {
     for (const face of 'UFR') { cube.turn(face); cube.turn(face, -1); }
   })()`);
   await check("document.getElementById('settings').dataset.cube === 'neutral'", 'Gyro models prompt for neutral grip');
+  const faceNormals = (selector) => `(() => {
+    const model = document.querySelector('${selector}');
+    return model.offsetWidth && getComputedStyle(model.parentElement).transform === 'none' &&
+    [...model.children].every(face => {
+      const m = new DOMMatrix(getComputedStyle(face).transform);
+      const normal = [m.m31, -m.m32, m.m33];
+      const i = normal.findIndex(v => Math.abs(v) > .99);
+      return face.dataset.axis === (normal[i] > 0 ? '+' : '−') + 'XYZ'[i] &&
+        face.textContent === 'LRDUBF'[i * 2 + Number(normal[i] > 0)];
+    });
+  })()`;
+  await check(faceNormals('#cubeAim .cubeModel'), 'Neutral preview shows all six signed face normals');
   await evaluate("document.getElementById('cubeAim').focus()");
   for (const type of ['keyDown', 'keyUp'])
     await call('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', modifiers: 8 });
   await check("Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('#cubeAim .cubeModel')).transform).m12 - Math.sin(.08)) < .0001",
     'Tilt and roll adjust the neutral preview independently');
+  // A large resting roll used to tilt X and Y out of the recognition zone.
+  for (let n = 1; n < 8; n++) for (const type of ['keyDown', 'keyUp'])
+    await call('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', modifiers: 8 });
+  await check("Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('#cubeAim .cubeModel')).transform).m12 - Math.sin(.64)) < .0001",
+    'Calibrate at a 37 degree roll');
   await screenshot('gesture-grip');
   await evaluate("navigator.bluetooth.pose(1)");
   await click('cubeConfirm');
+  await check(faceNormals('#cubeModel'), 'Live input shows the same six signed face normals');
   await check("document.getElementById('cubeCount').textContent === '0 turns'", 'No setup turns in the monitor');
   await tap('#preferences [data-close]');
   await wait("!document.getElementById('cubeStatus')", 'Settings listener detached');
@@ -924,7 +942,25 @@ async function testSmartcube() {
   await screenshot('gesture320');
   await resize(1440, 900);
   await screenshot('gestures');
+  await check(`(() => {
+    const axes = document.querySelector('.gyroAxes select');
+    const g = document.querySelector('.gyroPlot canvas').getContext('2d');
+    const draw = g.fillText;
+    const names = [];
+    if (axes.value !== 'displayed') return false;
+    try {
+      g.fillText = function (text, ...args) { names.push(text); draw.call(this, text, ...args); };
+      for (const option of axes.options) {
+        names.length = 0;
+        axes.value = option.value;
+        axes.dispatchEvent(new Event('change'));
+        if (names.sort().join(' ') !== '+X +Y +Z −X −Y −Z') return false;
+      }
+      return true;
+    } finally { g.fillText = draw; }
+  })()`, 'Each gyro layer can show six signed, non-duplicated labels');
   await evaluate("document.querySelectorAll('.gyroLayers input').forEach(box=>{if(box.value!=='raw')box.click()})");
+  await check("document.querySelector('.gyroAxes select').value==='raw'", 'Hidden axis labels follow the remaining layer');
   const single = await evaluate(plot + '.toDataURL()');
   await evaluate(plot + '.focus()');
   for (const type of ['keyDown', 'keyUp'])
@@ -1004,6 +1040,25 @@ async function testSmartcubePlay() {
   // The live counter updates synchronously. History is saved on a
   // debounced timer and may land several render frames later.
   const savedMoves = (n) => explorer + '.boards[0].moves===' + (before + n);
+  // White is U and yellow is D. Inspect upside down. The yellow face
+  // on top must now control the board's −Y cell, which is above Inner.
+  await radio('c.pose(0, -1)');
+  await wait(explorer + '.cameras[0].hyper[1][1] < -.65', 'Inspection brings Down to the top');
+  await face('D', 'Up');
+  await wait("document.querySelector('#boards .cellLabels .highlight')?.dataset.cell === 'Down'",
+    'Yellow selects the top of the upside-down puzzle');
+  await screenshot('smartcube-inverted');
+  await radio('c.pose(0,-1); c.pose(-1,-1)');
+  await wait(idle + ' && ' + savedMoves(1), 'A single-axis turn at a tilted neutral grip registers');
+  assert.match((await evaluate(explorer)).boards[0].undo.at(-1).action, /−Y /);
+  await click('undo');
+  await wait(savedMoves(0), 'Inverted move undone');
+  await click('settings');
+  await radio('c.pose(1)');
+  await tap('#preferences [data-close]');
+  await click('home');
+  await wait('JSON.stringify(' + explorer + '.cameras[0].hyper)===' +
+    JSON.stringify(JSON.stringify(original.cameras[0].hyper)), 'Home camera restored after inversion');
   await radio('c.pose(1, -.25)');
   await wait(
     'JSON.stringify(' +

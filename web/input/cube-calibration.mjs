@@ -1,4 +1,4 @@
-import { inverse, multiply, quaternion } from './cube-math.mjs';
+import { distance, identity, inverse, multiply, quaternion } from './cube-math.mjs';
 
 // A proper rotation maps the chosen U, F, R grip into the device basis.
 const axes = [
@@ -29,6 +29,23 @@ for (const a of axes)
     }
 
 export const gripRotations = frames.map(({ rotation }) => rotation);
+
+// The sensor uses left, up, back. Studio uses right, up, front.
+// Conjugating by a half-turn about Y is its own inverse.
+export const viewerPose = ([x, y, z, w]) => [-x, y, -z, w];
+
+// Take a single proper rotation for the entire grip, including at a tie.
+export function nearestGrip(pose) {
+  let best = identity, error = distance(pose, identity);
+  for (const q of gripRotations) {
+    const angle = distance(pose, q);
+    if (angle < error - 1e-9) {
+      best = q;
+      error = angle;
+    }
+  }
+  return best;
+}
 
 // Partial matches let the wizard reject opposite or mirrored choices at
 // the step where they occur. The final match also maps all three opposites.

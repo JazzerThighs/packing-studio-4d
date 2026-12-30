@@ -51,9 +51,15 @@ Selection has no timeout. A valid slice pair, such as R and L′ within 125 ms a
 
 ### Camera and slice directions
 
-Two frames matter. First, map the calibrated face detectors through the nearest of the 24 proper hand orientations at the face report. After x, the original F detector selects Up and the original U selects Back. A cube without gyro poses keeps the calibrated assignments. Repeating a detector still cycles through Inner, Outer and cancellation. A slice uses the grip at selection for both reports, even if its core motion arrives first.
+At the face report, take the nearest of the 24 proper hand orientations. The calibrated detector now gives a direction in the player's grip. A cube without gyro poses keeps the calibrated assignments. Repeating a detector still cycles through Inner, Outer and cancellation. A slice uses the grip at selection for both reports, even if its core motion arrives first.
 
-Then use the nearest of the 24 proper camera orientations to choose consistent signed X, Y and Z axes for the turn and its preview. At the front, x turns like R, y like U and z like F. Use the signed inverse mapping after orbiting, including rear and rolled views. The cell’s local frame substitutes signed W where appropriate.
+Use the inverse of the closest camera orientation to map that direction to a puzzle cell. Use the same camera axes for the preview, twist and middle layer. At the front, x turns like R, y like U and z like F. The cell’s local frame substitutes signed W where appropriate.
+
+| Starting from the home view | Direction on the badge | Cell highlighted and turned |
+| --- | --- | --- |
+| Inspect upside down around X, then turn the original D face | Up | Down (−Y), now above Inner |
+| Complete an x twist with the camera held still, then turn the original F face | Up | Up (+Y) |
+| Select the same face twice or three times from any angle | Inner or Outer | Inner or Outer |
 
 | Hand motion | Front-facing equivalent | Paired slice | Completed face reports in either order | Slice sense |
 | --- | --- | --- | --- | --- |
@@ -76,7 +82,7 @@ Use the 4D projection or **Allow all 4D turns in Physical** for all 48 directed 
 
 1. Receive live calibrated moves and poses from the [Bluetooth session](../web/input/bluetooth-cube.mjs). Ignore calibration, recovered history and velocity-only samples for move recognition.
 2. Feed face reports to the [slice pairing window](../web/input/slice-pairing.mjs) with wide detection off. Buffer motion during a possible pair. If it resolves to one face, process the motion from the pose at that face. If a pair arrives, use the selection from before the pair. A core rotation can precede the slice reports, so give the pair priority over a provisional gyro turn too.
-3. With no selection, use the [gyro tracker](../web/input/gyro-tracker.mjs) to orbit. While selected, use the same raw change from the selector pose for the live preview and the six signed quarter-turn targets. Check the speed of the approach separately. Slow starts and pauses keep their angle. A stale sample gap starts a fresh measurement.
+3. With no selection, use the [gyro tracker](../web/input/gyro-tracker.mjs) to orbit from the neutral-relative sensor readings. While selected, express the raw change from the selector pose in the held axes. Keep the initial alignment fixed throughout the preview and recognition. Check the speed of the approach separately. Slow starts and pauses keep their angle. A stale sample gap starts a fresh measurement.
 4. Send one [displayed turn](../web/core/smartcube-moves.mjs) to the active workspace. Preserve its undo, animation, bandaging, placement and validation rules. The game changes the moving field. Solver edits Start A only. Painter edits the draft. Explorer edits the current packing.
 5. Cancel pending gestures on workspace changes, dialogs, hidden pages, calibration and disconnect. Keep the Bluetooth session and its independent 3D gesture monitor available through navigation. Disable puzzle control to use diagnostics alone.
 

@@ -915,7 +915,7 @@
               </div>
             </div>
             <div>
-              <p class="settingNote">Optional · Drag this model or use arrow keys to set the resting angle.</p>
+              <p class="settingNote">Hold your usual grip. Drag or use arrow keys to match the preview. Confirm to set this grip as neutral.</p>
               <div class="cubeActions">
                 <label><input type="checkbox" id="cubeRoll" /> Roll</label>
                 <button type="button" id="cubeLevel">Reset angle</button>
@@ -942,7 +942,7 @@
             <div id="cubeGesture"></div>
           </div>
         </section>
-        <p class="settingNote">Close Settings to play. Rotate the cube to look around. Face directions follow your grip when the gyro is active. Turn the same face in either direction once for its cell, twice for Inner, three times for Outer or four times to deselect. A different face starts over.</p>
+        <p class="settingNote">Close Settings to play. Rotate the cube to look around. Turn the face on top to select the cell currently on top. The badge shows the direction in your view. Turn the same face twice for Inner, three times for Outer or four times to deselect. A different face starts over.</p>
         <p class="settingNote">Split cells gather in Physical. Tilt the cube to preview the turn. Complete a deliberate quarter turn or make a middle slice to move once. Tap the cell badge or press Escape to cancel.</p>
         <p class="settingNote">Use 4D projection or allow all 4D turns in Physical for every axis and slice. Adjust move speed or turn off puzzle control in Gesture &amp; gyro tuning.</p>
         <div id="cubeOptions">
@@ -968,8 +968,9 @@
             <label><input type="checkbox" value="displayed" checked />Displayed</label>
             <label><input type="checkbox" value="gesture" checked />Wide / slice zone</label>
           </div>
+          <label class="gyroAxes">Axis labels <select data-axes></select></label>
         </div>
-        <p class="settingNote">Drag or use arrow keys to orbit. Select one layer to enlarge it. +X points left, +Y up and +Z back.</p>
+        <p class="settingNote">Studio axes at rest · +X right, +Y up, +Z front. Hollow dots mark negative ends. Dashed lines point away. Drag or use arrow keys to orbit. Leave one layer visible to enlarge it.</p>
         <div class="gyroTools">
           <label>Preview turn <select data-face></select></label>
           <button type="button" data-reset>Reset view</button>

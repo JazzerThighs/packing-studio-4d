@@ -1,4 +1,5 @@
 import { $, mountIcons } from './icons.mjs';
+import { signed } from '../core/moves.mjs';
 import { identity, axisAngle, multiply } from '../input/cube-math.mjs';
 import { tuningGroups } from '../input/smartcube-tuning.mjs';
 import { motionSample } from '../input/cell-controller.mjs';
@@ -27,6 +28,8 @@ const phases = {
 };
 function orient(model, pose) {
   if (!pose) { model.style.transform = ''; return; }
+  // CSS is right/down/front, the exact negative of left/up/back in
+  // sensor space. Inverting all three coordinates preserves the rotation.
   const [x, y, z, w] = pose;
   model.style.transform = 'rotate3d(' + [x, y, z, 2 * Math.acos(Math.max(-1, Math.min(1, w))) + 'rad'] + ')';
 }
@@ -151,6 +154,8 @@ export function smartcubePage(cube) {
     if (node.route.endsWith('/monitor')) return mountGyroMonitor(controls, cube);
     const devices = node.items.find((item) => item.key === 'allDevices');
     const page = $('smartcubePage').content.firstElementChild.cloneNode(true);
+    for (const face of page.querySelectorAll('.cubeModel b'))
+      face.dataset.axis = signed('LRDUBF'.indexOf(face.textContent));
     mountIcons(page);
     controls.prepend(page);
     const get = (id) => page.querySelector('#cube' + id);
