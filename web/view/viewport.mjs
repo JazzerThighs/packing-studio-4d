@@ -18,6 +18,7 @@ import { paint, paintFrame, present, hitAt } from './paint.mjs';
 import { fragmentPulse } from './game-grid.mjs';
 import { pointingCell, turnSurfaces, pickTurn, turnFrame } from './turn-guides.mjs';
 import { dragTurn, dragMotion } from './turn-drag.mjs';
+import { cellPreview } from './cell-preview.mjs';
 import { CellLabels } from './cell-labels.mjs';
 import { dock, joinStickers, physicalSkin, trayOpacity } from './unfold.mjs';
 import { shapes } from '../core/criteria.mjs';
@@ -241,6 +242,27 @@ export class Viewport {
   get animation() {
     return this.turns.length > 0;
   }
+  selectCube(cell) {
+    const view = this.read(), { animate, turnMs } = view.controls;
+    const duration = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? turnMs : 0;
+    this.cubeGrip = cell;
+    this.cubePreview = cellPreview(view, this.pose, cell, duration);
+    this.invalidate();
+  }
+  followCube(pose, ready) {
+    if (this.cubePreview?.follow(pose, ready)) this.invalidate();
+  }
+  releaseCube(animate = true) {
+    const preview = this.cubePreview;
+    this.cubePreview = this.cubeGrip = null;
+    // A slice, cancellation or rejected command leaves the source intact.
+    // An accepted twist already consumed the preview in refresh().
+    if (animate && preview && preview.source === this.pose && preview.blend === this.read().blend) {
+      const motion = preview.finish();
+      if (motion) this.enqueue(this.pose, motion, preview.blend, preview.duration, []);
+    }
+    this.invalidate();
+  }
   follow(choice) {
     // The split Stack may still be finishing the previous, longer snap.
     if (this.animation) this.stop();
@@ -287,7 +309,7 @@ export class Viewport {
   }
   enqueue(source, motion, blend, duration, stages, start = 0, end = 1) {
     // Unrestricted folded turns have three individually eased strokes.
-    const moveMs = duration * (motion?.folded ? 3 : 1) * Math.abs(end - start);
+    const moveMs = duration * (motion?.span ?? (motion?.folded ? 3 : 1)) * Math.abs(end - start);
     return new Promise((done) => {
       this.turns.push({ source, target: this.pose, motion, blend, duration, moveMs, start, end,
         elapsed: 0, done, stages: stages.slice() });
@@ -315,6 +337,7 @@ export class Viewport {
       this.grab.peer.invalidate();
     }
     this.drag = this.grab = null;
+    this.cubePreview = null;
     this.pulseBase = null;
     for (const cancel of this.cancelPointers) cancel();
     if (this.pending != null) cancelAnimationFrame(this.pending);
@@ -351,12 +374,16 @@ export class Viewport {
     if (old && duration && (blend === 0 || blend === 1) && this.root.offsetWidth) {
       const source = from || (game ? game.makeScene(old) : model(old, shapeRule));
       const drag = this.drag?.accepted && this.drag.source === source ? this.drag : null;
+      const preview = this.cubePreview;
+      const cube = preview?.source === source && preview.blend === blend && preview.accepted;
+      this.cubePreview = null;
       const makeMotion = sceneMotion ?? game?.motion;
-      const motion = drag ? drag.motion : makeMotion ? action != null && makeMotion(old, source, action, blend) : blend
-        ? action?.layers
-          ? action
-          : inferMotion(source, this.pose)
-        : physicalMotion(old, source, this.pose, action);
+      let motion;
+      if (cube) motion = preview.finish(cube.endpoint, cube.command);
+      else if (drag) motion = drag.motion;
+      else if (makeMotion) motion = action != null && makeMotion(old, source, action, blend);
+      else if (blend) motion = action?.layers ? action : inferMotion(source, this.pose);
+      else motion = physicalMotion(old, source, this.pose, action);
       if (motion || stages.length) {
         if (!from || this.retry || this.turns[0]?.blend !== blend) this.stop();
         // The undo log and inspector reflect accepted input immediately.
@@ -377,7 +404,7 @@ export class Viewport {
     const view = this.read();
     if (this.animation && this.turns[0].blend !== view.blend) this.stop();
     const turn = this.turns[0];
-    const pulsing = view.game?.pulsing && !this.grab && !this.drag;
+    const pulsing = view.game?.pulsing && !this.grab && !this.drag && !this.cubePreview;
     // Reuse only consecutive idle frames. Input, camera changes, resizes
     // and new commands all draw immediately and discard the old backdrop.
     if (idle && pulsing && !turn && view.game.settings.xray && (view.blend === 0 || view.blend === 1))
@@ -397,7 +424,7 @@ export class Viewport {
         turn.last = now;
         const elapsed = turn.elapsed + Math.min(turn.moveMs / 2, dt * Math.min(4, this.turns.length));
         const t = elapsed / turn.moveMs;
-        const u = turn.start + (turn.end - turn.start) * (turn.motion.folded ? t : smooth(t));
+        const u = turn.start + (turn.end - turn.start) * (turn.motion.folded || turn.motion.sample ? t : smooth(t));
         if (!this.render(view, turn.source, turn.motion, u)) return;
         turn.elapsed = elapsed;
       } else if (turn?.stages.length) {
@@ -413,6 +440,10 @@ export class Viewport {
           turn.stages.shift();
           turn.phaseStart = turn.phasePose = null;
         }
+      } else if (!turn && this.cubePreview) {
+        const { motion, u, animating } = this.cubePreview.live(now ?? performance.now());
+        if (!this.render(view, this.pose, motion, u)) return;
+        if (animating) this.invalidate();
       } else {
         // Hold the completed moving mesh at t=1 until the settled mesh,
         // tray and picking data have all been prepared on the next frame.
@@ -424,7 +455,7 @@ export class Viewport {
           if (!this.animation) this.root.removeAttribute('aria-busy');
         }
       }
-      if (this.animation) this.invalidate();
+      if (this.animation || (turn && this.cubePreview)) this.invalidate();
       else if (pulsing) this.invalidate((now ?? performance.now()) + 32);
       this.retry?.remove();
       this.retry = null;
@@ -451,6 +482,7 @@ export class Viewport {
     return null;
   }
   render(view, pose, motion = null, u = 0, pulse = 1) {
+    if (motion?.sample) ({ motion, u } = motion.sample(u));
     const { cam, style, blend, selected, quality, tour } = view;
     const options = {
       style,
@@ -499,14 +531,15 @@ export class Viewport {
       if (tour?.spinning && motion) options.anchor = pose.items;
     }
     const active = this.grab?.frame.cell ?? this.grip ?? this.cubeGrip ?? this.labels?.hover ?? this.hover ?? this.labels?.pin;
-    const face = this.grab ? this.grab.frame.face : active === this.hover ? this.hoverFace : null;
+    const face = this.grab ? this.grab.frame.face : this.cubeGrip == null && active === this.hover ? this.hoverFace : null;
     const groupCells = (list) => cellGroups(view.game ? list.filter((item) => item.layer === 'grid') : list);
     // The idle pulse never changes a cell's footprint or label anchor.
     const placeLabels = this.labels && !this.pulseBase?.main.image;
     const groups = (placeLabels || active != null) && groupCells(items);
     const outline = active != null && style.hoverOutline;
+    const live = this.cubePreview && !this.animation;
     const rings =
-      active != null && style.hoverRings && view.canTurn && !tour && (!motion || this.grab) &&
+      active != null && style.hoverRings && view.canTurn && !tour && (!motion || this.grab || live) &&
       (blend === 0 || blend === 1);
     if (outline) options.highlight = { items: groups[active], color: style.cells[active] };
     if (rings && groups[active].length) {
@@ -520,7 +553,7 @@ export class Viewport {
         options.guide = { ...guide, point: (p) => guide.point(add3(p, offset)) };
       }
     }
-    options.choice = this.drag?.choice;
+    options.choice = live && options.guide ? this.cubePreview.guide(options.guide.rings) : this.drag?.choice;
     let hits = paintFrame(this.buffer, blend > 0 ? basis : cam.physical, items, pose.links, options);
     if (blend > 0 && physicalSkin(blend) > 0) {
       const amount = physicalSkin(blend);

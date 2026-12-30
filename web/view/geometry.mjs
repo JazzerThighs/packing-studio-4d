@@ -211,7 +211,7 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
           (motion.layers
             ? !!(motion.layers & (1 << (1 - p[motion.axis] * motion.side)))
             : p[motion.axis] === motion.side));
-    const rotate = (v) => (active ? spin(v, motion.i, motion.j, motion.angle * progress) : v);
+    const rotate = !active ? (v) => v : motion.rotate ?? ((v) => spin(v, motion.i, motion.j, motion.angle * progress));
     if (incoming) {
       const q = active ? spin(p, motion.i, motion.j, motion.angle).map(Math.round) : p;
       if (q[3] === 1) incoming.push({ ...item, facet: 3, cell: 'Outer', pos: q.slice(0, 3) });
@@ -229,10 +229,11 @@ export function stickerScene(source, t, cam, style, motion = null, progress = 0)
           // their local axes, keeping joined surfaces in the source lattice.
           const lattice = p.slice(0, 3);
           const tile = { ...item, facet: a, cell, pos: lattice };
-          if (active && motion.i !== 3 && motion.j !== 3) {
+          if (active && (motion.rotateTray || (motion.i !== 3 && motion.j !== 3))) {
+            const turn = motion.rotateTray ?? rotate;
             tile.lattice = lattice;
-            tile.pos = rotate(lattice);
-            tile.basis = basis.map(rotate);
+            tile.pos = turn(lattice);
+            tile.basis = basis.map(turn);
             tile.motionPart = 'turn';
           }
           tray.push(tile);
@@ -491,17 +492,12 @@ function gatherPlates(t, pivot, normal, outer, trapped) {
   };
 }
 
-// Assemble, turn as a single cube, then run the same assembly backwards
-// from the destination slots. A returning row can be a departing column.
-// Only the displayed permutation changes which units share the return trip.
-function foldedQuarter(board, from, to, turn) {
-  const { axis, side, i } = turn;
-  const j = turn.j === 3 ? axis : turn.j;
-  const angle = turn.j === 3 ? side * turn.angle : turn.angle;
+// The approach to an assembled cell is independent of the eventual
+// turn. Bluetooth can start it before the player has chosen an axis.
+function assembly(board, from, axis, side, normal) {
   const { outer, middle } = manifest.raw_configurations[board];
   const plates = axis === 3;
   const trapped = plates && Math.abs(middle) === 2;
-  const normal = plates ? 3 - j : axis;
   const pivot = physicalPivot(board, 'Inner');
   // Keep a small visible gap above the remaining body or its fins.
   pivot[normal] = side * ((plates ? 4 : 2) + 0.15);
@@ -511,11 +507,29 @@ function foldedQuarter(board, from, to, turn) {
     if (!plates) local[axis] = side * p[3];
     return { pos, local, part: 'fold/' + sub3(pos, local) };
   }
-  const paths = from.items.map((item, k) =>
-    e.pts[item.j][axis] === side ? [slot(item), slot(to.items[k])] : null,
-  );
+  const slots = from.items.map((item) => e.pts[item.j][axis] === side ? slot(item) : null);
   const assemble = (t) =>
     plates ? gatherPlates(t, pivot, normal, outer, trapped) : gatherStrips(t, pivot, normal, side);
+  const stops = plates ? plateStops : stripStops;
+  const points = from.items.map((item) => item.pos);
+  for (const t of stops) {
+    const gather = assemble(t);
+    for (const strip of slots) if (strip) points.push(gather(strip));
+  }
+  return { slot, slots, assemble, bounds: { points, pivot, normal, ready: trapped ? 0.28 : stops[1] } };
+}
+
+// Assemble, turn as a single cube, then run the same assembly backwards
+// from the destination slots. A returning row can be a departing column.
+// Only the displayed permutation changes which units share the return trip.
+function foldedQuarter(board, from, to, turn) {
+  const { axis, side, i } = turn;
+  const j = turn.j === 3 ? axis : turn.j;
+  const angle = turn.j === 3 ? side * turn.angle : turn.angle;
+  const normal = axis === 3 ? 3 - j : axis;
+  const { slot, slots, assemble, bounds } = assembly(board, from, axis, side, normal);
+  const { pivot } = bounds;
+  const paths = slots.map((start, k) => start && [start, slot(to.items[k])]);
   const lift = i === normal || j === normal ? side * 1.5 : 0;
   const motion = (u) => {
     const t = 3 * Math.min(u, 1 - u);
@@ -534,14 +548,68 @@ function foldedQuarter(board, from, to, turn) {
   };
   // The extrema of each straight slide and the swept circle of the
   // rotating square give one stable framing target for the whole turn.
-  const stops = plates ? plateStops : stripStops;
-  const points = from.items.map((item) => item.pos);
-  for (const t of stops) {
-    const gather = assemble(t);
-    for (const path of paths) if (path) points.push(gather(path[0]));
-  }
-  motion.folded = { points, pivot, i, j, normal, lift, ready: trapped ? 0.28 : stops[1] };
+  motion.folded = { ...bounds, i, j, lift };
   return motion;
+}
+
+// A free rotation can sweep all three axes. The support of an oriented
+// 3×3×3 block along a world axis gives the exact extra clearance there.
+export function physicalCell(board, source, cell) {
+  const axis = cell >> 1, side = cell % 2 ? 1 : -1;
+  const block = axis === 0 || cells[cell] === 'Inner';
+  // Use the vertical lane for Outer throughout, even if the hand changes
+  // direction. Choosing a new lane mid-gesture would teleport the plates.
+  const normal = axis === 3 ? 1 : axis;
+  const fold = block ? null : assembly(board, source, axis, side, normal);
+  const pivot = fold?.bounds.pivot ?? physicalPivot(board, cells[cell]);
+  const slots = source.items.map((item, k) => {
+    if (item.layer === 'stack' || e.pts[item.j][axis] !== side) return null;
+    return fold ? fold.slots[k] : { local: sub3(item.pos, pivot) };
+  });
+  // Dock by displayed slot, independent of the destination's piece order.
+  // Painter can reorder blanks and Game can deal a new ticket on this move.
+  function landing(axes, targetBoard) {
+    const target = e.boards[targetBoard];
+    const end = slots.map((slot) => {
+      if (!slot || !fold) return null;
+      const p = project(slot.local, axes).map(Math.round);
+      p[3] = axis === 3 ? side : side * p[axis];
+      p[axis] = side;
+      const j = e.id(p);
+      return fold.slot({ j, pos: physicalPoint(target, j) });
+    });
+    // A restricted half turn can also flip the remaining fins.
+    const flip = targetBoard !== board && source.items.map((item, k) => {
+      if (slots[k]) return null;
+      const pos = physicalPoint(target, item.j);
+      return distance2(item.pos, pos) && finMotion(item, pos, true);
+    });
+    return { end, flip };
+  }
+  function frame(axes, depth, destination, turn = 0) {
+    const extra = basis.map((_, i) => 1.5 * (axes.reduce((s, v) => s + Math.abs(v[i]), 0) - 1));
+    const center = pivot.slice();
+    if (fold) center[normal] += side * extra[normal];
+    const gather = fold && depth < 1 && fold.assemble(depth);
+    return source.items.map((item, k) => {
+      const slot = slots[k];
+      if (!slot) {
+        const flip = destination?.flip?.[k];
+        if (flip) return flip(turn);
+        if (!block || item.layer === 'stack') return { ...item };
+        const d = item.pos.findIndex((v, i) => Math.abs(v - pivot[i]) >= 2);
+        if (d < 0 || extra[d] < 1e-9) return { ...item };
+        const sign = Math.sign(item.pos[d] - pivot[d]), pos = item.pos.slice();
+        pos[d] += sign * extra[d];
+        return { ...item, pos, lattice: item.pos, motionPart: 'clear/' + d + '/' + sign };
+      }
+      const lattice = slot.local;
+      const strip = destination?.end[k] ?? slot;
+      const pos = gather ? gather(strip) : add3(center, project(lattice, axes));
+      return { ...item, pos, lattice, basis: axes, motionPart: gather ? strip.part : 'fold' };
+    });
+  }
+  return { frame, landing, folded: fold && { ...fold.bounds, free: true, lift: side * 1.5 } };
 }
 
 export function physicalMotion(old, from, to, action) {

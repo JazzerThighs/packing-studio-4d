@@ -75,8 +75,9 @@ export function foldedTurnView(turn, progress, cam, width, height, spacing, scal
   const ranges = [width, height].map((size, k) => {
     const d = cam.map((axis) => axis[k]);
     const dot = (p) => spacing * (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]);
-    const radius = (spacing + 0.5) * (Math.SQRT2 * Math.hypot(d[i], d[j]) + Math.abs(d[3 - i - j]));
-    const rise = spacing * lift * d[normal] * (Math.SQRT2 - 1);
+    const radius = (spacing + 0.5) * (turn.free ? Math.sqrt(3) :
+      Math.SQRT2 * Math.hypot(d[i], d[j]) + Math.abs(d[3 - i - j]));
+    const rise = spacing * lift * d[normal] * ((turn.free ? Math.sqrt(3) : Math.SQRT2) - 1);
     let lo = dot(pivot) - radius + Math.min(0, rise);
     let hi = dot(pivot) + radius + Math.max(0, rise);
     const half = (Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2])) / 2;

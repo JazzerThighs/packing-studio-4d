@@ -8,6 +8,8 @@ import { previewItems } from '../dist/view/game-map.mjs';
 import { gameScene, gameMotion, displayedField, resolutionStages } from '../dist/view/game-scene.mjs';
 import { marksFor, physicalGameScale } from '../dist/view/game-grid.mjs';
 import { dragMotion } from '../dist/view/turn-drag.mjs';
+import { cellPreview } from '../dist/view/cell-preview.mjs';
+import { axisAngle } from '../dist/input/cube-math.mjs';
 import { camera, cameras, physicalPoint, project, stickerScene } from '../dist/view/geometry.mjs';
 import { colorFor, gameCommon, gameDefaults, gameNames, gamePoolId, gameRuleIds, offset } from '../dist/ui/startup-defaults.mjs';
 import { maximize, wheel } from '../dist/ui/oklab.mjs';
@@ -25,6 +27,21 @@ const fixture = {
 function samePoint(a, b, label) {
   assert.ok(Math.hypot(...a.map((v, i) => v - b[i])) < 1e-7, label + ' (' + a + ' vs ' + b + ')');
 }
+
+test('smartcube tilts carry the moving field with the grid and leave the Stack in place', () => {
+  const source = gameScene(fixture);
+  const view = { state: fixture, cam, blend: 0, game: {} };
+  for (let cell = 0; cell < 8; cell++) {
+    const preview = cellPreview(view, source, cell, 0);
+    preview.follow(axisAngle([1, 2, -3], 0.67));
+    const items = preview.live(0).motion();
+    const grid = new Map(visible(items, 'grid').map((tile) => [tile.j, tile.pos]));
+    for (const [k, tile] of items.entries()) {
+      if (tile.layer === 'stack') samePoint(tile.pos, source.items[k].pos, 'Stack');
+      if (tile.layer === 'active' || tile.layer === 'released') samePoint(tile.pos, grid.get(tile.j), tile.layer);
+    }
+  }
+});
 
 test('the default zoom fits even the outside corners of every physical layout in portrait and landscape', () => {
   for (const view of [cam.physical, camera(0, 0), camera(24, 68), camera(-125, 15)]) {

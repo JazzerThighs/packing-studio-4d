@@ -1001,6 +1001,9 @@ async function testSmartcubePlay() {
   const original = await evaluate(explorer);
   const count = "parseInt(document.getElementById('moves').textContent)";
   const before = await evaluate(count);
+  // The live counter updates synchronously. History is saved on a
+  // debounced timer and may land several render frames later.
+  const savedMoves = (n) => explorer + '.boards[0].moves===' + (before + n);
   await radio('c.pose(1, -.25)');
   await wait(
     'JSON.stringify(' +
@@ -1026,14 +1029,16 @@ async function testSmartcubePlay() {
   await radio('c.pose(1, -.25); c.pose(.75, -1.25)');
   await wait(idle + ' && ' + count + '===' + (before + 1), 'One gyro turn commits, then releases Inner');
   await radio('c.pose(.75, -1.25)');
-  await delay(300);
+  await wait(savedMoves(1), 'Inner turn saved');
   const after = await evaluate(explorer);
   assert.match(after.boards[0].undo.at(-1).action, /−W/);
   assert.deepEqual(after.cameras[0].hyper, original.cameras[0].hyper);
   await click('undo');
-  await delay(220);
+  await wait(savedMoves(0), 'Inner undo saved');
   assert.deepEqual((await evaluate(explorer)).boards[0].current, original.boards[0].current);
-  await face('B', 'Back');
+  // After x, the calibrated U detector is on the back. Undo restores
+  // the packing without changing the orientation of the controller.
+  await face('U', 'Back');
   await resize(320, 640);
   await wait(`(${onScreen})(document.getElementById('cubeSelection'))`, 'Mobile selection can be cancelled');
   await labelsFit('#boards .cellLabels');
@@ -1047,15 +1052,16 @@ async function testSmartcubePlay() {
   await click('cubeSelection');
   await resize(1440, 900);
   await check(idle, 'Click cancels a selection');
-  await face('D', 'Down');
+  await face('B', 'Down');
   await chord('Escape');
   await check(idle, 'Escape cancels a selection');
-  await face('U', 'Up');
+  await face('F', 'Up');
   await slice();
   await wait(idle + ' && ' + count + '===' + (before + 1), 'Paired reports make one middle turn');
-  await delay(250);
+  await wait(savedMoves(1), 'Middle turn saved');
   assert.match((await evaluate(explorer)).boards[0].undo.at(-1).action, /\+Y .*\[2\]/);
   await click('undo');
+  await wait(savedMoves(0), 'Middle undo saved');
   await radio("c.turn('R'); document.getElementById('settings').click(); c.pose(1)");
   await delay(200);
   await check(idle, 'Opening Settings clears the pending selector');
@@ -1064,6 +1070,43 @@ async function testSmartcubePlay() {
   await delay(300);
   await check(idle + ' && ' + count + '===' + before, 'Diagnostic mode suppresses puzzle input');
   await editSetting(13017);
+  await set('blend', 0);
+  await click('physical');
+  await click('home');
+  await showSetting(123);
+  const restricted = await evaluate("!document.getElementById('setting-123').checked");
+  if (restricted) await click('setting-123');
+  await showSetting(104);
+  const animationOff = await evaluate("!document.getElementById('setting-104').checked");
+  if (animationOff) await click('setting-104');
+  await close('preferences');
+  await delay(300);
+  const snapshot = "document.querySelector('#boards .scene').toDataURL()";
+  const resting = await evaluate(snapshot);
+  await face('F', 'Up');
+  await delay(420);
+  const gathered = await evaluate(snapshot);
+  assert(gathered !== resting, 'Selection gathers the physical cell before the gyro moves');
+  await screenshot('smartcube-gather');
+  await radio('c.pose(1,-1); c.pose(.4,-1)');
+  await delay(150);
+  assert((await evaluate(snapshot)) !== gathered, 'The selected physical cell follows a partial gyro turn');
+  await check(selected('Up') + ' && ' + count + '===' + before, 'Gather and tilt do not commit a move');
+  await screenshot('smartcube-tilt');
+  await radio('c.pose(0,-1)');
+  await wait(idle + ' && ' + count + '===' + (before + 1), 'Physical cell turns once and seats');
+  await face('F', 'Back');
+  await radio('c.pose(0,-1); c.pose(-1,-1)');
+  await wait(idle + ' && ' + count + '===' + (before + 2), 'Next grip works without returning to neutral');
+  await wait("!document.querySelector('#boards [aria-busy=true], #boards .retryFrame')", 'Physical turns finish');
+  await wait(savedMoves(2), 'Both physical turns saved');
+  await click('undo');
+  await click('undo');
+  await wait(savedMoves(0), 'Physical undo saved');
+  assert.deepEqual((await evaluate(explorer)).boards[0].current, original.boards[0].current);
+  if (restricted) await editSetting(123);
+  if (animationOff) await editSetting(104);
+  await radio('c.pose(1,-1)');
   await set('mode', 'solver', 'change');
   await set('blend', 1000);
   await click('projection');
@@ -1104,7 +1147,7 @@ async function testSmartcubePlay() {
   await wait(gameCount + '===' + (started + 1), 'Game handles a smartcube turn through its reducer');
   await click('gameUndo');
   await check(gameCount + '===' + started, 'Game undo restores a smartcube turn');
-  await face('F', 'Front');
+  await face('D', 'Front');
   await set('mode', 'paint', 'change');
   await check(idle, 'Changing workspace clears the old selection');
 }
