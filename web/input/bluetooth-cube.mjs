@@ -93,7 +93,9 @@ export function createBluetoothCube(provider = createCubeProvider(), now = () =>
     state = { ...state, step: step + 1, undo: false };
     if (step < 2) return prompt();
     frame = calibrationFrame(state.faces);
-    if (!sample) reference = null;
+    // The newly named U/F/R faces are upright in the grip used for
+    // these six reports. Keep the saved model angle, as in Stack It Up.
+    if (calibrationKind === 'ufr' && reference) reference = sample;
     if (sample && calibrationKind === 'full') neutral();
     else ready();
   }

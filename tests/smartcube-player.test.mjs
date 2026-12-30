@@ -12,7 +12,7 @@ import { defaults } from '../dist/ui/startup-defaults.mjs';
 import { keyboardMove } from '../dist/core/keyboard.mjs';
 import { puzzle } from '../dist/core/geometry.mjs';
 import { gameInput } from '../dist/core/game/turns.mjs';
-import { cameraAxes, cellPose, orbitCamera, smartcubeMove } from '../dist/core/smartcube-moves.mjs';
+import { cameraAxes, cellPose, orbitCamera, smartcubeCell, smartcubeMove } from '../dist/core/smartcube-moves.mjs';
 
 const sensor = (axis, degrees) => axisAngle(basis[axis], ((axis === 1 ? -1 : 1) * degrees * Math.PI) / 180);
 const near = (a, b) => assert(distance(a, b) < 1e-6);
@@ -26,18 +26,19 @@ const view = (state = start, cam = basis, blend = 1, unrestrictedTurns = false) 
 });
 const faces = { L: 'Left', R: 'Right', U: 'Up', D: 'Down', F: 'Front', B: 'Back', RR: 'Inner', RRR: 'Outer' };
 
-function rig(settings, initial = identity, grip) {
+function rig(settings, initial = identity, board) {
   let time = 0,
     seq = 0,
     available = true;
   const timers = new Map(),
     selections = [],
+    directions = [],
     moves = [],
     previews = [],
     orbits = [];
   const controller = createCellController({
     settings: { smoothing: false, ...settings },
-    grip,
+    resolveCell: board && ((direction) => smartcubeCell(board, direction)),
     available: () => available,
     now: () => time,
     requestFrame: null,
@@ -46,10 +47,16 @@ function rig(settings, initial = identity, grip) {
       return seq;
     },
     cancelTimer: (key) => timers.delete(key),
-    select: (cell) => selections.push(cell),
+    select(cell, direction) {
+      selections.push(cell);
+      if (cell) directions.push(direction);
+    },
     preview: (pose) => previews.push(pose),
     execute: (cmd) => moves.push(cmd),
-    orbit: (q) => orbits.push(q),
+    orbit(q) {
+      orbits.push(q);
+      if (board) orbitCamera(board.cam, board.blend, q);
+    },
   });
   controller.reset(initial);
   function advance(ms) {
@@ -67,6 +74,7 @@ function rig(settings, initial = identity, grip) {
     controller,
     advance,
     selections,
+    directions,
     moves,
     previews,
     orbits,
@@ -274,17 +282,17 @@ test('a held partial tilt can finish deliberately without a return to neutral', 
   assert.deepEqual(t.orbits, []);
 });
 
-test('mixed axes use the calibrated resting angle for both face assignments and turns', () => {
-  const grip = sensor(2, 35);
-  const t = rig({}, identity, grip);
+test('mixed axes stay pure when the hand is tilted after calibration', () => {
+  const tilt = sensor(2, 35);
+  const t = rig({}, tilt);
   let pose = identity;
-  // Report each viewer rotation back in the tilted device basis.
   const turn = (face, axis, direction) => {
     t.face(face);
-    const change = multiply(inverse(grip), multiply(sensor(axis, direction * 90), grip));
+    const change = sensor(axis, direction * 90);
     pose = multiply(change, pose);
-    t.pose(pose, 60);
+    t.pose(multiply(tilt, pose), 60);
     t.advance(140);
+    near(t.previews.at(-1), axisAngle(basis[axis], -direction * Math.PI / 2));
   };
   turn('U', 0, 1);
   turn('F', 1, -1);
@@ -297,6 +305,74 @@ test('mixed axes use the calibrated resting angle for both face assignments and 
     { cell: 'Down', axis: 2, direction: -1, layers: 1 },
   ]);
   assert.deepEqual(t.orbits, []);
+});
+
+test('turning the yellow face on top after inspecting upside down selects and turns the uppermost cell', () => {
+  for (const blend of [0, 1]) {
+    const board = view(start, camera(), blend, true);
+    const t = rig({}, identity, board);
+    t.pose(sensor(0, 180));
+    t.face('D');
+    t.advance(130);
+    assert.deepEqual(t.directions, ['Up']);
+    assert.deepEqual(t.selections, ['Down']); // The board’s −Y now points up.
+    const visible = board.cam[blend ? 'hyper' : 'physical'];
+    assert(visible[1][1] < 0);
+    t.pose(multiply(sensor(1, 90), sensor(0, 180)));
+    t.advance(140);
+    assert.equal(t.moves.length, 1);
+    assert.equal(t.moves[0].cell, 'Down');
+    assert.deepEqual(smartcubeMove(board, t.moves[0]),
+      smartcubeMove(view(start, basis, blend, true), { cell: 'Down', axis: 1, direction: -1, layers: 1 }));
+    assert.equal(board.cam[blend ? 'hyper' : 'physical'], visible);
+    t.face('D');
+    t.advance(130);
+    assert.deepEqual(t.directions, ['Up', 'Up']);
+    assert.equal(t.selections.at(-1), 'Down');
+  }
+});
+
+test('inspection orbits the board with every detector, while committed twists leave the camera behind', () => {
+  for (const blend of [0, 1]) for (const pose of gripRotations) {
+    const board = view(start, basis, blend, true);
+    const t = rig({ sliceWindow: 0 }, identity, board);
+    t.pose(pose);
+    for (const face of 'ULFDRB') {
+      t.face(face);
+      assert.equal(t.selections.at(-1), faces[face]);
+      const held = t.directions.at(-1);
+      const index = cells.indexOf(faces[face]), screen = cells.indexOf(held);
+      const v = board.cam[blend ? 'hyper' : 'physical'][index >> 1];
+      assert(Math.abs(v[screen >> 1] - (screen % 2 === index % 2 ? 1 : -1)) < 1e-7);
+    }
+    t.face('B');
+    t.face('B');
+    assert.deepEqual(t.selections.slice(-2), ['Inner', 'Outer']);
+    t.face('F');
+    const cameraBefore = board.cam[blend ? 'hyper' : 'physical'];
+    t.pose(multiply(sensor(0, 90), pose));
+    assert.equal(t.moves[0].cell, 'Front');
+    assert.equal(board.cam[blend ? 'hyper' : 'physical'], cameraBefore);
+    t.face('F');
+    const result = cells.indexOf(t.selections.at(-1));
+    const [x, y, z] = cameraBefore[2]; // x quarter sends the former front vector to (x,z,−y).
+    const normal = cameraBefore[result >> 1].map(v => (result % 2 ? v : -v));
+    assert(Math.hypot(...sub3(normal, [x, z, -y])) < 1e-7);
+  }
+});
+
+test('a slice after inverted inspection uses the visible cell and maps its axis once', () => {
+  const board = view(start, basis);
+  const t = rig({}, identity, board);
+  t.pose(sensor(0, 180));
+  t.face('D');
+  t.advance(130);
+  t.face('B');
+  t.advance(30);
+  t.face("F'");
+  assert.deepEqual(t.moves, [{ cell: 'Down', axis: 2, direction: -1, layers: 2 }]);
+  assert.deepEqual(smartcubeMove(board, t.moves[0]),
+    smartcubeMove(view(), { cell: 'Down', axis: 2, direction: 1, layers: 2 }));
 });
 
 test('turns-only connections retain the calibrated faces and can still use a slice', () => {
@@ -458,11 +534,11 @@ test('camera orientation is a signed permutation in all 24 grips, including roll
     smartcubeMove(view(start, camera(90, 0)), input),
     keyboardMove(start, 'hyper', { cell: 'Right' }, 'KeyU'),
   );
-  const grip = sensor(2, 90);
-  const t = rig({ sliceWindow: 0 }, identity, grip);
+  const t = rig({ sliceWindow: 0 }, identity, view(start, basis));
+  t.pose(sensor(2, 90));
   t.face('F');
-  t.pose(sensor(0, 90));
-  assert.deepEqual(t.moves, [{ cell: 'Front', axis: 1, direction: -1, layers: 1 }]);
+  t.pose(multiply(sensor(0, 90), sensor(2, 90)));
+  assert.deepEqual(t.moves, [{ cell: 'Front', axis: 0, direction: 1, layers: 1 }]);
 });
 
 test('restricted Physical respects unavailable axes and never downgrades a middle slice into an outside turn', () => {

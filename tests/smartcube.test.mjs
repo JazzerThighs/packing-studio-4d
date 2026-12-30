@@ -4,6 +4,8 @@ import { createBluetoothCube } from '../dist/input/bluetooth-cube.mjs';
 import { createCubeProvider } from '../dist/input/smartcube.mjs';
 import { cubeReport, validCubeState, turnVerification } from '../dist/input/cube-reports.mjs';
 import { calibrationFrame, gyroDelta } from '../dist/input/cube-calibration.mjs';
+import { createCellController } from '../dist/input/cell-controller.mjs';
+import { axisAngle, inverse, multiply } from '../dist/input/cube-math.mjs';
 import { getRegisteredProtocols } from '../dist/vendor/smartcube/smartcube.mjs';
 
 const mac = '01:23:45:67:89:AB';
@@ -251,7 +253,8 @@ test('gyro neutral requires a fresh reading, supports independent resets and gat
   cube.confirmNeutral();
   near(cube.read().pose, identity);
   cube.calibrate('ufr');
-  link.pose(0, 1, 0);
+  // The new UFR calibration is performed in a different physical grip.
+  link.pose();
   link.faces('URB');
   near(cube.read().pose, identity);
   link.move('R');
@@ -264,6 +267,58 @@ test('gyro neutral requires a fresh reading, supports independent resets and gat
   assert.equal(cube.read().phase, 'ready');
   assert.equal(cube.read().pose, null);
   assert.equal(events.length, 2);
+  await cube.disconnect();
+});
+
+test('the saved neutral angle stays on the monitor while gameplay sees a pure quarter in each hand axis', async () => {
+  const link = radio();
+  const { cube } = await fixture(() => link);
+  const send = ([x, y, z, w]) => link.send({
+    type: 'GYRO', capturedAt: 0, quaternion: { x: -x, y: z, z: y, w },
+  });
+  const frame = calibrationFrame({ U: 'U', F: 'R', R: 'B' });
+  const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const moves = [], previews = [], orbits = [];
+  const controller = createCellController({
+    settings: { smoothing: false, sliceWindow: 0 },
+    now: () => 0,
+    select() {},
+    execute: (move) => moves.push(move),
+    preview: (q) => previews.push(q),
+    orbit: (q) => orbits.push(q),
+  });
+  await cube.connect();
+  cube.controls.configure({ smoothing: false, sliceWindow: 0, wideWindow: 0 });
+  cube.subscribe(controller.push);
+  send(identity);
+  link.faces('URB');
+  for (const degrees of [0, 15, 30, 45, 70, 90]) {
+    if (degrees) cube.calibrate('gyro');
+    const grip = axisAngle([1, -2, 3], degrees * Math.PI / 180);
+    const ref = multiply(grip, inverse(frame.rotation));
+    const report = (change) =>
+      send(multiply(ref, multiply(frame.rotation, multiply(change, inverse(frame.rotation)))));
+    send(ref);
+    cube.confirmNeutral(grip);
+    near(cube.read().pose, identity);
+    near(cube.controls.diagnostics().displayed, grip);
+    for (const axis of [0, 1, 2]) for (const direction of [-1, 1]) {
+      controller.reset(identity);
+      const change = (angle) => axisAngle(basis[axis], (axis === 1 ? -1 : 1) * direction * angle);
+      const expected = (angle) => axisAngle(basis[axis], -direction * angle);
+      report(change(0.4));
+      near(orbits.at(-1), expected(0.4));
+      report(identity);
+      link.move('R', { capturedAt: 0 }); // Maps to F in this UFR calibration.
+      report(change(0.5));
+      near(previews.at(-1), expected(0.5));
+      report(change(Math.PI / 2));
+      near(previews.at(-1), expected(Math.PI / 2));
+      near(cube.controls.diagnostics().displayed, multiply(grip, change(Math.PI / 2)));
+      assert.deepEqual(moves.at(-1), { cell: 'Front', axis, direction, layers: 1 });
+    }
+  }
+  assert.equal(moves.length, 36);
   await cube.disconnect();
 });
 

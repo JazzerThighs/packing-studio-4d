@@ -1,5 +1,5 @@
 import { axisAngle, distance, identity, inverse, multiply } from './cube-math.mjs';
-import { gripRotations } from './cube-calibration.mjs';
+import { nearestGrip, viewerPose } from './cube-calibration.mjs';
 import { correctedFace, faceMoves, pairedSlice } from './cube-gestures.mjs';
 import { createSlicePairing } from './slice-pairing.mjs';
 import { createGyroTracker } from './gyro-tracker.mjs';
@@ -10,9 +10,7 @@ const rad = Math.PI / 180;
 // A quiet device can send a whole, still-fast-enough quarter in one
 // report. Keep the normal packet allowance even at high speed settings.
 const sampleGap = (speed) => Math.max(400, 90000 / speed);
-// The sensor's positive axes point left, up and back. Studio uses right,
-// up and front. A clockwise x, y or z is a negative right-handed rotation.
-const viewer = ([x, y, z, w]) => [-x, y, -z, w];
+// A clockwise x, y or z is a negative right-handed rotation.
 const relative = (pose, start) => multiply(pose, inverse(start));
 const quarters = [0, 1, 2].flatMap((axis) =>
   [1, -1].map((direction) => ({
@@ -24,23 +22,6 @@ const quarters = [0, 1, 2].flatMap((axis) =>
     ),
   })),
 );
-
-// The calibrated pose maps detector normals into the player's current grip.
-// Snap the entire frame at the face report, never each normal independently.
-// correctedFace takes the inverse transform in the sensor convention.
-function faceFrame(pose) {
-  if (!pose) return identity;
-  const sensor = viewer(pose);
-  let best = identity, error = distance(sensor, identity);
-  for (const q of gripRotations) {
-    const angle = distance(sensor, q);
-    if (angle < error - 1e-9) {
-      best = q;
-      error = angle;
-    }
-  }
-  return inverse(best);
-}
 
 function angularSpeed(a, b, elapsed) {
   return ((distance(a, b) / rad) * 1000) / Math.max(16, elapsed);
@@ -60,7 +41,7 @@ export function motionSample(last, pose, at, moveSpeed = 120) {
 // to the selected cell, even when a 3D processor would call it a wide turn.
 export function createCellController({
   settings: initial,
-  grip = identity,
+  resolveCell = (direction) => direction,
   select,
   preview = () => {},
   execute,
@@ -72,7 +53,6 @@ export function createCellController({
   ...options
 }) {
   const settings = smartcubeTuning(initial);
-  const anchor = viewer(grip);
   const gap = sampleGap(settings.moveSpeed);
   const minTravel = (90 - settings.moveTolerance) / 2;
   // Even when the two sliders overlap, move-speed motion cannot teach drift.
@@ -85,6 +65,8 @@ export function createCellController({
     displayed,
     frame,
     home,
+    hand,
+    alignment,
     travel,
     lastAt,
     candidate,
@@ -112,14 +94,16 @@ export function createCellController({
   function clearMotion() {
     landing = undefined;
     cancelTimer(timer);
-    candidate = timer = home = travel = lastAt = undefined;
+    candidate = timer = home = hand = alignment = travel = lastAt = undefined;
     camera.suspend(identity);
   }
   function inspect(start = latest) {
     clearMotion();
     origin = start;
     displayed = undefined;
-    camera.reset({ kind: 'full', pose: identity, grip: anchor }, identity);
+    // The Bluetooth session already removed the captured neutral pose.
+    // The optional tilt of the diagnostic model is presentation only.
+    camera.reset({ kind: 'full', pose: identity }, identity);
     if (cell) select(null);
     selector = cell = frame = null;
   }
@@ -131,13 +115,13 @@ export function createCellController({
   function reset(pose) {
     pairing.clear();
     buffered = [];
-    latest = pose && viewer(pose);
+    latest = pose && viewerPose(pose);
     inspect();
   }
   function commit({ axis, direction, pose }, layers) {
     if (!available()) return reset();
     const target = cell;
-    const endpoint = pose && multiply(multiply(inverse(anchor), pose), multiply(anchor, home));
+    const endpoint = pose && multiply(multiply(inverse(alignment), pose), hand);
     // The viewport can finish from the last published preview while the
     // workspace still owns the selected cell. Rejection simply unwinds it.
     if (target) execute({ cell: target, axis, direction, layers }, pose);
@@ -178,12 +162,15 @@ export function createCellController({
     }
     clearMotion();
     const pose = reports[0].poseAtFace;
-    frame = faceFrame(pose && multiply(anchor, pose));
-    if (face !== selector) cell = cells[correctedFace(face, frame)];
-    else cell = cell === 'Inner' ? 'Outer' : 'Inner';
-    selector = face;
-    select(cell);
     rebase(pose, received);
+    // Detectors and slices use the real grip. Only the selected direction
+    // goes through the camera to find the board cell occupying that spot.
+    frame = inverse(viewerPose(hand));
+    const direction = face !== selector ? cells[correctedFace(face, frame)] :
+      cell === 'Inner' ? 'Outer' : 'Inner';
+    selector = face;
+    cell = resolveCell(direction);
+    select(cell, direction);
     // The hand may already be rotating while the detector waits for an
     // opposite face. Replay this interval only for a confirmed selector.
     for (const sample of waiting) if (cell) measure(sample);
@@ -191,6 +178,11 @@ export function createCellController({
 
   function rebase(pose, at) {
     home = pose;
+    hand = home ? nearestGrip(home) : identity;
+    // Freeze the small residual tilt once. In hand coordinates the
+    // change is inverse(home) * pose. Express it in the held axes so
+    // a pure turn stays on one axis for the entire preview and landing.
+    alignment = home && multiply(hand, inverse(home));
     travel = [{ angle: 0, at }];
     lastAt = at;
   }
@@ -199,7 +191,7 @@ export function createCellController({
     if (at < lastAt) return;
     if (!candidate && (!home || at - lastAt > gap)) rebase(pose, at);
     lastAt = at;
-    const delta = multiply(multiply(anchor, relative(pose, home)), inverse(anchor));
+    const delta = multiply(multiply(alignment, pose), inverse(hand));
     if (candidate) return preview(delta, true);
     // Always show and test the angle from selection. Time the approach
     // separately: require sustained speed over at least half the minimum
@@ -240,7 +232,7 @@ export function createCellController({
       return;
     }
     if (event.type !== 'GYRO' || !event.pose) return;
-    latest = viewer(event.pose);
+    latest = viewerPose(event.pose);
     if (pairing.pending) {
       if (buffered.length < 128) buffered.push({ pose: latest, at });
     } else if (cell) {

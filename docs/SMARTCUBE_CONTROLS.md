@@ -4,7 +4,11 @@ The browser app uses the gesture and motion model from Stack It Up 3D revision `
 
 ## Live puzzle control
 
-[createCellController](../web/input/cell-controller.mjs) accepts the calibrated stream, an initial grip and callbacks for selection, preview, camera deltas and turns. Call `reset(pose)` at entry and after an interruption. The [player](../web/ui/smartcube-player.mjs) manages this lifecycle. The raw path preserves a selector immediately followed by a fast rotation, even when the diagnostic preview sees a wide turn.
+[createCellController](../web/input/cell-controller.mjs) accepts the calibrated stream and callbacks for selection, preview, camera deltas and turns. Call `reset(pose)` at entry and after an interruption. The [player](../web/ui/smartcube-player.mjs) manages this lifecycle. The raw path preserves a selector immediately followed by a fast rotation, even when the diagnostic preview sees a wide turn.
+
+The session removes the physical neutral reference and applies the UFR calibration. The angle edited on the small model sets the resting pose for the diagnostic tracker. Gameplay uses the session's relative motion directly. Given the pose at selection `H`, the nearest signed grip `G` and the latest pose `P`, the preview rotation is `G · inverse(H) · P · inverse(G)` in Studio coordinates. This keeps a turn around a face normal on one axis even when the player starts with a slight tilt.
+
+`resolveCell(direction)` uses the current inverse camera mapping. The controller calls `select(cell, direction)` with the board cell for the highlight, preview and command, and the hand direction for the badge. For example, the original Down cell appears above Inner after an inverted inspection. The upper face selects that cell. The turn and its undo leave the camera in place.
 
 The controller snapshots the hand orientation at the face report. Its `preview(delta, ready)` callback receives a continuous XYZW rotation in viewer axes and a provisional quarter-turn match flag. The [turn adapter](../web/core/smartcube-moves.mjs) applies the same signed camera mapping to this rotation and the final command. `execute(input, endpoint)` runs while the preview is still available. The endpoint is the exact viewer quarter turn for a cell twist and is absent for a paired slice. Only a successful workspace refresh takes over the pose.
 
@@ -61,6 +65,8 @@ The queue serializes the handler. The preview predicts a new grip immediately. O
 `controls.animationBacklog` reports playback state, waiting count and oldest age. `controls.animationRate(durationMs)` returns zero when idle or a playback multiplier for catching up. [The scheduling helper](../web/input/animation-timing.mjs) accelerates presentation without dropping logical turns. A renderer can choose its base duration independently.
 
 ## Recognition and presentation
+
+The sensor uses left, up and back as its positive directions. The calibration cube, live cube, gyro layers and puzzle use Studio signs. At rest, Right is +X, Up is +Y, and Front is +Z. The opposite faces are Left (−X), Down (−Y) and Back (−Z). The monitor converts each pose and cursor before applying its inspection camera. Raw device quaternion readings retain their original components. Choose **Axis labels** to label one visible layer. Solid dots mark positive ends, hollow dots mark negative ends, and dashed lines recede from the viewer.
 
 [Pairing](../web/input/slice-pairing.mjs) compares device timestamps first. It otherwise requires positive local capture intervals. The capture window also bounds batched reports. Recovered reports with null local timestamps need device timing for slices and cannot start wide gestures. A duplicate delivery time alone cannot establish a pair.
 

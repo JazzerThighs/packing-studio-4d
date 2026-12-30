@@ -1,6 +1,6 @@
 import { $ } from './icons.mjs';
 import { cells } from '../core/moves.mjs';
-import { orbitCamera, smartcubeMove } from '../core/smartcube-moves.mjs';
+import { orbitCamera, smartcubeCell, smartcubeMove } from '../core/smartcube-moves.mjs';
 import { createCellController } from '../input/cell-controller.mjs';
 
 // A single live controller follows the editable board. The connection and
@@ -24,7 +24,7 @@ export function smartcubePlayer(cube, target, notify) {
     highlighted?.releaseCube(animate);
     highlighted = armedState = null;
   }
-  function select(cell) {
+  function select(cell, direction) {
     release();
     badge.hidden = !cell;
     if (!cell) {
@@ -36,8 +36,10 @@ export function smartcubePlayer(cube, target, notify) {
     highlighted = t.views[0];
     armedState = t.revision ?? t.state;
     highlighted.selectCube(cells.indexOf(cell));
-    badge.querySelector('span').textContent = cell + ' ×';
-    badge.setAttribute('aria-label', 'Cancel smartcube selection of ' + cell);
+    badge.querySelector('span').textContent = direction + ' ×';
+    const name = direction === cell ? cell : direction + ' in view (' + cell + ' on the puzzle)';
+    badge.title = 'Cancel ' + name + ' (Esc)';
+    badge.setAttribute('aria-label', 'Cancel smartcube selection of ' + name);
     highlighted.root.append(badge);
   }
   function cancel() {
@@ -59,7 +61,7 @@ export function smartcubePlayer(cube, target, notify) {
       return;
     controller = createCellController({
       settings: cube.controls.settings,
-      grip: cube.controls.diagnostics().neutral.anchor,
+      resolveCell: (direction) => smartcubeCell(current(), direction),
       select,
       preview: (pose, ready) => highlighted?.followCube(pose, ready),
       available() {

@@ -3,8 +3,26 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGyroNeutral } from '../dist/input/gyro-neutral.mjs';
 import { createGyroSmoothing } from '../dist/input/gyro-smoothing.mjs';
-import { axisAngle, distance, multiply } from '../dist/input/cube-math.mjs';
+import { axisAngle, distance, identity, inverse, multiply } from '../dist/input/cube-math.mjs';
 import { gripRotations } from '../dist/input/cube-calibration.mjs';
+import { correctedFace } from '../dist/input/cube-gestures.mjs';
+import { sphereFrame } from '../dist/ui/gyro-spheres.mjs';
+
+test('all six Studio diagnostic poles follow the physical face in every sensor orientation', () => {
+  const faces = 'LRDUBF';
+  for (const pose of gripRotations) {
+    const m = sphereFrame(identity, pose);
+    for (const [i, face] of [...faces].entries()) {
+      const expected = faces.indexOf(correctedFace(face, inverse(pose)));
+      const direction = m.slice(3 * (i >> 1), 3 * (i >> 1) + 3).map(v => (i % 2 ? v : -v));
+      assert(Math.abs(direction[expected >> 1] - (expected % 2 ? 1 : -1)) < 1e-7);
+    }
+  }
+  // Orbit the diagram without changing the sensor orientation. The
+  // front pole now projects to screen right, the back pole to the left.
+  const yaw = axisAngle([0, 1, 0], Math.PI / 2);
+  assert(Math.abs(sphereFrame(yaw, identity)[6] - 1) < 1e-7);
+});
 
 test('Drift correction respects all 24 grips, dwell, cutoff, tilt and sensor timing', () => {
   const rad = Math.PI / 180,

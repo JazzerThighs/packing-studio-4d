@@ -2139,7 +2139,6 @@ dialog footer {
 .cubePreview {
   flex: none;
   margin: 20px 16px;
-  transform: rotateX(-23deg) rotateY(-32deg);
 }
 .cubePreview, .cubeModel { transform-style: preserve-3d; width: 48px; height: 48px; }
 .cubeModel b {
@@ -2147,12 +2146,15 @@ dialog footer {
   inset: 0;
   display: grid;
   place-items: center;
+  align-content: center;
+  line-height: 1.2;
   border: 1px solid var(--mint);
   background: var(--raised);
   color: var(--mint);
   backface-visibility: hidden;
   transform: translateZ(24px);
 }
+.cubeModel b::after { content: attr(data-axis); font-size: 11px; color: var(--ink); }
 .cubeModel b:nth-child(2) { transform: rotateX(90deg) translateZ(24px); background: var(--panel); }
 .cubeModel b:nth-child(3) { transform: rotateY(90deg) translateZ(24px); background: var(--bg); }
 .cubeModel b:nth-child(4) { transform: rotateY(180deg) translateZ(24px); }
@@ -2185,6 +2187,8 @@ dialog footer {
 .gyroSummary strong, .gyroMonitor summary { color: var(--mint); }
 .gyroPlot {
   background: #10191f;
+  color: #edf3f5;
+  color-scheme: dark;
   border-radius: var(--r);
   border: 1px solid var(--line);
   padding: 4px 8px 10px;
@@ -2198,6 +2202,8 @@ dialog footer {
 }
 .gyroPlot canvas:active { cursor: grabbing; }
 .gyroLayers { justify-content: center; }
+.gyroAxes { display: flex; align-items: center; justify-content: center; margin-top: 8px; gap: 8px; font-size: 13px; }
+.gyroAxes select { min-width: 0; max-width: 60%; background: #232b31; border-color: #42505b; }
 .gyroLayers label, .gyroTools label {
   display: flex;
   align-items: center;

@@ -1,4 +1,5 @@
 import { keyboardMove } from './keyboard.mjs';
+import { cellName, cells } from './moves.mjs';
 import { matrix } from '../input/cube-math.mjs';
 import { gripRotations } from '../input/cube-calibration.mjs';
 
@@ -29,6 +30,16 @@ export function cameraAxes(camera) {
     const axis = [0, 1, 2].find((local) => best[3 * local + screen]);
     return { axis, sign: best[3 * axis + screen] };
   });
+}
+
+// Face reports describe directions in the player's view. Board labels
+// belong to the puzzle and rotate with it. Use the same inverse camera
+// mapping as the twist, leaving the two W cells independent of XYZ.
+export function smartcubeCell({ cam, blend }, direction) {
+  const index = cells.indexOf(direction);
+  if (index >= 6) return direction;
+  const { axis, sign } = cameraAxes(blend ? cam.hyper : cam.physical)[index >> 1];
+  return cellName(axis, index % 2 ? sign : -sign);
 }
 
 // Express a live hand quaternion in the same signed axes as a discrete

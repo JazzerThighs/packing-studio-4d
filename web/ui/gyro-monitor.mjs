@@ -1,5 +1,5 @@
 import { $ } from './icons.mjs';
-import { drawSpheres, layerColors } from './gyro-spheres.mjs';
+import { drawSpheres, layerColors, spherePoses } from './gyro-spheres.mjs';
 import { distance } from '../input/cube-math.mjs';
 
 const value = (n, digits = 1) => (Number.isFinite(n) ? n.toFixed(digits) : '—');
@@ -15,6 +15,7 @@ export function mountGyroMonitor(root, cube) {
   const pick = (selector) => page.querySelector(selector);
   const canvas = pick('canvas'),
     face = pick('[data-face]'),
+    axes = pick('[data-axes]'),
     more = pick('details');
   const visible = new Set(Object.keys(layerColors));
   const fields = [
@@ -44,6 +45,7 @@ export function mountGyroMonitor(root, cube) {
   reset();
   for (const f of 'UDFBRL') for (const turn of [f, f + "'"]) face.add(new Option(label(turn), turn));
   for (const box of page.querySelectorAll('.gyroLayers input')) {
+    axes.add(new Option(box.parentElement.textContent.trim(), box.value));
     box.parentElement.style.setProperty('--layer', layerColors[box.value]);
     box.onchange = () => {
       if (box.checked) visible.add(box.value);
@@ -55,6 +57,7 @@ export function mountGyroMonitor(root, cube) {
       refresh();
     };
   }
+  axes.value = 'displayed';
   function orbit(dx, dy) {
     yaw += dx;
     pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch + dy));
@@ -82,7 +85,7 @@ export function mountGyroMonitor(root, cube) {
       orbit(...axes[ev.key]);
     }
   };
-  face.onchange = more.ontoggle = refresh;
+  axes.onchange = face.onchange = more.ontoggle = refresh;
   pick('[data-reset]').onclick = () => {
     reset();
     refresh();
@@ -127,7 +130,13 @@ export function mountGyroMonitor(root, cube) {
       !c.wideWindow ? 'Off' : burst ? 'In window' : g.rate != null || g.velocityLevel != null ? 'Listening' : '—',
     );
 
-    drawSpheres(canvas, s, c, visible, yaw, pitch);
+    const poses = spherePoses(s);
+    const available = (key) => visible.has(key) && !!poses[key];
+    for (const option of axes.options) option.disabled = !available(option.value);
+    if (!available(axes.value)) axes.value = ['displayed', 'neutral', 'calibrated', 'raw', 'gesture'].find(available) ?? '';
+    axes.disabled = !axes.value;
+    axes.style.color = layerColors[axes.value] ?? '';
+    drawSpheres(canvas, s, c, visible, yaw, pitch, axes.value);
     if (more.open) {
       const zone = !correction
         ? 'Off'
