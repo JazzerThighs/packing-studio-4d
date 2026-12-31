@@ -48,6 +48,8 @@ See the [implementation plan](docs/SMARTCUBE_IMPLEMENTATION_PLAN.md) for the fiv
 
 Choose **Packing Painter** in the workspace menu or open [the local painter](http://127.0.0.1:4174/#paint). Pick an ID from **01–20** and tap a hypercubie in Physical, 4D or Layers. One tap colors every sticker of that hypercubie, including any copy in the +W inset. Drag to orbit, pinch or scroll to zoom, and press **Home** to reset the camera.
 
+- The fourth fragment advances the brush to the next ID with an open slot. The brush skips full IDs and wraps from 20 to 01. Undo and redo restore both the paint and the selected ID.
+- Use the slider next to the view buttons to scrub between Physical and 4D. Play, pause or reverse the transition with the play and view buttons. The draft remembers the slider position. Finish folding or unfolding to turn a cell. Set the duration under **Settings → Controls & camera → Painter → Motion** (12106).
 - Choose **Turn** or press **T** to drag a cell in Physical, 4D or the +W inset. The guides show the allowed turns. Drag the background or right-drag to orbit. **Regrip** changes orientation and gives access to the physical fins. **Orbit** lets you drag anywhere without painting. Either tool returns from Layers to the last puzzle view.
 - **Turn** and **Orbit** use the puzzle keyboard. For example, hold **F** and tap **I** to twist Right, then **K** to reverse. The default layout follows the view. Change the keyboard and snap angles under **Settings → Controls & camera → Painter**. Find guides under **Viewport & interface → Painter**. Press **Esc** or choose a piece ID to return to Paint.
 - **Hold 1, 2, 3 or 4** while editing to show only hypercubies with those sticker counts. Combine keys to show several classes. All other hypercubies disappear and the pointer passes through them. Tap the class buttons to pin a filter and **All** to clear it. Held keys temporarily override pinned filters. In Turn and Orbit the Hyperspeedcube layouts use **1–3** for layers. The class buttons still work and moves always include hidden cubies.
@@ -179,9 +181,11 @@ To build a complete **20-I** example, open **Choose packing**, clear filters and
 
 Choose **Demo** in Explorer to build another packing from the current board, even if some pieces are loose. Demo uses the current physical or 4D filters, ignores the pin and suspends the locks for its searches. It tries to retain an intact piece in place, then to keep its shape, before relaxing that preference. It stops with a message if the search budget runs out.
 
-**Choose packing → Search space** selects the targets. **Physical fit** and **All 4D connections** work in either view. The view at the start of Demo selects the moves, independently of the keyboard layout.
+Under **Settings → Explorer & Solver → Demo**, choose **Demo target packings** (125). **Follow packing search** uses **Choose packing → Search space** by default. **Require physical fit** selects only packings that assemble on a physical layout. **Allow all 4D connections** also permits packings that look split on the physical puzzle. Either choice works with both move sets and both views. Changing it leaves your packing filters intact.
 
-- **Physical** uses the default physical moves, including direct Inner turns, even if you enable unrestricted manual turns. Follow the move beside the piece name, including any fin flips, slides, outer-slice transfers, rolls and gyros. Each action takes one Demo interval and gets its own undo entry. A 4D target can finish with split pieces on the physical puzzle.
+Demo reads the view and move settings at the start of a run, independently of the keyboard layout.
+
+- **Physical** follows **Settings → Explorer & Solver → Demo → Physical Demo moves** (124), independently of manual turns. **Unrestricted cell turns** is the default. It plays all 48 directed turns directly and shows the target layout at completion for a Physical fit search. **Canonical 3to4++** uses the original controls, including fin flips, slides, outer-slice transfers, rolls and gyros. Each action gets its own undo entry. A 4D target can finish with split pieces on the physical puzzle.
 - **4D projection** uses the full set of 48 directed cell turns. If you stop partway through unfolding, Demo uses physical moves below 50% and 4D moves from 50% onward.
 
 The current piece moves to the target through legal turns. Other pieces may move along the way. At each checkpoint every piece counted as placed is on its target footprint. Once all 20 are placed, Demo takes a short break and searches again.
@@ -203,7 +207,7 @@ In **Physical**, the section under the pointer chooses the cell. Pin a label or 
 
 Enable **Allow all 4D turns in Physical** for quarter turns in both directions around all three axes of every cell. Under **Settings → Controls & camera**, open **Drag and turns** for **Explorer & Solver** (123), **Game** (7123) or **Painter** (12123). Each defaults to off. This unlocks the drag rings, the Physical buttons and the 3to4++ keyboard, including the layer keys. The clicked-face preference still applies.
 
-For the extra quarter turns, watch the rows gather into a 3×3×3 cell, rotate together, then slide back into the puzzle. Outer gathers three full plates for its Y and Z turns. Automatic playback uses **Turn duration** for each stage.
+For the extra quarter turns, watch the rows gather into a 3×3×3 cell, rotate together, then slide back into the puzzle. Outer gathers three full plates on the side with the least screen overlap, using the camera at the start of the turn. During playback, off-center fins slide into position before the rows lift and return after the rows land. Left and Right open any fins mounted on the turning block first. These steps add time without cutting into the rotation.
 
 When you drag one of these turns, the first 30° gather the cell. The next 60° turn it through 90°. You control the speed throughout the drag. The ring measures your gesture, so the green check can appear during the gather. Release to finish the move and seat the rows, or pull back below the snap angle to cancel. The entire turn counts as one move.
 
@@ -246,7 +250,7 @@ To turn the middle layer between Left and Right about X without a gyro, face the
 | [ and ] | Previous or next set |
 | Z / Y or Ctrl+Z / Ctrl+Y | Undo or redo |
 | Home | Recenter the camera |
-| Left / Right | Slide the fins |
+| Left / Right | Slide the fins toward screen left or right, like M and period in the Physical layout |
 | ? | Help |
 
 Change the defaults in [startup-defaults.mjs](web/ui/startup-defaults.mjs). Saved values take precedence. The graphics reset on each appearance group preserves positions and filters.

@@ -592,9 +592,9 @@ test('physical selection gathers 27 units once, follows a free tilt rigidly and 
       assert(positionsMatch(undo.sample(0).motion(), partial));
       assert(positionsMatch(undo.sample(1).motion(), source.items));
     } else assert.equal(undo, null);
-    const gathered = preview.live(280).motion();
+    const gathered = preview.live(500).motion();
     preview.follow(axisAngle([1, -2, 3], 0.57));
-    const tilted = preview.live(320).motion();
+    const tilted = preview.live(540).motion();
     const moving = cellGroups(tilted)[cell];
     const center = moving.find((t) => puzzle.count[t.j] === 1);
     assert.equal(moving.length, 27);
@@ -627,14 +627,16 @@ test('fast and held physical previews seat at the commanded slots on all scaffol
         preview.follow(goal);
         // One direction commits during Gather. The other reaches the
         // endpoint in the player's hands and needs no second rotation.
-        const held = preview.live(direction === 1 ? 80 : 300).motion();
+        const frame = preview.live(direction === 1 ? 80 : 500);
+        const held = frame.motion();
         const motion = preview.finish(goal, command);
         const next = command.next;
         const target = next.groups.flat().map((j) => ({
           pos: physicalPoint(puzzle.boards[next.board], puzzle.rotations[next.rotation][j]),
         }));
         if (motion) assert(positionsMatch(motion.sample(0).motion(), held), 'seamless handoff for ' + command.name);
-        if (direction === -1 && unrestricted) assert((motion?.span ?? 0) <= 1);
+        if (direction === -1 && unrestricted)
+          assert((motion?.span ?? 0) <= (frame.motion.folded?.gatherSpan ?? 1) + 1e-7);
         assert(positionsMatch(motion ? motion.sample(1).motion() : held, target), command.name + ' on ' + board);
       }
     }

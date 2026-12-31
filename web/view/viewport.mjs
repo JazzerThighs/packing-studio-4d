@@ -8,6 +8,7 @@ import {
   stickerScene,
   inferMotion,
   physicalMotion,
+  turnPlayback,
   add3,
   sub3,
   mul3,
@@ -308,8 +309,8 @@ export class Viewport {
     }
   }
   enqueue(source, motion, blend, duration, stages, start = 0, end = 1) {
-    // Unrestricted folded turns have three individually eased strokes.
-    const moveMs = duration * (motion?.span ?? (motion?.folded ? 3 : 1)) * Math.abs(end - start);
+    motion = turnPlayback(motion, start, end);
+    const moveMs = duration * (motion?.span ?? Math.abs(end - start));
     return new Promise((done) => {
       this.turns.push({ source, target: this.pose, motion, blend, duration, moveMs, start, end,
         elapsed: 0, done, stages: stages.slice() });
@@ -352,7 +353,7 @@ export class Viewport {
     this.labels = null;
   }
   refresh(old, action, duration, stages = []) {
-    const { state, blend, view, shapeRule, game, scene, motion: sceneMotion } = this.read();
+    const { state, blend, view, cam, shapeRule, game, scene, motion: sceneMotion } = this.read();
     // State changes replace the board position. Reuse its unpainted geometry
     // for camera/selection changes and as the source of the next turn.
     const previous = this.rule === shapeRule ? this.pose : null;
@@ -381,9 +382,9 @@ export class Viewport {
       let motion;
       if (cube) motion = preview.finish(cube.endpoint, cube.command);
       else if (drag) motion = drag.motion;
-      else if (makeMotion) motion = action != null && makeMotion(old, source, action, blend);
+      else if (makeMotion) motion = action != null && makeMotion(old, source, action, blend, false, cam.physical);
       else if (blend) motion = action?.layers ? action : inferMotion(source, this.pose);
-      else motion = physicalMotion(old, source, this.pose, action);
+      else motion = physicalMotion(old, source, this.pose, action, cam.physical);
       if (motion || stages.length) {
         if (!from || this.retry || this.turns[0]?.blend !== blend) this.stop();
         // The undo log and inspector reflect accepted input immediately.
@@ -423,8 +424,8 @@ export class Viewport {
         const dt = now - (turn.last ?? now);
         turn.last = now;
         const elapsed = turn.elapsed + Math.min(turn.moveMs / 2, dt * Math.min(4, this.turns.length));
-        const t = elapsed / turn.moveMs;
-        const u = turn.start + (turn.end - turn.start) * (turn.motion.folded || turn.motion.sample ? t : smooth(t));
+        const t = Math.min(1, elapsed / turn.moveMs);
+        const u = turn.motion.sample ? t : turn.start + (turn.end - turn.start) * smooth(t);
         if (!this.render(view, turn.source, turn.motion, u)) return;
         turn.elapsed = elapsed;
       } else if (turn?.stages.length) {

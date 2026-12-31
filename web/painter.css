@@ -87,7 +87,7 @@ body:not(.noDots) #painter::before {
   width: calc(100% - var(--air) * 2);
   display: grid;
   align-items: center;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto minmax(135px, 1fr) auto auto;
   gap: 6px;
 }
 .paintBar .segments, .paintDock {
@@ -97,6 +97,11 @@ body:not(.noDots) #painter::before {
   border: 1px solid var(--line);
 }
 #paintViews { justify-self: start; }
+#paintTransition { width: 100%; max-width: 360px; justify-self: center; gap: 6px; }
+#paintBlend { min-width: 0; flex: 1; }
+#paintPercent { width: 4ch; margin-right: 6px; font-size: 12px; text-align: right; color: var(--muted); }
+#paintFold { padding-inline: 7px; }
+#paintTransition[inert] { visibility: hidden; }
 #paintCamera { justify-self: end; }
 #paintCamera[inert] { visibility: hidden; }
 #paintClasses span { font-size: 12px; color: var(--muted); margin: 0 7px; }
@@ -244,7 +249,8 @@ body:not(.noDots) #painter::before {
   .paintToolbar { flex-wrap: wrap; gap: 5px; }
   #paintInspect { order: 1; flex: 1 0 100%; }
   #paintGrip { margin-left: auto; }
-  .paintBar { grid-template-columns: auto 1fr auto; }
+  .paintBar { grid-template-columns: auto minmax(105px, 1fr) auto auto; }
+  #paintTransition { gap: 3px; }
   #paintClasses { justify-self: center; }
   #paintClasses span { display: none; }
   #paintCamera button { padding-inline: 6px; }
@@ -259,10 +265,11 @@ body:not(.noDots) #painter::before {
   #paintActions button, .painting #settings { padding: 4px; min-width: 32px; min-height: 34px; }
   .painting #mode { min-width: 0; }
   #paintProgress { margin-right: 2px; font-size: 12px; }
-  .paintBar { grid-template-columns: auto auto; gap: 4px; }
-  #paintClasses { grid-area: 2 / 1 / auto / -1; }
-  #paintClasses span { display: inline; }
-  #paintClasses button { padding-inline: 10px; }
+  .paintBar { grid-template-columns: 1fr auto 1fr; gap: 4px; }
+  #paintViews { grid-area: 1 / 1 / auto / 3; }
+  #paintCamera { grid-area: 1 / 3; }
+  #paintTransition { grid-area: 2 / 1; min-width: 0; }
+  #paintClasses { grid-area: 2 / 2 / auto / -1; justify-self: end; }
   #paintIds, #paintCopies { gap: 5px; }
   .paintDock { padding: 7px 9px 9px; }
   .paintToolbar { flex-wrap: wrap; justify-content: space-between; gap: 4px; }
@@ -282,7 +289,9 @@ body:not(.noDots) #painter::before {
   #paintActions button, .painting #settings { min-width: 29px; }
   #paintIds, #paintCopies { gap: 4px; }
   #paintCount { margin-right: 0; }
-  #paintClasses button { padding-inline: 8px; }
+  #paintClasses button { padding-inline: 5px; }
+  #paintFold { padding-inline: 4px; }
+  #paintTransition { gap: 3px; }
   #paintCamera button { padding-inline: 5px; }
   #paintViews button { padding-inline: 6px; }
   #paintGrip { width: 88px; }

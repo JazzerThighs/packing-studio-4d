@@ -127,7 +127,7 @@ for (const [slug, title, ids] of rulePages) {
 const groups = {
   packing: [
     ['packing/generation', 'Packing generation', [113, 114]],
-    ['packing/demo', 'Demo', [116, 117, 118]],
+    ['packing/demo', 'Demo', [124, 125, 116, 117, 118]],
     ['packing/solver', 'Solver', [107, 108, 109]],
     ['viewport/packing/display', 'Display', [101, 110, 111, 112, 119]],
   ],

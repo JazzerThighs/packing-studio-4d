@@ -17,6 +17,7 @@ const physicalLabels = {
   SlideRight: 'Slide fins right',
   Transfer: 'Move outer slice',
 };
+const moveLabels = { projection: '4D moves', canonical: 'Canonical 3to4++', unrestricted: 'Unrestricted cell turns' };
 function describe(action) {
   return physicalLabels[action] ?? action.replace('-180', ' · 180°').replace('-', ' · ');
 }
@@ -45,8 +46,9 @@ export function explorerDemo({
     const text =
       phase === 'playing' ? 'Piece ' + label(current.owner) + ' · ' + shapes[current.kind] : phases[phase];
     $('demoPiece').textContent = (paused ? 'Paused · ' : '') + text;
-    $('demoAction').textContent = run.action ?? (run.physicalView ? 'Physical moves' : '4D moves');
+    $('demoAction').textContent = run.action ?? moveLabels[run.mode];
     $('demoProgress').textContent = completed.size + '/20 placed';
+    $('demoProgress').title = run.filter.mode === 'physical' ? 'Physical fit required' : 'All 4D connections allowed';
     $('demoMeter').value = completed.size;
   }
   function halt() {
@@ -155,7 +157,7 @@ export function explorerDemo({
       s.worker.postMessage({
         id,
         source: s.expected,
-        physicalView: s.physicalView,
+        mode: s.mode,
         filter: s.filter,
         budget: read().settings.budget,
         selected: s.w.selected,
@@ -183,7 +185,7 @@ export function explorerDemo({
         old = b.current;
       let next, name;
       try {
-        if (s.physicalView) {
+        if (s.mode === 'canonical') {
           next = physicalStep(old, action);
           name = action;
         } else {
@@ -196,7 +198,7 @@ export function explorerDemo({
       s.origin ??= demoHistory(s.w);
       commit(b, next, name);
       s.expected = b.current;
-      s.action = s.physicalView ? describe(action) : name;
+      s.action = s.mode === 'canonical' ? describe(action) : name;
       $('demoAction').textContent = s.action;
       later(step, delay, playingFrame(old, action, delay));
       return;
@@ -210,18 +212,24 @@ export function explorerDemo({
     s.current = null;
     if (s.completed.size === 20) {
       const { name, board, rotation } = s.target;
-      if (s.physicalView) {
+      const previous = b.current;
+      if (s.mode === 'canonical') {
         // All final regrips must have been performed on the puzzle.
         if (b.current.board !== board || b.current.rotation !== rotation)
           return fail('Demo stopped before the final physical layout.');
         b.current = { ...b.current, name };
-      } else b.current = { ...b.current, name, board, rotation };
+      } else if (s.mode === 'unrestricted' && s.filter.mode === '4d') {
+        // A 4D target has no required physical layout.
+        b.current = { ...previous, name };
+      } else b.current = { ...previous, name, board, rotation };
       s.expected = b.current;
       demoHistory(s.w, s.origin);
       s.phase = 'complete';
       s.action = null;
       controls();
-      refresh();
+      const refold = s.mode === 'unrestricted' &&
+        (previous.board !== b.current.board || previous.rotation !== b.current.rotation);
+      refresh(refold ? previous : null);
       later(find, Math.max(1400, delay));
     } else {
       s.current = stage;
@@ -232,7 +240,11 @@ export function explorerDemo({
   function start() {
     const { w, paired, settings } = read();
     if (run || paired) return;
-    const check = checkCriteria(w.filter.ranges, w.filter.shapeRule, w.filter.mode);
+    // Override just the search space for this run. The picker, piece
+    // ranges and symmetry constraints keep their own saved values.
+    const filter = structuredClone(w.filter);
+    if (settings.demoTargets !== 'search') filter.mode = settings.demoTargets;
+    const check = checkCriteria(filter.ranges, filter.shapeRule, filter.mode);
     if (check.status !== 'not_proven_impossible') return notify('Demo · ' + check.reason);
     prepare();
     run = {
@@ -241,10 +253,10 @@ export function explorerDemo({
       board: w.boards[0],
       expected: w.boards[0].current,
       cam: structuredClone(w.cameras[0]),
-      filter: structuredClone(w.filter),
+      filter,
       // Follow the same midpoint as the automatic keyboard layout. The
       // player may choose any search space or keyboard independently.
-      physicalView: w.blend < 0.5,
+      mode: w.blend < 0.5 ? settings.demoMoves : 'projection',
       completed: new Set(),
       paused: false,
     };

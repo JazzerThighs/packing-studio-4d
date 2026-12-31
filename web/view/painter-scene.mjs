@@ -32,7 +32,7 @@ export function painterScene(draft, mask) {
 // A new draft enumerates blank slots in coordinate order, which changes
 // after a twist. Move all 80 source slots together for the animation so
 // each blank follows the same path as a painted cubie at that position.
-export function painterMotion(state, source, action, blend) {
+export function painterMotion(state, source, action, blend, _turnGrid, cam) {
   if (blend && typeof action === 'number') return turns[action];
   if (blend && action.layers) return action;
   const next = painterMove({ ...state, groups: [source.items.map((t) => t.source)] }, action);
@@ -40,7 +40,7 @@ export function painterMotion(state, source, action, blend) {
   const board = puzzle.boards[next.board], frame = puzzle.rotations[next.rotation];
   const items = next.groups[0].map((i) => ({ j: frame[i], pos: physicalPoint(board, frame[i]) }));
   const target = { board, items };
-  return blend ? inferMotion(source, target) : physicalMotion(state, source, target, action);
+  return blend ? inferMotion(source, target) : physicalMotion(state, source, target, action, cam);
 }
 
 export function painterStyle(settings, draft) {

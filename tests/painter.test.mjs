@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { puzzle, physical } from '../dist/core/geometry.mjs';
 import {
-  blankDraft, classFilter, draftFormat, paintingFile, paintSlot, painterMove, readDraft, recolor,
+  blankDraft, classFilter, draftFormat, nextPaintId, paintingFile, paintSlot, painterMove, readDraft, recolor,
 } from '../dist/core/painter.mjs';
 import { apply, cells, turns } from '../dist/core/moves.mjs';
 import { keyboardMove } from '../dist/core/keyboard.mjs';
@@ -38,6 +38,21 @@ test('painting transfers a single slot and a rejected fifth unit leaves the old 
   assert.deepEqual(empty.groups.flat(), []);
   assert.throws(() => paintSlot(empty, 80, 1));
   assert.throws(() => paintSlot(empty, 2, 20));
+});
+
+test('four fragments advance the brush to the next available ID, skipping full pieces and wrapping', () => {
+  let draft = assign(fresh(), 0, 0, 1, 2);
+  assert.equal(nextPaintId(draft, 0), 0);
+  draft = assign(draft, 1, 4, 5, 6, 7);
+  draft = assign(draft, 2, 8);
+  draft = paintSlot(draft, 3, 0);
+  assert.equal(nextPaintId(draft, 0), 2);
+  draft = assign(draft, 19, 76, 77, 78, 79);
+  assert.equal(nextPaintId(draft, 19), 2);
+  for (let j = 9; j < 76; j++) draft = paintSlot(draft, j, Math.floor(j / 4));
+  assert.equal(nextPaintId(draft, 18), 18);
+  draft = paintSlot(draft, 5, null);
+  assert.equal(nextPaintId(draft, 18), 1);
 });
 
 test('class keys combine, release independently and restore the pinned classes', () => {
@@ -212,6 +227,8 @@ test('saved painter settings validate independently and restore the old shared m
   previous.spread = 5;
   previous.keyboard = 'rkt';
   assert.equal(previous.unrestrictedTurns, false);
+  assert.equal(previous.foldMs, 1500);
+  previous.foldMs = 700;
   previous.unrestrictedTurns = true;
   previous.hoverRings = false;
   previous.snapAngle = 34;

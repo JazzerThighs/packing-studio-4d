@@ -50,6 +50,17 @@ export function paintSlot(draft, slot, owner) {
   return { ...draft, groups };
 }
 
+// Count assigned slots, including disconnected ones. A full ID cannot
+// accept more paint even if its four fragments do not yet form a piece.
+export function nextPaintId({ groups }, selected) {
+  if (groups[selected].length < 4) return selected;
+  for (let step = 1; step < groups.length; step++) {
+    const id = (selected + step) % groups.length;
+    if (groups[id].length < 4) return id;
+  }
+  return selected;
+}
+
 export function recolor(draft, owner, value) {
   if (!validId(owner) || !validColor(value)) throw Error('Invalid piece color.');
   if (draft.pieceColors[owner] === value) return draft;

@@ -1,8 +1,8 @@
 import { manifest, physical } from './geometry.mjs';
 import { localPlane } from './moves.mjs';
 
-// Native actions also feed physical Demo. Extra manual turns use displayed
-// 4D IDs so they never enter the physical route planner or move the fins.
+// Studio extends the reference table with direct Inner turns. Additional
+// unrestricted grips use displayed 4D IDs without moving the fins.
 export function physicalTwist(cell, plane, unrestricted = false) {
   const action = cell + '-' + plane;
   if (physical.maps[action]) return action;

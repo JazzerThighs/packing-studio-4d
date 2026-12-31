@@ -116,7 +116,7 @@ export function keyboard({ read, execute, preview, packingGuide = false, notify 
       if (e.altKey) grip.layers |= 2;
     }
     const { w } = read();
-    const command = keyboardMove(w.boards[0].current, layout, grip, key, flipped, unrestricted);
+    const command = keyboardMove(w.boards[0].current, layout, grip, key, flipped, unrestricted, w.cameras[0].physical);
     if (!command) return false;
     if (command.error) notify(command.error);
     else execute(command);

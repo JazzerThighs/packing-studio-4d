@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { gripKeys, twistKeys, localTurn, heldGrip, keyboardMove, isGripKey } from '../dist/core/keyboard.mjs';
-import { puzzle as e, physical, manifest } from '../dist/core/geometry.mjs';
+import { gripKeys, twistKeys, localTurn, heldGrip, keyboardMove, isGripKey, finSlide } from '../dist/core/keyboard.mjs';
+import { puzzle as e, physical, manifest, canonicalActions } from '../dist/core/geometry.mjs';
 import {
   accepts,
   checkCriteria,
@@ -19,6 +19,7 @@ import {
   cells,
   inFrame,
   turnFromDisplay,
+  naturalCell,
   apply,
   matchRotation,
   words,
@@ -27,7 +28,7 @@ import {
 import { evaluateBag } from '../dist/core/bag-feasibility.mjs';
 import { generate } from '../dist/core/generate.mjs';
 import { finSetup, physicalStep } from '../dist/core/physical-controls.mjs';
-import { physicalStages } from '../dist/core/physical-demo.mjs';
+import { demoPlayback, physicalStages } from '../dist/core/physical-demo.mjs';
 import { demoNeighbor } from '../dist/core/demo.mjs';
 import { solve, planStages } from '../dist/core/solve.mjs';
 import {
@@ -43,7 +44,7 @@ import {
   demoStart,
   loadEntry,
 } from '../dist/core/workspace.mjs';
-import { model, stickerScene, inferMotion, physicalMotion, cameras } from '../dist/view/geometry.mjs';
+import { model, stickerScene, inferMotion, physicalMotion, cameras, camera, project, physicalPoint, physicalPivot } from '../dist/view/geometry.mjs';
 import { defaults } from '../dist/ui/startup-defaults.mjs';
 
 test('bag proofs follow the individual placement bounds, independent of search limits', () => {
@@ -124,6 +125,39 @@ test('Hyperspeedcube grips generate all 48 oriented turns and 7 layer combinatio
   assert.equal(keyboardMove(a, 'rkt', {}, 'KeyT').next.groups, a.groups);
   assert.deepEqual(keyboardMove(a, 'hyper', { cell: 'Right' }, 'Space').next, apply(a, 'Gyro-Right'));
   assert(keyboardMove(a, 'hyper', {}, 'KeyI').error);
+});
+
+test('fin shortcuts follow screen X and all physical labels agree with the displayed scaffold', () => {
+  const home = cameras(defaults().explorer).physical;
+  const rolled = home.map(([x, y, z]) => [-x, -y, z]);
+  for (const [board, layout] of e.boards.entries()) {
+    const s = { ...a, board, rotation: board * 7 };
+    const centers = {};
+    for (const [j, p] of e.pts.entries()) {
+      const name = naturalCell(s, j), i = cells.indexOf(name);
+      assert.equal(p[i >> 1], i % 2 ? 1 : -1);
+      if (e.count[j] !== 1) continue;
+      const point = physicalPoint(layout, j);
+      centers[name] = project(point, home);
+      if (['Inner', 'Outer', 'Left', 'Right'].includes(name)) assert.deepEqual(point, physicalPivot(board, name));
+    }
+    assert(centers.Left[0] < centers.Inner[0] && centers.Inner[0] < centers.Right[0]);
+    assert(centers.Down[1] < centers.Up[1] && centers.Back[2] < centers.Front[2]);
+    const fin = e.pts.findIndex((p, j) => p[1] === 1 && e.count[j] === 1);
+    for (const cam of [home, camera(180, 0), camera(0, 180), rolled]) {
+      const behind = cam[2][2] < 0;
+      const key = (code) => keyboardMove(s, 'physical', {}, code, behind, false, cam);
+      assert.equal(key('Comma').action, 'Flip');
+      for (const left of [true, false]) {
+        const slide = finSlide(left, cam), move = key(left ? 'KeyM' : 'Period');
+        if (!(slide in physical.states[board])) { assert(move.error); continue; }
+        assert.equal(move.action, slide);
+        const before = project(physicalPoint(layout, fin), cam);
+        const after = project(physicalPoint(e.boards[move.next.board], fin), cam);
+        assert.equal(Math.sign(after[0] - before[0]), left ? -1 : 1);
+      }
+    }
+  }
 });
 
 test('3to4++ key directions, gyro preparation and scaffold controls on every physical layout', () => {
@@ -481,14 +515,35 @@ test('prepared physical animations start and finish on the reference slots', () 
   }
 });
 
-test('physical Demo takes direct Inner turns without a gyro in a rotated frame', () => {
+test('physical Demo defaults to direct turns and presents the physical fit, canonical uses the reference only', () => {
   const source = { ...a, board: 10, rotation: 73 };
-  const keys = ['KeyJ', 'KeyU', 'KeyL', 'KeyO'];
-  const plan = keys.map((key, owner) => ({
-    owner, path: [turnFromDisplay(source, localTurn('Inner', key).id)],
-  }));
-  const stages = physicalStages(source, plan, source);
-  assert.deepEqual(stages.map((s) => s.path), keys.map((key) => ['Inner-' + twistKeys[key]]));
+  const plan = { stages: turns.map(({ id }) => ({ owner: id % 20, path: [id] })), rotation: 0 };
+  const target = { board: 0, rotation: 0 };
+  const settings = defaults();
+  assert.equal(settings.demoMoves, 'unrestricted');
+  assert.equal(settings.demoTargets, 'search');
+  assert.equal(settings.unrestrictedTurns, false);
+  assert.deepEqual(demoPlayback(source, plan, target, settings.demoMoves), { ...target, stages: plan.stages });
+  assert.deepEqual(demoPlayback(source, plan, target, 'projection'), { ...target, stages: plan.stages });
+  for (const key of ['KeyJ', 'KeyU', 'KeyL', 'KeyO', 'KeyI', 'KeyK']) {
+    const stages = [{ owner: 0, path: [turnFromDisplay(source, localTurn('Inner', key).id)] }];
+    const result = demoPlayback(source, { stages, rotation: 0 }, source, 'canonical');
+    const path = result.stages[0].path;
+    assert(path.every((name) => canonicalActions.includes(name)));
+    if (['KeyI', 'KeyK'].includes(key)) assert.deepEqual(path, ['Inner-' + twistKeys[key]]);
+    else assert(path.length > 1);
+  }
+});
+
+test('unrestricted Demo reaches a whole physical fit even when the target uses another layout', () => {
+  const start = generate({ seed: 1, mode: 'physical' });
+  const target = generate({ seed: 2, mode: 'physical', base: start.groups, locked: [0, 1] });
+  const plan = planStages(start.groups, target.groups);
+  const { stages, board, rotation } = demoPlayback(start, plan, target, 'unrestricted');
+  const path = stages.flatMap((stage) => stage.path);
+  assert(path.length && path.every((action) => Number.isInteger(action) && turns[action]));
+  const groups = words(start.groups, path);
+  assert.deepEqual(model({ board, rotation, groups }).split, []);
 });
 
 test('physical Demo reproduces every directed 4D twist and finishes using only visible controls', () => {
@@ -504,6 +559,7 @@ test('physical Demo reproduces every directed 4D twist and finishes using only v
     assert.equal(stage.owner, plan[i].owner);
     for (const action of stage.path) {
       assert.equal(typeof action, 'string');
+      assert(canonicalActions.includes(action));
       assert(Object.hasOwn(physical.states[state.board], action));
       assert.deepEqual(finSetup(state.board, action), []);
       state = physical.step(state, action);

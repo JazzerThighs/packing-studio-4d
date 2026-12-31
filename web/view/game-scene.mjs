@@ -107,7 +107,7 @@ export function resolutionStages(before, events) {
 // Animate the input on the complete permutation, before locking replaces
 // the four matching units, discards spares and draws a different ticket.
 // This also handles a turn containing just one visible Active unit.
-export function gameMotion(state, source, action, projection, turnGrid = false) {
+export function gameMotion(state, source, action, projection, turnGrid = false, cam) {
   const input = gameInput({ ...state, active: indices, released: [] }, action);
   if (!input) return null;
   const { field, isTurn } = input;
@@ -118,14 +118,14 @@ export function gameMotion(state, source, action, projection, turnGrid = false) 
       : inferMotion(start, end);
     return turn ? { ...turn, side: turn.side || -1, movingOnly: isTurn, turnGrid } : null;
   }
-  const path = physicalMotion(state, start, end, action);
+  const path = physicalMotion(state, start, end, action, cam);
   // A prepared half turn may flip the fins first. Both fields ride that
   // change of scaffold, then only moving units follow the twist.
   const flip = isTurn && state.board !== field.board
     ? physicalMotion(state, start, scaffold({ ...state, board: field.board }), 'Flip')
     : null;
-  const motion = (u) => {
-    const moved = path(u);
+  const motion = (u, fin) => {
+    const moved = path(u, fin);
     const fixed = flip ? flip(Math.min(1, u / finPrepTime)) : start.items;
     return source.items.map((item) => {
       // The dragged scaffold gives an empty cell a visible turning surface.
@@ -137,6 +137,7 @@ export function gameMotion(state, source, action, projection, turnGrid = false) 
     });
   };
   motion.folded = path.folded;
+  motion.clearFins = path.clearFins;
   return motion;
 }
 

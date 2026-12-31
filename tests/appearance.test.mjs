@@ -15,7 +15,7 @@ import {
 } from '../dist/ui/startup-defaults.mjs';
 import { closest, lab, maximize, studioWheel, swatch, wheel } from '../dist/ui/oklab.mjs';
 import { fresh, restore, shapeExample } from '../dist/core/workspace.mjs';
-import { puzzle, physical } from '../dist/core/geometry.mjs';
+import { puzzle, physical, manifest } from '../dist/core/geometry.mjs';
 import { preparedTurn } from '../dist/core/physical-controls.mjs';
 import { cells, turns, apply, localPlane, naturalCell } from '../dist/core/moves.mjs';
 import {
@@ -29,6 +29,8 @@ import {
   reconstruction,
   piecePreview,
   physicalMotion,
+  physicalCell,
+  turnPlayback,
   stickerScene,
   spinCamera,
   spin,
@@ -873,6 +875,63 @@ test('unrestricted physical drag previews land on the same slots as the projecte
   }
 });
 
+test('Outer gathers beside the body for either turn plane and the same smartcube grip', () => {
+  const source = shapeExample();
+  for (const board of puzzle.boards.keys()) {
+    const state = { ...source, board, rotation: 0 }, from = model(state);
+    for (const [cam, expected] of [[camera(0, 0), 1], [camera(180, 0), 1], [camera(0, 90), 2],
+      [camera(0, -90), 2], [camera(0, -15), 1], [camera(0, 105), 2]]) {
+      const preview = physicalCell(board, from, 7, cam).folded;
+      assert.equal(preview.normal, expected);
+      assert(Math.abs(project(preview.pivot, cam)[1]) > 4);
+      for (const plane of ['XY', 'YX', 'XZ', 'ZX']) {
+        const action = localPlane('Outer', plane).id;
+        const motion = physicalMotion(state, from, model(apply(state, action)), action, cam);
+        assert.deepEqual(motion.folded.pivot, preview.pivot);
+        const center = motion(0.5).find((t) => t.basis && puzzle.count[t.j] === 1);
+        assert(Math.abs(center.pos[expected]) >= 4.15);
+      }
+    }
+  }
+});
+
+test('displaced fins get a separate slide or clearance without shortening the turn', () => {
+  const source = shapeExample();
+  for (const [board, { middle }] of manifest.raw_configurations.entries()) {
+    const state = { ...source, board, rotation: 0 }, from = model(state);
+    const path = (action) => physicalMotion(state, from, model(apply(state, action)), action);
+    for (const name of ['Up', 'Down', 'Front', 'Back']) {
+      const action = localPlane(name, 'XY').id;
+      const motion = path(action), { span, sample } = turnPlayback(motion);
+      const gather = 1 + 0.45 * Math.abs(middle);
+      assert.equal(span, 2 * gather + 1);
+      assert(Math.abs(sample(gather / span).u - 1 / 3) < 1e-7);
+      assert(Math.abs(sample((gather + 1) / span).u - 2 / 3) < 1e-7);
+      const partial = turnPlayback(motion, 1 / 6, 0);
+      assert(Math.abs(partial.span - gather / 2) < 1e-7);
+      assert(Math.abs(partial.sample(0).u - 1 / 6) < 1e-7);
+      assert.equal(partial.sample(1).u, 0);
+      const early = motion(sample(0.2 / span).u);
+      const changed = early.filter((t, k) => sub3(t.pos, from.items[k].pos).some((x) => Math.abs(x) > 1e-7));
+      if (middle) {
+        assert.equal(changed.length, 3);
+        assert(changed.every((t) => t.pos[0] !== t.lattice[0] + motion.folded.pivot[0]));
+      } else assert(changed.length > 3);
+    }
+    for (const name of ['Left', 'Right']) {
+      const direct = path(name + '-YZ'), motion = turnPlayback(direct);
+      const mounted = middle === (name === 'Left' ? -1 : 1);
+      if (!mounted) { assert.equal(motion, direct); continue; }
+      assert.equal(motion.span, 1.6);
+      assert.equal(turnPlayback(direct, 0.25, 1), direct);
+      const opening = motion.sample(0.1).motion();
+      assert.deepEqual(cellGroups(opening)[cells.indexOf(name)].map(t => t.pos),
+        cellGroups(from.items)[cells.indexOf(name)].map(t => t.pos));
+      assert(opening.some((t, k) => Math.hypot(...sub3(t.pos, from.items[k].pos)) > 0.01));
+    }
+  }
+});
+
 test('unlocked quarters gather rigid strips, turn together and retrace every layout on undo', () => {
   const source = shapeExample();
   const close = (a, b) => Math.abs(a - b) < 1e-7;
@@ -889,8 +948,9 @@ test('unlocked quarters gather rigid strips, turn together and retrace every lay
       const moving = cellGroups(from.items)[turn.cell].map((tile) => from.items.indexOf(tile));
       assert.equal(moving.length, 27);
       const fixed = from.items.filter((_, k) => !moving.includes(k));
-      const normal = turn.axis === 3 ? 3 - turn.j : turn.axis;
-      const edge = Math.max(...fixed.map((tile) => turn.side * tile.pos[normal])) + 0.5;
+      const { normal, pivot } = forward.folded;
+      const sign = Math.sign(pivot[normal]);
+      const edge = Math.max(...fixed.map((tile) => sign * tile.pos[normal])) + 0.5;
       const center = moving.find((k) => puzzle.count[from.items[k].j] === 1);
       for (let step = 0; step <= 30; step++) {
         const u = step / 30, frame = forward(u), back = reverse(1 - u);
@@ -911,7 +971,7 @@ test('unlocked quarters gather rigid strips, turn together and retrace every lay
             const delta = project(local, frame[center].basis);
             assert(p.every((v, d) => close(v - frame[center].pos[d], delta[d])), label);
             const half = tile.basis.reduce((r, axis) => r + 0.5 * Math.abs(axis[normal]), 0);
-            assert(turn.side * p[normal] - half >= edge - 1e-7, label);
+            assert(sign * p[normal] - half >= edge - 1e-7, label);
           } else {
             // During straight slides, no pair of unit boxes may intersect.
             for (const other of frame) {

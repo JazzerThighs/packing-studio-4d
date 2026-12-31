@@ -87,6 +87,12 @@ export const common = [
   [105, 'turnMs', 'Turn duration', 280, [60, 800, 10, ' ms']],
   [106, 'foldMs', 'Projection transition', 1500, [200, 5000, 100, ' ms']],
   [107, 'playMs', 'Solver time per turn', 115, [10, 1000, 5, ' ms']],
+  [124, 'demoMoves', 'Physical Demo moves', 'unrestricted', {
+    unrestricted: 'Unrestricted cell turns', canonical: 'Canonical 3to4++',
+  }],
+  [125, 'demoTargets', 'Demo target packings', 'search', {
+    search: 'Follow packing search', physical: 'Require physical fit', '4d': 'Allow all 4D connections',
+  }],
   [116, 'demoMs', 'Demo time per turn', 100, [100, 2000, 10, ' ms']],
   [117, 'demoSpin', 'Demo camera spin', 6, [0, 360, 1, '°/s']],
   [118, 'demoHighlight', 'Highlight the current Demo piece', true],

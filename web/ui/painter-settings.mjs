@@ -8,10 +8,10 @@ export const painterNames = {
 };
 export const painterKeys = Object.keys(painterNames);
 const shared = [...common, ...appearance].filter(([, key]) =>
-  ['keyboard', 'unrestrictedTurns', 'faceTurns', 'snapAngle', 'halfSnapAngle', 'animate', 'turnMs', 'hoverOutline', 'hoverRings',
+  ['keyboard', 'unrestrictedTurns', 'faceTurns', 'snapAngle', 'halfSnapAngle', 'animate', 'turnMs', 'foldMs', 'hoverOutline', 'hoverRings',
     'sensitivity', 'quality', 'gap', 'yaw', 'pitch', 'zoom', 'markers', 'links'].includes(key));
 const globalRows = (rows) => rows.map(([id, key, label, value, limits]) =>
-  [offset.painter + id, key, key === 'animate' ? 'Animate turns' : label, key === 'markers' ? false : value, limits]);
+  [offset.painter + id, key, label, key === 'markers' ? false : value, limits]);
 export const painterView = globalRows(shared);
 export const painterBulkGrid = globalRows(bulkGrid);
 export const painterProjection = globalRows(projection);

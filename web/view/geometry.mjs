@@ -428,8 +428,8 @@ function blockClearance(item, pivot, axes) {
   if (!axes.includes(axis)) return () => ({ ...item });
   const sign = Math.sign(a[axis] - pivot[axis]);
   const motionPart = 'clear/' + axis + '/' + sign;
-  return (u) => {
-    const angle = u * Math.PI / 2;
+  return (u, fin = u) => {
+    const angle = (axis === 0 ? u : fin) * Math.PI / 2;
     const pos = a.slice();
     pos[axis] += sign * 1.5 * (Math.cos(angle) + Math.sin(angle) - 1);
     return { ...item, pos, lattice: a, motionPart };
@@ -445,16 +445,49 @@ export function foldedTurnPhase(degrees) {
   return (1 + (degrees - gather) / (90 - gather)) / 3;
 }
 
-const stripStops = [0.25, 0.53, 0.85];
+// Use the same per-frame sampler as a smartcube handoff. A live grip
+// bypasses playback, so even a very fast drag can cross every phase.
+export function turnPlayback(motion, start = 0, end = 1) {
+  if (motion?.clearFins && start === 0 && end === 1) {
+    // A side block is already assembled. Open its fins before rotating,
+    // hold their maximum clearance, then close them after the turn.
+    const span = 1 + 2 * finPrepTime;
+    return {
+      span,
+      sample(t) {
+        const u = smooth(t * span - finPrepTime);
+        const fin = 0.5 * smooth(Math.min(t, 1 - t) * span / finPrepTime);
+        return { motion: () => motion(u, fin), u };
+      },
+    };
+  }
+  if (!motion?.folded) return motion;
+  // Geometry uses thirds. Assembly and seating each take gatherSpan
+  // turn durations. The middle third always takes one, even on release.
+  const gather = motion.folded.gatherSpan;
+  function clock(u) {
+    const twist = Math.max(0, Math.min(1, 3 * u - 1));
+    return (3 * u - twist) * gather + twist;
+  }
+  const from = clock(start), to = clock(end);
+  return {
+    span: Math.abs(to - from),
+    sample(t) {
+      const time = mix(from, to, t);
+      const twist = Math.max(0, Math.min(1, time - gather));
+      return { motion, u: ((time - twist) / gather + twist) / 3 };
+    },
+  };
+}
+
 const plateStops = [0.21, 0.43, 0.8];
 const stroke = (t, start, end) => smooth((t - start) / (end - start));
 
 // Up/Down and Front/Back have eight straight strips and a ninth on the
 // fins. Center the fin first, then lift the strips into three W layers.
 // The lone end strip needs one extra lane to pass over its neighbor.
-function gatherStrips(t, pivot, normal, sign) {
-  const [aligned, raised, closed] = stripStops;
-  const center = stroke(t, 0, aligned);
+function gatherStrips(t, pivot, normal, sign, [aligned, raised, closed]) {
+  const center = aligned ? stroke(t, 0, aligned) : 1;
   const lift = stroke(t, aligned, raised);
   const close = stroke(t, raised, closed);
   const seat = stroke(t, closed, 1);
@@ -492,15 +525,51 @@ function gatherPlates(t, pivot, normal, outer, trapped) {
   };
 }
 
+// Compare the projected Outer cube with the remaining slots. The edges of
+// both silhouettes run along the three projected axes. Perpendicular to
+// any one edge, two cubie widths separate a 3-wide cube and a single slot.
+function outerLane(board, pivot, cam) {
+  const normals = [];
+  for (const [x, y] of cam) {
+    const n = cam.map(([a, b]) => a * y - b * x);
+    const width = Math.abs(n[0]) + Math.abs(n[1]) + Math.abs(n[2]);
+    if (width > 1e-8) normals.push(mul3(n, 1 / width));
+  }
+  const body = e.pts.flatMap((p, j) => p[3] === 1 ? [] : [physicalPoint(e.boards[board], j)]);
+  let best;
+  for (const normal of [1, 2]) for (const sign of [1, -1]) {
+    const center = pivot.slice();
+    center[normal] = sign * 4.15;
+    let overlap = 0;
+    for (const pos of body) {
+      const [x, y, z] = sub3(pos, center);
+      const separation = Math.max(...normals.map(([a, b, c]) => Math.abs(a * x + b * y + c * z)));
+      overlap += Math.max(0, 2 - separation);
+    }
+    // Break ties by screen separation, then prefer the nearer side.
+    const depth = sign * cam[normal][2];
+    if (!best || overlap < best.overlap - 1e-8 ||
+        (Math.abs(overlap - best.overlap) < 1e-8 &&
+          (Math.abs(depth) < Math.abs(best.depth) || (Math.abs(depth) === Math.abs(best.depth) && depth > best.depth))))
+      best = { normal, center, overlap, depth };
+  }
+  return best;
+}
+
 // The approach to an assembled cell is independent of the eventual
 // turn. Bluetooth can start it before the player has chosen an axis.
-function assembly(board, from, axis, side, normal) {
+function assembly(board, from, axis, side, cam) {
   const { outer, middle } = manifest.raw_configurations[board];
   const plates = axis === 3;
   const trapped = plates && Math.abs(middle) === 2;
-  const pivot = physicalPivot(board, 'Inner');
-  // Keep a small visible gap above the remaining body or its fins.
-  pivot[normal] = side * ((plates ? 4 : 2) + 0.15);
+  const inner = physicalPivot(board, 'Inner');
+  const { normal, center: pivot } = plates ? outerLane(board, inner, cam) : { normal: axis, center: inner };
+  if (!plates) pivot[normal] = side * 2.15;
+  // Give each two-slot slide its own time before the usual lift, close
+  // and seat. Centered fins start lifting immediately.
+  const slide = plates ? 0 : 0.45 * Math.abs(middle);
+  const gatherSpan = 1 + slide;
+  const stops = plates ? plateStops : [0, 0.38, 0.8].map((t) => (slide + t) / gatherSpan);
   function slot({ j, pos }) {
     const p = e.pts[j];
     const local = p.slice(0, 3);
@@ -509,28 +578,27 @@ function assembly(board, from, axis, side, normal) {
   }
   const slots = from.items.map((item) => e.pts[item.j][axis] === side ? slot(item) : null);
   const assemble = (t) =>
-    plates ? gatherPlates(t, pivot, normal, outer, trapped) : gatherStrips(t, pivot, normal, side);
-  const stops = plates ? plateStops : stripStops;
+    plates ? gatherPlates(t, pivot, normal, outer, trapped) : gatherStrips(t, pivot, normal, side, stops);
   const points = from.items.map((item) => item.pos);
   for (const t of stops) {
     const gather = assemble(t);
     for (const strip of slots) if (strip) points.push(gather(strip));
   }
-  return { slot, slots, assemble, bounds: { points, pivot, normal, ready: trapped ? 0.28 : stops[1] } };
+  const ready = trapped ? 0.28 : Math.min(0.53, stops[1]);
+  return { slot, slots, assemble, bounds: { points, pivot, normal, gatherSpan, ready } };
 }
 
 // Assemble, turn as a single cube, then run the same assembly backwards
 // from the destination slots. A returning row can be a departing column.
 // Only the displayed permutation changes which units share the return trip.
-function foldedQuarter(board, from, to, turn) {
+function foldedQuarter(board, from, to, turn, cam) {
   const { axis, side, i } = turn;
   const j = turn.j === 3 ? axis : turn.j;
   const angle = turn.j === 3 ? side * turn.angle : turn.angle;
-  const normal = axis === 3 ? 3 - j : axis;
-  const { slot, slots, assemble, bounds } = assembly(board, from, axis, side, normal);
-  const { pivot } = bounds;
+  const { slot, slots, assemble, bounds } = assembly(board, from, axis, side, cam);
+  const { pivot, normal } = bounds;
   const paths = slots.map((start, k) => start && [start, slot(to.items[k])]);
-  const lift = i === normal || j === normal ? side * 1.5 : 0;
+  const lift = i === normal || j === normal ? Math.sign(pivot[normal]) * 1.5 : 0;
   const motion = (u) => {
     const t = 3 * Math.min(u, 1 - u);
     const a = angle * smooth(3 * u - 1);
@@ -554,14 +622,13 @@ function foldedQuarter(board, from, to, turn) {
 
 // A free rotation can sweep all three axes. The support of an oriented
 // 3×3×3 block along a world axis gives the exact extra clearance there.
-export function physicalCell(board, source, cell) {
+export function physicalCell(board, source, cell, cam = basis) {
   const axis = cell >> 1, side = cell % 2 ? 1 : -1;
   const block = axis === 0 || cells[cell] === 'Inner';
-  // Use the vertical lane for Outer throughout, even if the hand changes
-  // direction. Choosing a new lane mid-gesture would teleport the plates.
-  const normal = axis === 3 ? 1 : axis;
-  const fold = block ? null : assembly(board, source, axis, side, normal);
+  const fold = block ? null : assembly(board, source, axis, side, cam);
+  const normal = fold?.bounds.normal;
   const pivot = fold?.bounds.pivot ?? physicalPivot(board, cells[cell]);
+  const outward = fold && Math.sign(pivot[normal]);
   const slots = source.items.map((item, k) => {
     if (item.layer === 'stack' || e.pts[item.j][axis] !== side) return null;
     return fold ? fold.slots[k] : { local: sub3(item.pos, pivot) };
@@ -589,7 +656,7 @@ export function physicalCell(board, source, cell) {
   function frame(axes, depth, destination, turn = 0) {
     const extra = basis.map((_, i) => 1.5 * (axes.reduce((s, v) => s + Math.abs(v[i]), 0) - 1));
     const center = pivot.slice();
-    if (fold) center[normal] += side * extra[normal];
+    if (fold) center[normal] += outward * extra[normal];
     const gather = fold && depth < 1 && fold.assemble(depth);
     return source.items.map((item, k) => {
       const slot = slots[k];
@@ -609,10 +676,10 @@ export function physicalCell(board, source, cell) {
       return { ...item, pos, lattice, basis: axes, motionPart: gather ? strip.part : 'fold' };
     });
   }
-  return { frame, landing, folded: fold && { ...fold.bounds, free: true, lift: side * 1.5 } };
+  return { frame, landing, folded: fold && { ...fold.bounds, free: true, lift: outward * 1.5 } };
 }
 
-export function physicalMotion(old, from, to, action) {
+export function physicalMotion(old, from, to, action, cam = basis) {
   // A solver or projection control may request the same turn by its 4D
   // index. Layer 3 alone also turns a single cell, opposite the grip.
   // Use the physical arc whenever the displayed permutation agrees.
@@ -625,14 +692,14 @@ export function physicalMotion(old, from, to, action) {
       // Callers use both original and displayed IDs. Resolve the actual
       // displayed plane from the complete before/after permutation.
       const turn = inferMotion(from, to);
-      if (turn?.map) return foldedQuarter(old.board, from, to, turn);
+      if (turn?.map) return foldedQuarter(old.board, from, to, turn, cam);
     }
   }
   const direction = action?.direction ?? 1;
   const command = action;
   action = action?.physical ?? action;
   const [cell, dir] = String(action).split('-');
-  const { outer } = manifest.raw_configurations[old.board];
+  const { outer, middle } = manifest.raw_configurations[old.board];
   if (action === 'Transfer' || action === 'Gyro-Left' || action === 'Gyro-Right') return carrySlices(from, to);
   const setup = finSetup(old.board, action);
   if (setup?.length) {
@@ -731,5 +798,7 @@ export function physicalMotion(old, from, to, action) {
       motionPart: 'lift/' + [...sub3(b, a), lift].join('/'),
     });
   });
-  return (u) => arcs.map((fn) => fn(u));
+  const motion = (u, fin) => arcs.map((fn) => fn(u, fin));
+  motion.clearFins = (cell === 'Left' && middle === -1) || (cell === 'Right' && middle === 1);
+  return motion;
 }

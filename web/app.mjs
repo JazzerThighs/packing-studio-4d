@@ -36,6 +36,7 @@ import { picker, searchWorker } from './ui/picker.mjs';
 import { explorerDemo } from './ui/demo.mjs';
 import { solverUI } from './ui/solver.mjs';
 import { keyboard } from './ui/keyboard.mjs';
+import { finSlide } from './core/keyboard.mjs';
 import { gameUI } from './ui/game.mjs';
 import { painterUI } from './ui/painter.mjs';
 import { paintedStyle } from './view/painter-scene.mjs';
@@ -934,7 +935,7 @@ window.addEventListener('keydown', (ev) => {
   }
   if (k === 'arrowleft' || k === 'arrowright') {
     ev.preventDefault();
-    const action = k === 'arrowleft' ? 'SlideLeft' : 'SlideRight';
+    const action = finSlide(k === 'arrowleft', work().cameras[0].physical);
     if (action in physical.states[work().boards[0].current.board]) move(action);
   }
 });

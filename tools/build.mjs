@@ -15,6 +15,7 @@ const configurations = (await json('examples/catalog/manifest.json')).raw_config
 // cubie needs only its destination slot, so we can turn this 3³ directly
 // without a gyro or any change of scaffold. Leave the source table intact.
 const table = await json('explorer/reference.json');
+const canonicalActions = Object.keys(table.maps);
 const { cells, outer } = configurations[0];
 const inner = cells.map(([x, y, z]) => [x - (3.5 - outer / 2), y, z]);
 const slots = new Map(inner.map((p, i) => [String(p), i]));
@@ -42,6 +43,7 @@ const module = [
   )),
   'export const manifest = ' + JSON.stringify({ raw_configurations: configurations }) + ';',
   'export const puzzle = engine(manifest);',
+  'export const canonicalActions = ' + JSON.stringify(canonicalActions) + ';',
   'export const physical = physicalEngine(puzzle,' + JSON.stringify(table) + ');',
 ].join('\n');
 await rm('dist', { recursive: true, force: true });

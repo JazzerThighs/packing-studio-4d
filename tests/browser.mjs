@@ -422,6 +422,39 @@ async function referenceProjection(firstSetting = 1030) {
   }
   await close('preferences');
 }
+async function testDemoModes() {
+  // Pause synchronously so random search results cannot affect these checks.
+  async function playback(blend, moves, targets) {
+    await set('blend', blend);
+    const actual = await evaluate(`(()=>{
+      document.getElementById('demo').click();
+      document.getElementById('demoPause').click();
+      const labels=[document.getElementById('demoAction').textContent,document.getElementById('demoProgress').title];
+      document.getElementById('demoStop').click();
+      return labels;
+    })()`);
+    assert.deepEqual(actual, [moves, targets === 'physical' ? 'Physical fit required' : 'All 4D connections allowed']);
+  }
+  for (const space of ['4d', 'physical']) {
+    await click('choose');
+    await set('space', space, 'change');
+    await click('apply');
+    await playback(0, 'Unrestricted cell turns', space);
+    await playback(1000, '4D moves', space);
+    const override = space === 'physical' ? '4d' : 'physical';
+    await editSetting(125, override);
+    await playback(0, 'Unrestricted cell turns', override);
+    await editSetting(124, 'canonical');
+    await playback(0, 'Canonical 3to4++', override);
+    await playback(1000, '4D moves', override);
+    await editSetting(124, 'unrestricted');
+    await editSetting(125, 'search');
+    await click('choose');
+    assert.equal(await evaluate("document.getElementById('space').value"), space, 'Demo preserved search space');
+    await close('picker');
+  }
+  console.log('PASS: Demo move sets and target packings are independent of each other and the picker');
+}
 async function testFrameRetention() {
   // Drive the viewport clock explicitly. The assertions must hold even if
   // the browser would normally finish a turn between two CDP requests.
@@ -1177,6 +1210,7 @@ async function testSmartcubePlay() {
   await click('undo');
   await set('mode', 'paint', 'change');
   await tap('#paintViews [data-view="projection"]');
+  await wait("document.querySelector('#paintViews [data-view=projection]').ariaPressed==='true'", 'Painter fully unfolded');
   const draft = "JSON.parse(localStorage.getItem('packing-studio-4d.paint.v1'))";
   const rotation = await evaluate(draft + '.rotation');
   await face('R', 'Right');
@@ -1228,13 +1262,31 @@ async function testPainterTargets() {
     'Apply commits a painted color through Painter');
   await click('paintUndo');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('packing-studio-4d.paint.v1')).pieceColors[0]"), initial);
+  await set('paintBlend', 400);
+  await check("document.getElementById('paintPercent').textContent==='40%' && !document.querySelector('#paintViews [aria-pressed=true]')",
+    'Painter scrubs between Physical and 4D');
+  await click('paintFold');
+  await wait("document.querySelector('#paintViews [data-view=projection]').ariaPressed==='true'", 'Painter plays to 4D');
+  await click('paintFold');
+  await wait("document.querySelector('#paintViews [data-view=physical]').ariaPressed==='true'", 'Painter returns to Physical');
+  await tap('#paintViews [data-view="layers"]');
+  await evaluate("Array.from(document.querySelectorAll('#paintMap button')).slice(0,4).forEach(b=>b.click())");
+  const selected = "JSON.parse(localStorage.getItem('packing-studio-4d.paint.v1')).selected";
+  assert.equal(await evaluate(selected), 1);
+  await click('paintUndo');
+  assert.equal(await evaluate(selected), 0);
+  await click('paintRedo');
+  assert.equal(await evaluate(selected), 1);
+  for (let i = 0; i < 4; i++) await click('paintUndo');
   // A transparent sizing box can swallow every gesture even when the
   // renderer's own polygon hit tests work. Check the browser's target.
   for (const [width, height] of [[1280, 720], [390, 844]]) {
     await resize(width, height);
     for (const view of ['physical', 'projection', 'layers']) {
       await tap('#paintViews [data-view="' + view + '"]');
+      await wait(`document.querySelector('#paintViews [data-view=${view}]').ariaPressed==='true'`, 'Painter view ready');
       const targets = view === 'layers' ? ['#paintMap button'] : ['#painter .scene'];
+      if (view !== 'layers') targets.push('#paintBlend', '#paintFold');
       if (view === 'projection') targets.push('#painter .tray canvas');
       for (const selector of targets) {
         await check(`(() => {
@@ -2243,33 +2295,7 @@ try {
     await evaluate("document.querySelector('#projection').ariaPressed==='true'"),
     startup.startView === 'projection',
   );
-  // Pause synchronously so these checks do not depend on the random search succeeding.
-  for (const space of ['4d', 'physical']) {
-    await click('choose');
-    await set('space', space, 'change');
-    await click('apply');
-    for (const [blend, expected] of [
-      [0, 'Physical moves'],
-      [1000, '4D moves'],
-    ]) {
-      await set('blend', blend);
-      const action = await evaluate(`(()=>{
-        document.getElementById('demo').click();
-        document.getElementById('demoPause').click();
-        const text=document.getElementById('demoAction').textContent;
-        document.getElementById('demoStop').click();
-        return text;
-      })()`);
-      assert.equal(action, expected, 'Demo playback for ' + space + ' search at ' + blend);
-    }
-    await click('choose');
-    assert.equal(
-      await evaluate("document.getElementById('space').value"),
-      space,
-      'Demo preserved search space',
-    );
-    await close('picker');
-  }
+  await testDemoModes();
   await set('blend', 0);
   await tap('[data-tab="view"]');
   await showSetting(1054);

@@ -291,11 +291,11 @@
       </p>
       <p>
         Enable <strong>Allow all 4D turns in Physical</strong> in Settings to turn any cell by 90° on
-        any axis and use the layer keys below. Physical Demo keeps the default moves.
+        any axis and use the layer keys below. Choose Physical Demo moves separately in Settings.
       </p>
       <p>
         Without a grip, I/K rolls the puzzle and Space transfers the outer slice. <kbd>M</kbd> and
-        <kbd>.</kbd> slide the fins. <kbd>,</kbd> flips them.
+        <kbd>.</kbd> slide the fins left and right on screen. <kbd>,</kbd> flips them.
       </p>
       <h3>Hyperspeedcube · 4D</h3>
       <p>
@@ -332,6 +332,11 @@
           <button data-view="physical" data-icon="cube" title="Physical puzzle">Physical</button>
           <button data-view="projection" data-icon="hyper" title="4D projection">4D</button>
           <button data-view="layers" data-icon="layers" title="Paint by coordinates">Layers</button>
+        </div>
+        <div id="paintTransition" class="segments" role="group" aria-label="Physical to 4D transition">
+          <button id="paintFold" data-icon="play" title="Play fold" aria-label="Play fold"></button>
+          <input id="paintBlend" type="range" min="0" max="1000" value="0" aria-label="Physical to 4D projection" />
+          <output id="paintPercent" for="paintBlend">0%</output>
         </div>
         <div id="paintClasses" class="segments" role="group" aria-label="Highlight sticker counts">
           <span id="paintFilterHint">Hold</span>
@@ -398,8 +403,11 @@
         <p>While editing, <b>hold 1, 2, 3 or 4</b> to reach cubies with that many stickers. Hold several to combine them.
           Other cubies disappear and let clicks through. Tap the class buttons to pin filters.
           Release the keys to return to the pinned set, or tap All to clear it.</p>
-        <p><b>Pick</b> samples the exact piece ID, even if two IDs share a color. <b>[ ]</b> changes piece.
+        <p>After the fourth fragment the brush moves to the next ID with room, wrapping around after 20.
+          <b>Pick</b> samples the exact piece ID, even if two IDs share a color. <b>[ ]</b> changes piece.
           While editing, Shift-click picks, right-click erases and <b>E</b> toggles the eraser.</p>
+        <p>Use the slider to inspect the transition between Physical and 4D. Play or pause with the button
+          beside it. Finish folding or unfolding to turn a cell.</p>
         <p><b>Turn</b> lets you drag a cell in Physical, 4D or the +W inset. Drag the background or right-drag to orbit.
           <b>Orbit</b> rotates the camera from anywhere. Pinch or scroll to zoom. Neither tool paints.
           Choosing either from Layers returns to the last puzzle view. Use the <b>Regrip</b> menu in Turn

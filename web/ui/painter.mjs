@@ -2,8 +2,8 @@ import { $, label, icon, optionList } from './icons.mjs';
 import { palettes, keyboardLayouts } from './startup-defaults.mjs';
 import { keyboard } from './keyboard.mjs';
 import { puzzle, physical } from '../core/geometry.mjs';
-import { layoutFor, supportsLayers } from '../core/keyboard.mjs';
-import { blankDraft, classFilter, draftFormat, paintSlot, painterMove, readDraft } from '../core/painter.mjs';
+import { finSlide, layoutFor, supportsLayers } from '../core/keyboard.mjs';
+import { blankDraft, classFilter, draftFormat, nextPaintId, paintSlot, painterMove, readDraft } from '../core/painter.mjs';
 import { cameras, drag } from '../view/geometry.mjs';
 import { painterScene, painterStyle, painterMotion } from '../view/painter-scene.mjs';
 import { hitAt } from '../view/paint.mjs';
@@ -12,6 +12,7 @@ import { paintLayers, paintingFiles, piecePalette } from './paint-tools.mjs';
 
 const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
 const validSelection = (i) => Number.isInteger(i) && i >= 0 && i < 20 ? i : 0;
+const projectionValue = (value) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 const classCode = (e) => e.code && e.code !== 'Unidentified' ? e.code : e.key;
 
 export function painterUI({ notify, explorerSource, openPainting, sources }) {
@@ -20,12 +21,15 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
   const host = $('painter'), map = $('paintMap');
   const classes = [...$('paintClasses').querySelectorAll('button')];
   const views = [...$('paintViews').children];
+  const slider = $('paintBlend'), play = $('paintFold');
   const tools = [...$('paintTools').children], regrip = $('paintGrip');
   let draft = blankDraft(palettes.studio), selected = 0, tool = 'paint', gripHint = '';
-  let blend = 0, layers = false, visible = false;
+  let blend = 0, layers = false, visible = false, foldFrame, goal;
+  const settled = () => foldFrame == null && (blend === 0 || blend === 1);
+  const animate = () => settings.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const manipulating = () => tool === 'turn' || tool === 'orbit';
   const layout = () => layoutFor(settings.keyboard, { blend });
-  const layerKeys = () => manipulating() && supportsLayers(layout(), settings.unrestrictedTurns);
+  const layerKeys = () => manipulating() && settled() && supportsLayers(layout(), settings.unrestrictedTurns);
   let scene, style, pointer, hovered, lastMask = 0;
   let storage = error || '';
   const read = () => ({ draft, selected, blend, storage });
@@ -33,7 +37,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     if (saved) {
       draft = readDraft(saved);
       selected = validSelection(saved.selected);
-      blend = Number(saved.projection === 1);
+      blend = projectionValue(saved.projection);
       layers = saved.layers === true;
     }
   } catch {
@@ -61,10 +65,10 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
   new ResizeObserver(measure).observe(stage);
   const view = new Viewport(root, () => ({
     state: draft, scene, style, blend, cam, frame, view: 'model', selected: tool === 'erase' ? null : selected,
-    controls: settings, motion: painterMotion, canTurn: tool === 'turn', quality: settings.quality,
+    controls: settings, motion: painterMotion, canTurn: tool === 'turn' && settled(), quality: settings.quality,
   }), {
     hover(tile, point) {
-      if (manipulating()) return;
+      if (manipulating() || foldFrame != null) return;
       pointer = point;
       inspect(tile?.j);
     },
@@ -75,9 +79,9 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
       turn(typeof action === 'number' ? action : { physical: action, direction });
     },
     drag(dx, dy) {
-      const key = blend ? 'hyper' : 'physical';
       const k = settings.sensitivity / 100;
-      cam[key] = drag(cam[key], dx * k, dy * k);
+      if (blend < 1) cam.physical = drag(cam.physical, dx * k, dy * k);
+      if (blend > 0) cam.hyper = drag(cam.hyper, dx * k, dy * k);
       view.invalidate();
     },
     zoom,
@@ -106,6 +110,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     if (action) turn(action);
   };
   function turn(action) {
+    if (!settled()) return;
     const next = painterMove(draft, action);
     if (!next) return notify('This move is unavailable in the current layout.');
     edit(next, selected, undefined, action);
@@ -116,6 +121,10 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
 
   function hint() {
     const t = scene.slots[hovered];
+    if (!layers && !settled() && (manipulating() || foldFrame != null)) {
+      $('paintInspect').textContent = 'Drag to orbit · Finish folding or unfolding to turn a cell';
+      return;
+    }
     if (manipulating()) {
       const gesture = tool === 'turn' ? 'Drag a cell to turn' : 'Drag anywhere to orbit';
       const keyboardName = layout() === 'off' ? '' : ' · ' + keyboardLayouts[layout()];
@@ -145,7 +154,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     lastMask = filters.mask;
     scene = painterScene(draft, lastMask);
     style = painterStyle(settings, draft);
-    if (blend) style.links = 'none';
+    if (blend || foldFrame != null) style.links = 'none';
     const total = scene.items.filter((t) => !t.blank).length;
     const connected = scene.kinds.filter(Boolean).length;
     $('paintProgress').textContent = total + '/80';
@@ -170,8 +179,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     keys.sync();
     const useLayers = layerKeys();
     $('paintFilterHint').textContent = useLayers ? 'Filter' : 'Hold';
-    const current = layers ? 'layers' : blend ? 'projection' : 'physical';
-    for (const b of views) pressed(b, b.dataset.view === current);
+    syncFold();
     for (const b of classes) {
       const n = +b.dataset.count;
       pressed(b, n ? !!(lastMask & (1 << n)) : !lastMask);
@@ -191,8 +199,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
       view.stop();
       drawMap(scene, style, tool === 'erase' ? null : selected);
     } else {
-      const animate = old && settings.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-      view.refresh(old, action, animate ? settings.turnMs : 0);
+      view.refresh(old, action, old && animate() ? settings.turnMs : 0);
       // A filter can uncover a deeper unit without a pointermove event.
       if (pointer) {
         const hits = pointer.tray ? view.outer : view.hits;
@@ -220,13 +227,15 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
   }
   function pick(j, ev) {
     const t = scene.slots[j];
-    if (manipulating() || !t || t.ghost || ![0, 2].includes(ev.button)) return;
+    if (foldFrame != null || manipulating() || !t || t.ghost || ![0, 2].includes(ev.button)) return;
     if (tool === 'pick' || (ev.shiftKey && ev.button === 0)) {
       if (!t.blank) select(t.owner);
       return;
     }
     try {
-      edit(paintSlot(draft, t.source, tool === 'erase' || ev.button === 2 ? null : selected));
+      const owner = tool === 'erase' || ev.button === 2 ? null : selected;
+      const next = paintSlot(draft, t.source, owner);
+      if (next !== draft) edit(next, owner == null ? selected : nextPaintId(next, selected));
     } catch (err) { notify(err.message); }
   }
   function edit(next, id = selected, projection, action) {
@@ -236,7 +245,11 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     if (undo.length > 256) undo.shift();
     redo.length = 0;
     draft = next;
-    if (Number.isFinite(projection)) blend = Number(projection >= 0.5);
+    if (Number.isFinite(projection)) {
+      stopFold();
+      blend = projectionValue(projection);
+      goal = undefined;
+    }
     selected = validSelection(id);
     render(action != null ? old : undefined, action);
     save();
@@ -256,6 +269,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     catch (e) { notify(e.message); }
   };
   function changed() {
+    if (!animate()) stopFold();
     render();
     save();
   }
@@ -280,15 +294,82 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
     b.setAttribute('aria-label', b.title);
     b.setAttribute('aria-expanded', String(!compact));
   };
-  for (const b of views) b.onclick = () => {
+  const foldTarget = () => blend === 1 ? 0 : blend === 0 ? 1 : goal ?? 1;
+  function syncFold() {
+    const current = layers ? 'layers' : !settled() ? null : blend ? 'projection' : 'physical';
+    for (const b of views) pressed(b, b.dataset.view === current);
+    $('paintTransition').inert = layers;
+    regrip.disabled = !settled();
+    const playing = foldFrame != null;
+    play.innerHTML = icon(playing ? 'pause' : 'play');
+    play.title = playing ? 'Pause transition' : foldTarget() ? 'Unfold to 4D' : 'Fold to Physical';
+    play.setAttribute('aria-label', play.title);
+    syncPercent();
+  }
+  function syncPercent() {
+    slider.value = Math.round(blend * 1000);
+    $('paintPercent').textContent = Math.round(blend * 100) + '%';
+  }
+  function stopFold() {
+    if (foldFrame != null) cancelAnimationFrame(foldFrame);
+    foldFrame = null;
+  }
+  function changeView() {
+    stopFold();
+    view.stop();
     keys.clear();
-    pointer = null;
-    inspect();
-    layers = b.dataset.view === 'layers';
-    if (layers && manipulating()) tool = 'paint';
-    if (!layers) blend = Number(b.dataset.view === 'projection');
+    pointer = hovered = view.preview = null;
+    layers = false;
+  }
+  function fold(to) {
+    changeView();
+    const start = blend, time = performance.now();
+    const duration = animate() ? settings.foldMs * Math.abs(to - start) : 0;
+    goal = to;
+    if (!duration) {
+      blend = to;
+      return changed();
+    }
+    function step(now) {
+      const t = Math.max(0, (now - time) / duration);
+      if (t >= 1) {
+        foldFrame = null;
+        blend = to;
+        return changed();
+      }
+      blend = start + (to - start) * t;
+      syncPercent();
+      view.draw();
+      foldFrame = requestAnimationFrame(step);
+    }
+    foldFrame = requestAnimationFrame(step);
     render();
-    save();
+  }
+  play.onclick = () => {
+    if (foldFrame == null) return fold(foldTarget());
+    stopFold();
+    changed();
+  };
+  slider.oninput = () => {
+    const reset = layers || foldFrame != null || settled() || pointer != null;
+    if (reset) changeView();
+    blend = slider.valueAsNumber / 1000;
+    const previousGoal = goal;
+    goal = blend < 0.5 ? 1 : 0;
+    if (reset || settled()) return render();
+    // Reuse the sparse scene and palette between endpoints. Coalesce
+    // pointer events so a fast scrub only draws the latest position.
+    if (previousGoal !== goal) syncFold();
+    else syncPercent();
+    view.invalidate();
+  };
+  slider.onchange = save;
+  for (const b of views) b.onclick = () => {
+    if (b.dataset.view !== 'layers') return fold(Number(b.dataset.view === 'projection'));
+    changeView();
+    layers = true;
+    if (manipulating()) tool = 'paint';
+    changed();
   };
 
   function applyFilter() {
@@ -319,7 +400,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
       $(k === 'y' || e.shiftKey ? 'paintRedo' : 'paintUndo').click();
       return;
     }
-    if (manipulating() && keys.handle(e)) {
+    if (manipulating() && settled() && keys.handle(e)) {
       e.preventDefault();
       return;
     }
@@ -336,8 +417,8 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
       e: () => $('paintErase').click(), home: () => $('paintHome').click(),
       t: () => setTool(tool === 'turn' ? 'orbit' : 'turn'),
       ...(manipulating() ? {
-        arrowleft: () => turn('SlideLeft'), arrowright: () => turn('SlideRight'),
-        h: () => views[blend ? 0 : 1].click(),
+        arrowleft: () => turn(finSlide(true, cam.physical)), arrowright: () => turn(finSlide(false, cam.physical)),
+        h: () => fold(blend >= 0.5 ? 0 : 1),
         z: () => $(e.shiftKey ? 'paintRedo' : 'paintUndo').click(), y: () => $('paintRedo').click(),
       } : {}),
       '?': () => $('paintHelp').click(),
@@ -357,7 +438,7 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
   return {
     handle, settings, home, changed, read, edit,
     cubeTarget() {
-      if (!visible || layers) return;
+      if (!visible || layers || !settled()) return;
       return { state: draft, settings, cam, blend, views: [view],
         execute: ({ next, action }) => edit(next, selected, undefined, action) };
     },
@@ -368,6 +449,10 @@ export function painterUI({ notify, explorerSource, openPainting, sources }) {
       render();
     },
     leave() {
+      if (foldFrame != null) {
+        stopFold();
+        save();
+      }
       visible = false;
       keys.clear();
       filters.clear();

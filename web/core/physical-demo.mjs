@@ -1,6 +1,14 @@
-import { physical, puzzle } from './geometry.mjs';
+import { canonicalActions, physical, puzzle } from './geometry.mjs';
 import { finSetup, physicalStep } from './physical-controls.mjs';
-import { remapBy, turns, words } from './moves.mjs';
+import { alignedFrame, remapBy, turns, words } from './moves.mjs';
+
+// Canonical playback reaches the target frame through legal regrips.
+// Direct turns need the same final frame to show a physical packing whole,
+// but the frame change belongs to presentation, outside the turn sequence.
+export function demoPlayback(source, { stages, rotation }, target, mode) {
+  const finish = { board: target.board, rotation: alignedFrame(rotation, target.rotation) };
+  return { ...finish, stages: mode === 'canonical' ? physicalStages(source, stages, finish) : stages };
+}
 
 // A pose consists of a settled scaffold (including the fins) and a proper
 // rotation. A regrip changes the pose but leaves the original-frame groups
@@ -8,7 +16,7 @@ import { remapBy, turns, words } from './moves.mjs';
 const frames = puzzle.rotations.length;
 const size = physical.states.length * frames;
 const pose = ({ board, rotation }) => board * frames + rotation;
-const actions = [null, ...Object.keys(physical.maps)];
+const actions = [null, ...canonicalActions];
 const grips = new Set(physical.grips);
 const unreachable = 0x3fffffff;
 let graph;

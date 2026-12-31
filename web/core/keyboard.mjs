@@ -16,8 +16,14 @@ export const gripKeys = {
 };
 export const twistKeys = { KeyI: 'ZY', KeyK: 'YZ', KeyJ: 'XZ', KeyL: 'ZX', KeyO: 'YX', KeyU: 'XY' };
 const layerKeys = { Digit1: 1, Digit2: 2, Digit3: 4, ShiftLeft: 3, ShiftRight: 3, AltLeft: 2, AltRight: 2 };
-const reversed = { KeyI: 'KeyK', KeyK: 'KeyI', KeyO: 'KeyU', KeyU: 'KeyO', KeyM: 'Period', Period: 'KeyM' };
-const slideKeys = { KeyM: 'SlideLeft', Comma: 'Flip', Period: 'SlideRight' };
+const reversed = { KeyI: 'KeyK', KeyK: 'KeyI', KeyO: 'KeyU', KeyU: 'KeyO' };
+
+// Sliding follows the screen projection of the long axis. Looking from
+// behind and rolling the camera upside down can reverse it independently.
+export function finSlide(left, cam, flipped = false) {
+  const reverse = cam ? cam[0][0] < -1e-8 : flipped;
+  return left !== reverse ? 'SlideLeft' : 'SlideRight';
+}
 
 // Hyperspeedcube 1.0.12 RKT preset. Entries give the grip, twist and optional
 // layer mask. Bits 1, 2 and 4 count from the gripped side of a 3x3x3x3.
@@ -124,9 +130,9 @@ export function turnLayers(state, turn, layers) {
 // The physical controller lines the fins up before U/D and F/B operations.
 // Each preparatory motion changes the scaffold only. Commit them together
 // with the requested turn so a single Undo restores the complete position.
-function physicalTurn(state, cell, code, unrestricted, layers) {
+function physicalTurn(state, cell, code, unrestricted, layers, action) {
   const dir = twistKeys[code];
-  let action = slideKeys[code];
+  if (code === 'Comma') action = 'Flip';
   if (code === 'Space') action = cell ? 'Gyro-' + cell : 'Transfer';
   if (dir && cell) {
     if (unrestricted && layers) return layerTurn(state, cell, localTurn(cell, code), layers);
@@ -141,11 +147,12 @@ function physicalTurn(state, cell, code, unrestricted, layers) {
   return { next, name: action, action, cell };
 }
 
-export function keyboardMove(state, layout, grip, code, flipped = false, unrestricted = false) {
+export function keyboardMove(state, layout, grip, code, flipped = false, unrestricted = false, cam) {
   let { cell, layers } = grip;
   if (layout === 'physical') {
     if (flipped) code = reversed[code] ?? code;
-    return physicalTurn(state, cell, code, unrestricted, layers);
+    const slide = code === 'KeyM' || code === 'Period' ? finSlide(code === 'KeyM', cam, flipped) : undefined;
+    return physicalTurn(state, cell, code, unrestricted, layers, slide);
   }
   if (layout === 'off') return;
   if (layout === 'rkt') {
